@@ -1,8 +1,0 @@
-- navigation "Main":
-  - link "Home":
-    - /url: /spa-route.html
-  - link "About us":
-    - /url: /spa-route/about
-- main:
-  - heading "Home" [level=1]
-  - paragraph: Welcome to the shop.

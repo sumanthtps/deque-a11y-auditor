@@ -1,7 +1,0 @@
-- main:
-  - heading "Newsletter" [level=1]
-  - paragraph:
-    - text: Email
-    - textbox "Email"
-  - paragraph:
-    - button "Sign me up"

@@ -1,5 +1,0 @@
-- main:
-  - heading "Lemon cake" [level=1]
-  - paragraph: A simple cake for a Sunday afternoon.
-  - paragraph:
-    - button "Favourite"
