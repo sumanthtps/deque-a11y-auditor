@@ -1,3 +1,4 @@
+import "./env.mjs";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -6,11 +7,14 @@ import { grantPermissions, mediaArguments } from "./consent.mjs";
 import { findPages } from "./crawl.mjs";
 import { exploreOptions, judgmentModels, pageSite, requireTestSite, scanState } from "./discover.mjs";
 import { addSiteFindings, siteFindings } from "./site-checks.mjs";
-import { redactEvidence } from "./evidence.mjs";
+import { evidenceMode, redactEvidence } from "./evidence.mjs";
+export { evidenceMode };
 import { readJson, targetUrl, writeJson } from "./files.mjs";
-import { sessionForRole } from "./sign-in.mjs";
+import { roles, sessionForRole } from "./sign-in.mjs";
 import { readThrough } from "./reading-order.mjs";
 import { writeHtmlReport } from "./reporting.mjs";
+import { issueList } from "./issues.mjs";
+import { writeIssueReport } from "./issue-report.mjs";
 import { writeViolations } from "./violations.mjs";
 import { loadWaivers } from "./verdicts.mjs";
 
@@ -22,6 +26,7 @@ export function baselineName(address) {
 }
 
 const workers = 3;
+const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 // Generated numbers in ids change on every load and must not look like a new problem.
 const steady = (value) => String(value ?? "").replace(/\d{3,}/g, "#");
@@ -88,16 +93,35 @@ function wholeNumber(values, name, most) {
   return number;
 }
 
+// Who to sign in as when the command does not say: A11Y_ROLE, or the interviewer when the interviewer's
+// email and password are set. A candidate needs an interview link, so it is never chosen by itself.
+export function defaultRole(values, env = process.env) {
+  if (values["signed-out"]) return null;
+  if (values.role) return values.role;
+  if (env.A11Y_ROLE) return env.A11Y_ROLE;
+  return env.HR_INTERVIEWER_EMAIL && env.HR_INTERVIEWER_PASSWORD ? "interviewer" : null;
+}
+
+// The screen reader to listen with: VoiceOver on a Mac and NVDA on Windows unless --no-screen-reader.
+export function chosenReader(values, platform = process.platform) {
+  if (values.voiceover && platform !== "darwin") throw new Error("--voiceover needs a Mac.");
+  if (values.nvda && platform !== "win32") throw new Error("--nvda needs Windows with NVDA installed.");
+  if (values["screen-reader"] === false) return null;
+  return { darwin: "VoiceOver", win32: "NVDA" }[platform] ?? null;
+}
+
 async function main() {
-  const { values } = parseArgs({ options: {
+  const { values, positionals } = parseArgs({ allowPositionals: true, allowNegative: true, options: {
     url: { type: "string" }, output: { type: "string", default: "results/auto" }, approve: { type: "boolean" },
-    "max-pages": { type: "string", default: "20" }, "per-section": { type: "string", default: "3" },
-    "look-only": { type: "boolean" }, "submit-empty-forms": { type: "boolean" }, voiceover: { type: "boolean" }, nvda: { type: "boolean" }, items: { type: "string", default: "200" },
-    role: { type: "string" }, "storage-state": { type: "string" }, "sign-in": { type: "boolean" }, "landing-ready": { type: "string" }, "test-site": { type: "string" },
+    "max-pages": { type: "string", default: "20" }, "per-section": { type: "string", default: "3" }, "read-pages": { type: "string", default: "5" },
+    "look-only": { type: "boolean" }, "submit-empty-forms": { type: "boolean" }, voiceover: { type: "boolean" }, nvda: { type: "boolean" }, "screen-reader": { type: "boolean" }, items: { type: "string", default: "200" },
+    role: { type: "string" }, "signed-out": { type: "boolean" }, "storage-state": { type: "string" }, "sign-in": { type: "boolean" }, "landing-ready": { type: "string" }, "test-site": { type: "string" },
     "private-evidence": { type: "boolean" }, "masked-evidence": { type: "boolean" }, "keep-cookies": { type: "boolean" }, "deny-permissions": { type: "boolean" },
     waivers: { type: "string" },
     explore: { type: "string" }, "explore-seed": { type: "string" }, "aria-baselines": { type: "string" }, "update-aria-baselines": { type: "boolean" }, "ai-judgment": { type: "boolean" },
   } });
+  if (positionals.length > 1) throw new Error(`Give one page to start from, not ${positionals.length}: ${positionals.join(" ")}`);
+  values.url ??= positionals[0];
   const waivers = await loadWaivers(values.waivers ?? "a11y-waivers.json");
   const explore = exploreOptions(values);
   const aiJudgment = values["ai-judgment"] ? await judgmentModels() : null;
@@ -111,24 +135,35 @@ async function main() {
     return;
   }
   if (!values.url && process.env.BASE_URL) values.url = process.env.BASE_URL;
-  if (!values.url) throw new Error("Pass --url (or set BASE_URL), or --approve to accept the behavior that was last recorded.");
-  if (values.voiceover && process.platform !== "darwin") throw new Error("--voiceover needs a Mac.");
-  if (values.nvda && process.platform !== "win32") throw new Error("--nvda needs Windows with NVDA installed.");
-  const listen = values.voiceover || values.nvda;
-  const readerName = values.nvda ? "NVDA" : "VoiceOver";
+  if (!values.url) throw new Error("Give the page to start from (npm run auto -- /some/page), or set BASE_URL in .env, or pass --approve to accept the behavior that was last recorded.");
+  const readerName = chosenReader(values);
+  const listen = Boolean(readerName);
   const url = targetUrl(values.url);
   const [limit, perSection, items] = [wholeNumber(values, "max-pages", 200), wholeNumber(values, "per-section", 50), wholeNumber(values, "items", 2000)];
+  const readPages = values["read-pages"] === "all" ? limit : wholeNumber(values, "read-pages", 200);
   if (values["sign-in"] && values["storage-state"]) throw new Error("Use --sign-in or --storage-state, not both.");
-  if (values["sign-in"]) values["storage-state"] = await sessionForRole(values.role, { url: url.href });
+  if (values["signed-out"] && (values.role || values["sign-in"] || values["storage-state"])) throw new Error("--signed-out cannot be used with --role, --sign-in, or --storage-state.");
+  values.role = defaultRole(values);
+  if (!values["storage-state"] && values.role) {
+    if (!roles.includes(values.role)) throw new Error(`--role must be ${roles.join(" or ")} to sign in by itself, or pass --storage-state with a saved session.`);
+    console.log(`Signing in as the ${values.role} (from ${values.role === "interviewer" ? "HR_INTERVIEWER_EMAIL and HR_INTERVIEWER_PASSWORD" : "HR_CANDIDATE_NAME and HR_CANDIDATE_EMAIL"}). Add --signed-out to scan as a visitor.`);
+    values["storage-state"] = await sessionForRole(values.role, { url: url.href });
+  }
   const session = values["storage-state"];
-  if (session && (!values["landing-ready"] || !values.role)) throw new Error("--storage-state and --sign-in need --role and a --landing-ready selector that exists only when signed in.");
+  if (session && !values.role) throw new Error("--storage-state needs --role, to name who the saved session belongs to.");
+  values["landing-ready"] ??= process.env.A11Y_LANDING_READY || (values.role === "interviewer" ? process.env.HR_INTERVIEWER_READY : values.role === "candidate" ? process.env.HR_CANDIDATE_READY : undefined) || undefined;
+  values["test-site"] ??= process.env.A11Y_TEST_SITE || undefined;
   const interact = !values["look-only"];
+  // Every request that could change data is blocked while controls are pressed, but a signed-in session
+  // still needs the site named as a test site, because some sites change data with a plain page load.
   if (interact) requireTestSite(session, values["test-site"], url.href);
-  const restricted = Boolean(values["private-evidence"] || (session && !values["masked-evidence"]));
+  const evidence = evidenceMode(values, Boolean(session));
+  const restricted = evidence === "private";
   const role = values.role ?? "signed out";
   // Restricted runs keep only a fingerprint of names and addresses, which is enough to notice a change.
   const kept = (text) => (restricted ? createHash("sha256").update(text).digest("hex").slice(0, 12) : text);
   const common = { session, ready: values["landing-ready"], role, restricted, keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"] };
+  if (listen) console.log(`${readerName} will read ${readPages === 1 ? "the first page" : `up to ${readPages} pages`} after the scan. Add --no-screen-reader to skip it.`);
 
   const browser = await chromium.launch({ args: values["deny-permissions"] ? [] : mediaArguments("chromium") });
   let found;
@@ -160,14 +195,25 @@ async function main() {
     await browser.close();
   }
 
-  // A screen reader follows one window, so these run one at a time after everything else.
+  // A screen reader follows one window, so these run one at a time after everything else. Reading takes a
+  // minute or more a page, so only the first pages found (the start page first) are read.
   const spoken = [];
+  let readerProblem = null;
   if (listen) {
-    for (const [index, page] of found.pages.entries()) {
+    for (const [index, page] of found.pages.slice(0, readPages).entries()) {
+      if (runs[index].result === "blocked") continue;
       const address = new URL(page.url);
-      spoken[index] = await readThrough({ ...common, url: address, target: address.origin + address.pathname, source: join(folder, `spoken-${index + 1}.json`), limit: items });
-      spoken[index].case = `${runs[index].case} read by ${readerName}`;
-      console.log(`${spoken[index].case}: ${spoken[index].result}`);
+      const run = await readThrough({ ...common, url: address, target: address.origin + address.pathname, source: join(folder, `spoken-${index + 1}.json`), limit: items });
+      run.case = `${runs[index].case} read by ${readerName}`;
+      run.page = runs[index].case;
+      spoken[index] = run;
+      console.log(`${run.case}: ${run.result}`);
+      // A reader that cannot start on the first page will not start on the next one either.
+      if (run.result === "blocked" && !run.heard?.length) {
+        readerProblem = run.errors[0] ?? `${readerName} read nothing.`;
+        console.log(`${readerName} could not read the page, so the other pages are not read: ${readerProblem} Run npx deque-a11y-auditor doctor for the setup steps.`);
+        break;
+      }
     }
   }
 
@@ -193,33 +239,46 @@ async function main() {
       name: run.case, title: restricted ? "" : found.pages[index].title, result: run.result,
       failed: findings.filter(({ result }) => result === "fail").length, review: findings.filter(({ result }) => result === "needs-review").length,
       ...(before ? { added: keys.filter((item) => !before.has(item)).length, gone: [...before].filter((item) => !keys.includes(item)).length } : {}),
-      behavior: accepted && usable ? [...describeChange("Tab order", accepted.tabStops, tabStops), ...describeChange(`What ${readerName} says`, accepted.heard, heard)] : [],
+      behavior: accepted && usable ? [...describeChange("Tab order", accepted.tabStops, tabStops), ...describeChange(`What ${readerName ?? "the screen reader"} says`, accepted.heard, heard)] : [],
     };
   });
   mergeRepeated(runs);
 
   const entries = [];
-  for (const [run, source] of [...runs.map((run, index) => [run, join(folder, `page-${index + 1}.json`)]), ...spoken.map((run, index) => [run, join(folder, `spoken-${index + 1}.json`)])]) {
+  const read = spoken.filter(Boolean);
+  for (const [run, source] of [...runs.map((run, index) => [run, join(folder, `page-${index + 1}.json`)]), ...spoken.flatMap((run, index) => (run ? [[run, join(folder, `spoken-${index + 1}.json`)]] : []))]) {
     const saved = redactEvidence(run, restricted);
+    if (run.page) saved.page = run.page;
     entries.push({ run: saved, source });
     await writeJson(source, saved);
   }
+  const pressed = runs.reduce((total, run) => total + (run.interaction?.controls ?? 0), 0);
+  const opened = runs.reduce((total, run) => total + (run.interaction?.opened ?? 0), 0);
+  const alike = runs.reduce((total, run) => total + (run.interaction?.alike ?? 0), 0);
   const notes = [
-    "A problem that repeats on several pages, or after several buttons, is listed once.",
-    ...(interact ? ["Menus, tabs, and dialogs were opened and scanned. Controls with names such as Delete, Send, or End were not pressed."] : ["Nothing was pressed, so hidden content is untested."]),
-    ...(listen ? [] : ["No screen reader was used. Add --voiceover on a Mac or --nvda on Windows to hear each page read."]),
-    ...(approved ? [] : ["No behavior has been approved yet. Check the Tab order and announcements once, then run with --approve."]),
-    "No finding does not mean that a page passes. The checkpoint coverage of each page lists what still needs a person.",
+    ...(interact ? [`Pressed ${pressed} controls, including clickable divs, tabs, switches, and the controls inside menus and dialogs they opened, and scanned ${opened} menus, dialogs, and panels that appeared. Controls named like Delete, Send, Sign out, or Pay were never pressed, and every request that could change data was blocked.${alike ? ` ${alike} controls that look like one already pressed (the same button on every row) were not pressed again.` : ""}`] : ["Nothing was pressed (--look-only), so content behind menus, tabs, and dialogs is untested."]),
+    ...(listen ? [readerProblem ? `${readerName} could not read the pages: ${readerProblem} Run npx deque-a11y-auditor doctor for the setup steps.` : `${readerName} read ${plural(read.length, "page")}${found.pages.length > read.length ? ` of ${found.pages.length}; add --read-pages all to read every page` : ""}.`]
+      : [process.platform === "darwin" || process.platform === "win32" ? "No screen reader was used (--no-screen-reader)." : "No screen reader was used: VoiceOver needs a Mac and NVDA needs Windows."]),
+    ...(evidence === "private" ? ["Evidence is private: page names, text, and code are replaced with fingerprints. For readable evidence on a test account, add --masked-evidence or set A11Y_EVIDENCE=masked in .env."] : []),
+    ...(approved ? [] : ["No behavior has been approved yet. Check the Tab order and announcements once, then run with --approve to be told when they change."]),
+    "No issue found does not mean that a page passes. The full evidence lists the checkpoints that still need a person.",
   ];
   const workbook = await writeViolations(join(folder, "violations.xlsx"), entries);
+  const details = join(folder, "details.html");
+  const overview = { pages, notes, compared: Boolean(previous), untested: restricted ? found.untested.map(({ reason }) => ({ url: "An address", reason: reason.startsWith("Similar") ? "Similar to other pages" : reason })) : found.untested };
+  const title = `Accessibility issues: ${restricted ? role : url.host}`;
+  await writeHtmlReport(details, entries, `Full evidence: ${restricted ? role : url.host}`, { workbook, overview });
+  const issues = issueList(entries);
   const report = join(folder, "index.html");
-  await writeHtmlReport(report, entries, `Automatic audit: ${restricted ? role : url.host}`, {
-    workbook, overview: { pages, notes, compared: Boolean(previous), untested: restricted ? found.untested.map(({ reason }) => ({ url: "An address", reason: reason.startsWith("Similar") ? "Similar to other pages" : reason })) : found.untested },
+  await writeIssueReport(report, {
+    title, issues, entries, overview, details: "details.html", workbook: "violations.xlsx", restricted,
+    meta: [new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC", session ? `signed in as the ${role}` : "signed out", plural(found.pages.length, "page"), listen && !readerProblem ? `read by ${readerName}` : "no screen reader", `${evidence} evidence`].join(" · "),
   });
   // Saved last, so an interrupted run does not replace the earlier record.
   await writeJson(observedFile, observed);
   const total = (name) => pages.reduce((sum, page) => sum + (page[name] ?? 0), 0);
-  console.log(`${pages.length} pages. ${total("failed")} failures and ${total("review")} items to review before merging repeats.${previous ? ` ${total("added")} new and ${total("gone")} no longer found.` : ""}`);
+  const count = (result) => issues.filter((issue) => issue.result === result).length;
+  console.log(`${plural(pages.length, "page")}. ${plural(count("fail"), "issue")} to fix and ${count("needs-review")} to check by hand, from ${total("failed") + total("review")} findings before merging repeats.${previous ? ` ${total("added")} new and ${total("gone")} no longer found.` : ""}`);
   const changes = pages.reduce((sum, page) => sum + page.behavior.length, 0);
   if (changes) console.log(`${changes} changes since the approved behavior.`);
   console.log(report);

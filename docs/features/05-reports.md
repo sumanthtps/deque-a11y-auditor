@@ -70,7 +70,9 @@ Back to the [feature index](README.md).
 - In `src/auto.mjs`, findings are keyed by rule, place, a stable selector, the source code, and the result. A repeat on another page is folded into the first finding's `pages` list and its duplicate step is removed. Several controls that open the same kind of dialog are folded the same way into `states`.
 - The report shows "Part of the site header, shared by N pages: fix it once".
 
-**Note on the wording in the feature list.** The report groups findings by checkpoint and labels each with its component; it is not a separate "by component" view.
+- `auto` writes `index.html`, which lists each issue once (`issueList()` in `src/issues.mjs`, drawn by `src/issue-report.mjs`). Findings on one element for one checkpoint, from any check or from the VoiceOver or NVDA run of that page, are one place, led by the strongest finding (a failure first, then axe-core); the others stay as "also found". One element with the same markup on several pages is one place. Places that break one rule are one issue, and places with the same markup apart from ids, numbers, and text are counted together. The full evidence is in `details.html` beside it.
+
+**Note on the wording in the feature list.** The evidence report groups findings by checkpoint and labels each with its component; `auto`'s issue list is the view with each problem once.
 
 **Limitations**
 

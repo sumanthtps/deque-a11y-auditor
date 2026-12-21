@@ -1,3 +1,4 @@
+import "./env.mjs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { readJson, writeJson } from "./files.mjs";

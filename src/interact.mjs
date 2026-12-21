@@ -4,7 +4,10 @@ import { waitForQuietDom, watchStatusMessages } from "./speech-scan.mjs";
 
 // Controls whose names suggest a lasting effect or consent are never activated.
 const unsafeName = "\\b(?:delete|remove|discard|clear|reset|end|leave|quit|exit|finish|submit|send|post|publish|share|save|sign|log ?(?:in|out)|pay|buy|purchase|order|book|checkout|confirm|accept|agree|allow|ok|okay|approve|reject|decline|invite|call|start|join|record|subscribe|unsubscribe|continue|next|download|upload|run)\\b";
-const triggerLimit = 30;
+const triggerLimit = 60;
+// Controls inside what a press opened (a row's menu, a dialog) are pressed too, up to these limits.
+const innerLimit = 8;
+const innerTotal = 40;
 // A message that disappears sooner than this is reported (A11Y_MESSAGE_SECONDS, default 5).
 export const messageSeconds = (env = process.env) => {
   const value = Number(env.A11Y_MESSAGE_SECONDS ?? 5);
@@ -13,7 +16,12 @@ export const messageSeconds = (env = process.env) => {
 };
 
 // Serialized into the page, so helpers stay inside. Returns the elements of one kind in DOM order.
-function candidates({ kind, unsafe, wide }) {
+// For "triggers": every control a person could press, including tabs, switches, comboboxes, and the clickable
+// divs and spans of web apps (a pointer cursor with a click handler), which hide most of an app's content.
+// Controls that look alike (the same kind, classes, place, and name apart from numbers, such as one menu
+// button on each row of a table) do the same thing, so only the first of each is pressed. With within, only
+// controls inside what was just opened count.
+function candidates({ kind, unsafe, wide, within = false, raw = false }) {
   const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
     && element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().height > 0;
   const all = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -30,30 +38,58 @@ function candidates({ kind, unsafe, wide }) {
         ["submit", "image"].includes(control.type) && visible(control) && !control.disabled).slice(0, 1));
   }
   const avoid = new RegExp(unsafe, "i");
-  const handled = (element) => window.__speechRecorder?.clickable(element) || typeof element.onclick === "function"
-    || Object.keys(element).some((key) => /^__react(?:Props|EventHandlers)\$/.test(key) && element[key]?.onClick);
-  return all(`button,[role=button],a[href]${wide ? ",[role=tab],summary" : ""}`).filter((element) => {
-    if (!visible(element) || element.disabled || element.getAttribute("aria-disabled") === "true") return false;
+  const reactClick = (element) => Object.keys(element).some((key) => /^__react(?:Props|EventHandlers)\$/.test(key) && typeof element[key]?.onClick === "function");
+  const handled = (element) => window.__speechRecorder?.clickable(element) || typeof element.onclick === "function" || reactClick(element);
+  const controls = "a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=tab],[role=switch],[role=checkbox],[role=menuitem],[role=combobox],[role=option]";
+  const widgets = wide ? ",[role=tab],[role=switch],[role=combobox],[role=menuitem],[aria-haspopup]:not([aria-haspopup=false]),[aria-expanded],summary" : "";
+  const chosen = all(`button,[role=button],a[href]${widgets}`);
+  if (wide) {
+    // Web app controls with no role: a click handler, or a pointer cursor that its parent does not share.
+    const pointer = (element) => element && getComputedStyle(element).cursor === "pointer";
+    for (const element of all("body *")) {
+      if (!(element instanceof HTMLElement) || element.matches(controls) || element.closest(`${controls},label`) || element.querySelector(controls)) continue;
+      if (!handled(element) && (!pointer(element) || pointer(element.parentElement))) continue;
+      const box = element.getBoundingClientRect();
+      if (box.width * box.height > innerWidth * innerHeight * 0.5 || chosen.some((other) => other.contains(element))) continue;
+      chosen.push(element);
+    }
+    chosen.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  }
+  const inside = (element) => !within || (window.__opened ?? []).some((root) => root.contains(element));
+  const usable = chosen.filter((element) => {
+    if (!inside(element) || !visible(element) || element.disabled || element.getAttribute("aria-disabled") === "true") return false;
     if (element.form && ["submit", "reset", "image"].includes(element.type)) return false;
     const inPage = /^(?:#|javascript:.*)?$/i.test(element.getAttribute("href")?.trim() ?? "");
     if (element.matches("a") && !handled(element) && !inPage) return false;
     const name = `${element.getAttribute("aria-label") ?? ""} ${element.textContent} ${element.title} ${element.value ?? ""}`;
     return !avoid.test(name);
   });
+  if (!wide || raw) return usable;
+  const words = (element) => `${element.getAttribute("aria-label") ?? ""} ${element.innerText ?? ""}`.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 40);
+  const classes = (element) => [...element.classList].filter((name) => !/\d|^(?:is-)?(?:active|selected|open|current|focus\w*|hover\w*)$/i.test(name)).sort().join(".");
+  const signature = (element) => [element.localName, element.getAttribute("role") ?? "", classes(element), element.parentElement?.localName ?? "", classes(element.parentElement ?? element), words(element)].join("|");
+  const seen = new Set();
+  return usable.filter((element) => {
+    const key = signature(element);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 // Tabs and sections are pressed only when what they reveal is scanned.
-const pick = async (page, kind, index, wide = false) => {
+const pick = async (page, kind, index, wide = false, within = false) => {
   const handle = await page.evaluateHandle(([source, options, at]) =>
-    new Function(`return (${source})`)()(options)[at] ?? null, [candidates.toString(), { kind, unsafe: unsafeName, wide }, index]);
+    new Function(`return (${source})`)()(options)[at] ?? null, [candidates.toString(), { kind, unsafe: unsafeName, wide, within }, index]);
   return handle.asElement();
 };
-const count = (page, kind, wide = false) => page.evaluate(([source, options]) =>
-  new Function(`return (${source})`)()(options).length, [candidates.toString(), { kind, unsafe: unsafeName, wide }]);
+const count = (page, kind, wide = false, within = false, raw = false) => page.evaluate(([source, options]) =>
+  new Function(`return (${source})`)()(options).length, [candidates.toString(), { kind, unsafe: unsafeName, wide, within, raw }]);
 
 function remember() {
-  window.__visibleBefore = new WeakSet([...document.querySelectorAll("body *")].filter((element) =>
-    element.checkVisibility({ visibilityProperty: true, opacityProperty: true })));
+  window.__visibleList = [...document.querySelectorAll("body *")].filter((element) =>
+    element.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+  window.__visibleBefore = new WeakSet(window.__visibleList);
   window.__speechRecorder?.start();
   window.__speechRecorder?.reset?.();
 }
@@ -410,22 +446,34 @@ async function checkTooltips(page, report) {
 }
 
 const describe = (element) => element.evaluate((node) => {
-  window.axe.teardown();
-  window.axe.setup(document);
   const clone = node.cloneNode(false);
   clone.removeAttribute("value");
-  const result = {
-    targets: [window.axe.utils.getSelector(node)], html: clone.outerHTML.slice(0, 1200),
-    computed: { name: window.axe.commons.text.accessibleText(node), role: window.axe.commons.aria.getRole(node) },
+  const html = clone.outerHTML.slice(0, 1200);
+  // A control that removed itself (a menu item that closes its menu) is no longer in the tree axe reads.
+  const fallback = () => {
+    const path = [];
+    for (let item = node; item && item.nodeType === 1 && path.length < 4; item = item.parentElement) {
+      path.unshift(item.id ? `#${CSS.escape(item.id)}` : `${item.localName}${item.classList.length ? `.${[...item.classList].map((name) => CSS.escape(name)).join(".")}` : ""}`);
+      if (item.id) break;
+    }
+    return { targets: [path.join(" > ")], html, computed: { name: (node.getAttribute("aria-label") || node.innerText || "").replace(/\s+/g, " ").trim().slice(0, 120), role: node.getAttribute("role") || node.localName } };
   };
-  window.axe.teardown();
-  return result;
+  if (!node.isConnected) return fallback();
+  try {
+    window.axe.teardown();
+    window.axe.setup(document);
+    return { targets: [window.axe.utils.getSelector(node)], html, computed: { name: window.axe.commons.text.accessibleText(node), role: window.axe.commons.aria.getRole(node) } };
+  } catch {
+    return fallback();
+  } finally {
+    window.axe.teardown();
+  }
 });
 
 // Runs in its own context. Once armed, nothing the page tries to send or open leaves the browser.
 export async function probeInteractions(browser, { url, ready, submitForms, record, scanOpened = null, storageState, keepCookies = false, denyPermissions = false }) {
   const context = await browser.newContext({ locale: "en-US", storageState, serviceWorkers: "block", acceptDownloads: false });
-  const stats = { menus: 0, controls: 0, forms: 0, blocked: 0, untried: 0, failed: 0, opened: 0 };
+  const stats = { menus: 0, controls: 0, forms: 0, blocked: 0, untried: 0, failed: 0, opened: 0, inner: 0, alike: 0 };
   let openers = [];
   let armed = false;
   let firstVisit = true;
@@ -571,28 +619,36 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
     }
     const total = await count(page, "triggers", wide);
     stats.untried = Math.max(0, total - triggerLimit);
+    if (wide) stats.alike = Math.max(0, await count(page, "triggers", wide, false, true) - total);
     const reported = new Set();
     const dialogs = new Set();
-    const names = new Map();
-    for (let index = 0; index < Math.min(total, triggerLimit); index++) {
-      const trigger = await pick(page, "triggers", index, wide);
-      if (!trigger) continue;
+    // Presses one control and checks what follows. reach() returns the control on a freshly opened page,
+    // pressing whatever must be open first. Returns how many controls the press revealed, for a second level.
+    const press = async (reach, parentName = null) => {
+      const trigger = await reach();
+      if (!trigger) return 0;
       const before = page.url();
       const titleBefore = await page.title();
       await page.evaluate(remember);
-      names.set(index, `"${await trigger.evaluate((element) => (element.getAttribute("aria-label") || element.innerText || element.title || "unnamed").replace(/\s+/g, " ").trim().slice(0, 60))}"`);
+      const own = await trigger.evaluate((element) => {
+        const name = (element.getAttribute("aria-label") || element.innerText || element.title || "").replace(/\s+/g, " ").trim().slice(0, 60);
+        return name ? `"${name}"` : `an unnamed ${element.localName}${element.classList.length ? ` (.${[...element.classList].join(".")})` : ""}`;
+      });
+      const label = parentName ? `${own} in what ${parentName} opened` : own;
       const look = await trigger.evaluate(controlState);
       try {
         await trigger.click({ timeout: 1500 });
         stats.controls++;
       } catch {
         stats.failed++;
-        continue;
+        return 0;
       }
       const overlay = await page.evaluateHandle(findOverlay);
       const state = await overlay.evaluate((found) => found && { modal: found.modal, certain: found.certain, hasRole: found.hasRole, focused: found.focused });
       // Scan before the dialog checks, because those close it again.
-      const revealed = page.url() === before && await examine(names.get(index).slice(1, -1));
+      const bare = (words) => words.replace(/^"(.*)"$/, "$1");
+      const revealed = page.url() === before && await examine(parentName ? `${bare(own)}, inside ${bare(parentName)}` : bare(own));
+      const inner = wide && !parentName && revealed ? await count(page, "triggers", wide, true) : 0;
       if (state) {
         const panel = (await overlay.getProperty("panel")).asElement();
         const { targets: [selector], computed } = await describe(trigger);
@@ -618,7 +674,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
         const toggled = /^(?:is-)?(?:active|selected|checked|pressed|toggled|on|current|open|liked|starred|favou?rited|following|subscribed)$/i;
         const flipped = after?.connected && after.aria === look.aria
           && [...after.classes.filter((name) => !look.classes.includes(name)), ...look.classes.filter((name) => !after.classes.includes(name))].find((name) => toggled.test(name));
-        if (flipped) await report("sr-state-not-updated", trigger, `Pressing ${names.get(index)} toggles the class "${flipped}", but no ARIA state such as aria-pressed changes, so a screen reader does not say it is now on or off.`);
+        if (flipped) await report("sr-state-not-updated", trigger, `Pressing ${label} toggles the class "${flipped}", but no ARIA state such as aria-pressed changes, so a screen reader does not say it is now on or off.`);
       }
       // A single-page app that changes the address must move focus to the new content, or announce it.
       const moved = page.url() !== before && page.url().split("#")[0] !== before.split("#")[0];
@@ -637,23 +693,38 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
           const shadowTold = roots.some((root) => [...root.querySelectorAll(live)].some((region) => region.textContent.trim()));
           return onContent || told || shadowTold;
         });
-        if (!landed) await report("sr-route-focus", trigger, `${names.get(index)} changed the page to ${new URL(page.url()).pathname} without loading a new page, but focus did not move to the new content and nothing was announced.`);
+        if (!landed) await report("sr-route-focus", trigger, `${label} changed the page to ${new URL(page.url()).pathname} without loading a new page, but focus did not move to the new content and nothing was announced.`);
         // Frameworks set the new title after rendering, sometimes after loading data, so wait up to 1.5 seconds for it.
         const titleAfter = await page.evaluate(async (previous) => {
           for (const end = performance.now() + 1500; performance.now() < end && document.title === previous;) await new Promise((resolve) => setTimeout(resolve, 100));
           return document.title;
         }, titleBefore);
-        if (titleAfter === titleBefore) await report("sr-route-title", trigger, `${names.get(index)} changed the page to ${new URL(page.url()).pathname} without loading a new page, but the title stayed ${JSON.stringify(titleBefore)}.`);
+        if (titleAfter === titleBefore) await report("sr-route-title", trigger, `${label} changed the page to ${new URL(page.url()).pathname} without loading a new page, but the title stayed ${JSON.stringify(titleBefore)}.`);
       }
       // A message such as a toast must reach a screen reader too: a live region, or focus moved to it.
       // Revealed content only rules this out when it is a panel with controls, not a toast.
       const panelShown = revealed && await page.evaluate(() => (window.__opened ?? []).some((item) =>
         item.matches("a,button,input,select,textarea,[role=menuitem],[role=option]") || item.querySelector("a,button,input,select,textarea,[role=menuitem],[role=option]")));
-      if (!state && !panelShown && page.url() === before) {
+      // What a press showed in place: a panel (a section, a custom dropdown, a menu) or content that replaced
+      // other content (a tab). Neither is a message.
+      const shown = revealed ? await page.evaluate((element) => {
+        const visible = (item) => item.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+        const replaced = (window.__visibleList ?? []).some((item) => item.isConnected && !visible(item) && !element.contains(item) && item.innerText?.trim());
+        const opened = window.__opened ?? [];
+        const leaves = opened.reduce((total, item) => total + (item.children.length ? [...item.querySelectorAll("*")].filter((child) => !child.children.length && child.innerText?.trim()).length : 1), 0);
+        const panel = leaves >= 2 || opened.some((item) => item.matches("a,button,input,select,textarea,[role]") || item.querySelector("a,button,input,select,textarea,[role]"));
+        return { panel, replaced };
+      }, trigger).catch(() => ({})) : {};
+      // Content shown in place must say it is open: aria-expanded on what opened it. Tabs are left to their own rules.
+      if (!state && shown.panel && !shown.replaced && page.url() === before && await trigger.evaluate((element) => element.isConnected
+        && !element.hasAttribute("aria-expanded") && !element.matches("[role=tab],[role=option],[role=menuitem],[role=radio],summary")).catch(() => false)) {
+        await report("sr-opened-silently", trigger, `${label} shows more content, but has no aria-expanded, so a screen reader does not say that it opened.`);
+      }
+      if (!state && !panelShown && !shown.panel && !shown.replaced && page.url() === before) {
         const shown = await page.evaluateHandle(readMessage, trigger);
         const note = await shown.evaluate((found) => found && { text: found.text, announced: found.announced, focusMoved: found.focusMoved });
         if (note && !note.announced && !note.focusMoved) {
-          await report("sr-message-silent", (await shown.getProperty("message")).asElement(), `${names.get(index)} shows "${note.text}", but it is not in a live region, so a screen reader does not announce it.`);
+          await report("sr-message-silent", (await shown.getProperty("message")).asElement(), `${label} shows "${note.text}", but it is not in a live region, so a screen reader does not announce it.`);
         }
         if (note && !note.focusMoved) {
           // How long the message stays. People who read slowly, or use a magnifier, need time to find it.
@@ -668,11 +739,11 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
             }
             return null;
           }, messageSeconds());
-          if (seconds !== null) await report("sr-message-brief", trigger, `${names.get(index)} shows "${note.text}", which disappears after about ${Math.max(1, Math.round(seconds))} seconds.`);
+          if (seconds !== null) await report("sr-message-brief", trigger, `${label} shows "${note.text}", which disappears after about ${Math.max(1, Math.round(seconds))} seconds.`);
         } else if (!note) {
           const changed = await page.evaluateHandle(readChange, trigger);
           const facts = await changed.evaluate((found) => found && { text: found.text });
-          if (facts) await report("sr-change-silent", (await changed.getProperty("element")).asElement(), `After ${names.get(index)}, the text on screen changed to "${facts.text}", but it is not in a live region, so a screen reader does not say so.`);
+          if (facts) await report("sr-change-silent", (await changed.getProperty("element")).asElement(), `After ${label}, the text on screen changed to "${facts.text}", but it is not in a live region, so a screen reader does not say so.`);
         }
       }
       // A control that removes itself must hand focus on.
@@ -682,7 +753,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
       let confirmed = false;
       if (lost) {
         await open();
-        const again = await pick(page, "triggers", index, wide);
+        const again = await reach();
         if (again) {
           await again.focus();
           await page.keyboard.press("Enter");
@@ -697,9 +768,34 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
       }
       if (confirmed) {
         const body = await page.$("body");
-        await report("kb-focus-lost", body, `${names.get(index) ?? "A control"} disappears when activated, and focus is lost.`);
+        await report("kb-focus-lost", body, `${label} disappears when activated, and focus is lost.`);
       }
       if (state || lost || revealed || page.url() !== before) await open();
+      return inner;
+    };
+    for (let index = 0; index < Math.min(total, triggerLimit); index++) {
+      const top = () => pick(page, "triggers", index, wide);
+      const opened = await press(top);
+      if (!opened) continue;
+      // Controls inside a menu, dialog, or panel that this control opened, such as Copy link in a row's menu.
+      const name = await top().then((element) => element?.evaluate((node) => {
+        const words = (node.getAttribute("aria-label") || node.innerText || node.title || "").replace(/\s+/g, " ").trim().slice(0, 60);
+        return words ? `"${words}"` : `an unnamed ${node.localName}`;
+      }));
+      for (let inner = 0; inner < Math.min(opened, innerLimit) && stats.inner < innerTotal; inner++) {
+        stats.inner++;
+        await press(async () => {
+          await open();
+          const parent = await top();
+          if (!parent) return null;
+          await page.evaluate(remember);
+          if (!await parent.click({ timeout: 1500 }).then(() => true, () => false)) return null;
+          await page.evaluate(async () => { for (const end = performance.now() + 500; performance.now() < end;) await new Promise((resolve) => setTimeout(resolve, 50)); });
+          await page.evaluate(markOpened, null);
+          return pick(page, "triggers", inner, wide, true);
+        }, name);
+      }
+      await open();
     }
 
     if (submitForms) {

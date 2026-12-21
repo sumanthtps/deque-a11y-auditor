@@ -1,3 +1,4 @@
+import "./env.mjs";
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { readJson, writeJson } from "./files.mjs";

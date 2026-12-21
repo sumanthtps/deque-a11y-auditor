@@ -5,6 +5,7 @@
 // backs that up. Every finding is advisory and none changes a verdict.
 //
 //   npm run vision -- results/browser-only.json [--provider auto|ollama|cli:claude|...] [--model id] [--batch 4]
+import "./env.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";

@@ -194,6 +194,29 @@ nav button:disabled{opacity:.45;cursor:default}
   </div>
 </section>
 
+<section class="slide" aria-labelledby="h6b">
+  <div class="band b1"><b>Stage 1</b> Automatic mode</div>
+  <div class="body">
+    <div class="two">
+      <div style="display:grid;gap:16px">
+        <h2 id="h6b">One command presses everything and lists each issue once</h2>
+        <pre>cp .env.example .env   # once: site, test account
+npm run auto -- /work/interviews</pre>
+        <ul class="lead">
+          <li><b>Signs in</b> as the interviewer from <code>.env</code>, and VoiceOver or NVDA reads the pages</li>
+          <li><b>Presses</b> clickable divs, tabs, switches and dropdowns, then the controls inside each menu and dialog they open</li>
+          <li><b>Never presses</b> Delete, Send or Sign out, and blocks every request that could change data</li>
+        </ul>
+      </div>
+      <div style="display:grid;gap:14px">
+        <div class="card c1"><div class="num t1">14 of 14</div><p>planted problems found on a practice web app page whose problems show only after pressing things. Before this change: 7 of 14.</p></div>
+        <div class="card c1"><div class="num t1">40 → 15</div><p>findings merged into issues: one element found by several checks, or one component on 12 rows, is one issue with every place listed.</p></div>
+        <p class="small">Measured on fixtures/hackerrank-practice/interviews.html, Dec 21. Each issue shows a picture, what a screen reader gets, the control pressed to show it, and the fix.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="slide" aria-labelledby="h7a">
   <div class="band b2"><b>Stage 2</b> Real screen readers</div>
   <div class="body">

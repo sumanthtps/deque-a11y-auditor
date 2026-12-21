@@ -128,15 +128,16 @@ Back to the [feature index](README.md).
 **How it is implemented** (`probeInteractions()` in `src/interact.mjs`)
 
 - Runs in its own browser context with outgoing changes blocked. It is on by default in `auto` and turned on with `--interact` in `discover`.
-- Candidates are visible buttons, `role=button`, and in-page links or links with click handlers (React handlers are found through `__reactProps`). Anything whose name matches the unsafe list (delete, send, pay, sign in, submit, and so on) is never pressed. At most 30 controls per page (`triggerLimit`).
-- After each press it reports `sr-opened-silently` (a panel opened with no `aria-expanded`), `sr-state-not-updated` (a class such as `active` or `selected` flipped with no ARIA state change), `sr-message-silent`, `sr-change-silent`, `sr-route-focus`, and `kb-focus-lost` (confirmed with a second press from the keyboard, because a mouse click can lose focus where Enter does not). `checkHoverRows()` adds `kb-hover-only` for row actions shown on hover but not on focus.
+- Candidates are visible buttons, `role=button`, and in-page links or links with click handlers (React handlers are found through `__reactProps`). With `openStates` (on in `auto`), tabs, switches, comboboxes, menu items, elements with `aria-expanded` or `aria-haspopup`, `summary`, and clickable elements with no role (a click handler, or a pointer cursor that the parent does not share) count too, and controls that look alike (same tag, role, classes, parent, and name apart from numbers) are pressed once. Anything whose name matches the unsafe list (delete, send, pay, sign in, submit, and so on) is never pressed. At most 60 controls per page (`triggerLimit`).
+- With `openStates`, the controls inside a menu, dialog, or panel that a press opened are pressed too, each from a fresh page with the opener pressed again: at most 8 for each opener (`innerLimit`) and 40 for each page (`innerTotal`).
+- After each press it reports `sr-opened-silently` (a panel opened, or content shown in place without replacing other content, with no `aria-expanded` on what opened it), `sr-state-not-updated` (a class such as `active` or `selected` flipped with no ARIA state change), `sr-message-silent`, `sr-change-silent`, `sr-route-focus`, and `kb-focus-lost` (confirmed with a second press from the keyboard, because a mouse click can lose focus where Enter does not). `checkHoverRows()` adds `kb-hover-only` for row actions shown on hover but not on focus.
 - With `openStates` (on in `auto`), each opened panel is scanned again as its own state.
 
 **What it uses.** Playwright, request blocking, the speech recorder.
 
 **Limitations**
 
-- The 30-control limit and the unsafe-name list leave controls untested; the report says how many.
+- The 60-control limit and the unsafe-name list leave controls untested; the evidence says how many, and how many look-alike controls were skipped.
 - Checks run on DOM and ARIA state, not on what a real reader said after the press.
 - Only one press per control; toggles are not pressed twice to check the state goes back.
 

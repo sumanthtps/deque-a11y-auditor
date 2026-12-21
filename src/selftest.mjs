@@ -3,6 +3,7 @@
 // something, or cry wolf, fails CI. Prints the catch rate and the false positives.
 //
 //   npm run selftest [-- --output results/selftest]
+import "./env.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

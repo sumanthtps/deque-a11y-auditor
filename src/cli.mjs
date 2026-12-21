@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // One command for everything: `npx deque-a11y-auditor <command> [options]`.
 // Each command runs its own script in a child process, so its options, output and exit code stay as documented.
+import { envFile } from "./env.mjs";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -74,6 +75,7 @@ export async function doctor({ platform = process.platform, node = process.versi
     win32: "info: NVDA audits need a one-time setup (run: npx --package @guidepup/setup guidepup setup, then npx --package @guidepup/setup guidepup install nvda)",
   }[platform];
   lines.push(setup ?? "info: no screen reader on this system; use --browser-only or --reader virtual");
+  lines.push(envFile ? `ok: settings read from ${envFile}` : "info: no .env file in this folder; settings come from the shell only (see .env.example)");
   try {
     const { resolveAi } = await import("./ai-models.mjs");
     const ai = await resolveAi(env);

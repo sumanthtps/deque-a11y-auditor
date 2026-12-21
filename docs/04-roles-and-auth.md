@@ -2,7 +2,7 @@
 
 The auditor audits signed-in pages from a saved session: a file with the browser's cookies and storage after someone signed in. There are two ways to make one, and a journey can use two roles at once.
 
-Use a dedicated test account for each role, with disposable data. Keep credentials in your shell, a git-ignored `.env` file, or Actions secrets, never in a file you commit. Session files go in `.auth/`, which Git ignores.
+Use a dedicated test account for each role, with disposable data. Keep credentials in your shell, a git-ignored `.env` file, or Actions secrets, never in a file you commit. Every command reads `.env` from the folder you run it in by itself (`.env.example` lists the settings), and a value set in your shell wins over the file. Session files go in `.auth/`, which Git ignores.
 
 ## The site address: BASE_URL
 

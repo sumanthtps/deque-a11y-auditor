@@ -9,6 +9,7 @@
 //
 // Usage: npm run sign-in -- --role interviewer [--output .auth/interviewer.json] [--headed]
 //        npm run sign-in -- --role candidate --url <interview link> [--output .auth/candidate.json]
+import "./env.mjs";
 import { access } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";

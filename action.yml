@@ -131,8 +131,8 @@ runs:
           auto)
             need url "$PAGE_URL"
             args=(--url "$PAGE_URL" --output "$OUTPUT")
-            if [ "$READER" = "native" ] && [ "$RUNNER_OS" = "macOS" ]; then args+=(--voiceover); fi
-            if [ "$READER" = "native" ] && [ "$RUNNER_OS" = "Windows" ]; then args+=(--nvda); fi
+            # auto listens with VoiceOver or NVDA by itself on a Mac or Windows machine; here only when asked.
+            if [ "$READER" = "native" ] && [ "$RUNNER_OS" = "macOS" ]; then args+=(--voiceover); elif [ "$READER" = "native" ] && [ "$RUNNER_OS" = "Windows" ]; then args+=(--nvda); else args+=(--no-screen-reader); fi
             report="$OUTPUT/index.html" ;;
           reading-order)
             need url "$PAGE_URL"

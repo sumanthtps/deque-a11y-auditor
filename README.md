@@ -58,7 +58,7 @@ Open `results/nvda.html`. Keep the Windows session unlocked while it runs.
 ### Your own page
 
 ```sh
-npm run auto -- --url https://staging.example.com/        # no test file: scans and reads the page
+npm run auto -- https://staging.example.com/              # no test file: finds pages, presses controls, reads them
 npm run audit -- --url https://staging.example.com/ --case cases/your-journey.json
 ```
 
@@ -66,12 +66,16 @@ Only audit sites you own or have permission to test. [Writing a journey](docs/02
 
 ### Signed-in pages: interviewer and candidate
 
-Set `BASE_URL` to the site, and every `--url` can be a path from it. For HackerRank's two roles, put the test accounts in environment variables (your shell, a git-ignored `.env`, or Actions secrets) and add `--sign-in`:
+Put the site and the test accounts in a `.env` file once, and every command reads it by itself. A value set in your shell wins over the file, and `.env` is in `.gitignore`:
 
 ```sh
-export BASE_URL=https://www.hackerrank.com
-export HR_INTERVIEWER_EMAIL=... HR_INTERVIEWER_PASSWORD=...   # email page, then password page
-export HR_CANDIDATE_NAME=... HR_CANDIDATE_EMAIL=...           # name and email on the interview link
+cp .env.example .env          # then fill in BASE_URL, HR_INTERVIEWER_EMAIL, HR_INTERVIEWER_PASSWORD, A11Y_TEST_SITE
+npm run auto -- /your/interviewer/page
+```
+
+With the interviewer's email and password set, `auto` signs in as the interviewer (email page, then password page), presses controls on the test site named in `A11Y_TEST_SITE`, and lets VoiceOver or NVDA read the pages. [Automatic mode](docs/10-automatic-mode.md) lists the options, such as `--signed-out` and `--no-screen-reader`. The other commands sign in with `--sign-in`:
+
+```sh
 npm run sign-in -- --role interviewer                          # saves .auth/interviewer.json, reused while it works
 npm run discover -- --url /your/interviewer/page --role interviewer --sign-in --landing-ready '[data-test-id=interviewer-home]'
 ```
@@ -324,7 +328,7 @@ The MCP server offers nine tools: audit a page, run a test case with VoiceOver, 
 
 ## Slide decks
 
-- [A short demo](docs/slides/demo.html): what the auditor does, in sixteen slides, organised by its three stages.
+- [A short demo](docs/slides/demo.html): what the auditor does, organised by its three stages.
 - [The deep dive](docs/slides/deep-dive.html): every decision, test, measurement, gate, setting, and limitation.
 
 Open either file in a browser and move with the arrow keys or the Previous and Next buttons.
