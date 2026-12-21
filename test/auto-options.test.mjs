@@ -14,6 +14,10 @@ test("auto signs in as the interviewer when the interviewer's email and password
   assert.equal(defaultRole({ role: "candidate" }, env), "candidate");
   assert.equal(defaultRole({}, { ...env, A11Y_ROLE: "candidate" }), "candidate");
   assert.equal(defaultRole({}, { HR_CANDIDATE_NAME: "n", HR_CANDIDATE_EMAIL: "c@example.com" }), null, "A candidate needs an interview link, so it is never chosen by itself");
+  assert.equal(defaultRole({ "storage-state": "x.json" }, env), null, "A saved session must say whose it is");
+  const site = { ...env, BASE_URL: "https://www.hackerrank.com" };
+  assert.equal(defaultRole({}, site, new URL("https://www.hackerrank.com/work")), "interviewer");
+  assert.equal(defaultRole({}, site, new URL("https://example.org/")), null, "No sign-in for a page on another site");
 });
 
 test("auto listens with VoiceOver on a Mac and NVDA on Windows unless told not to", () => {

@@ -95,9 +95,14 @@ function wholeNumber(values, name, most) {
 
 // Who to sign in as when the command does not say: A11Y_ROLE, or the interviewer when the interviewer's
 // email and password are set. A candidate needs an interview link, so it is never chosen by itself.
-export function defaultRole(values, env = process.env) {
+// Who to sign in as when the command does not say: A11Y_ROLE, or the interviewer when the interviewer's
+// email and password are set. Only for a page on the BASE_URL site, and never for a saved session, which
+// must say whose it is. A candidate needs an interview link, so it is never chosen by itself.
+export function defaultRole(values, env = process.env, url = null) {
   if (values["signed-out"]) return null;
   if (values.role) return values.role;
+  if (values["storage-state"]) return null;
+  if (url && env.BASE_URL && new URL(env.BASE_URL).host !== url.host) return null;
   if (env.A11Y_ROLE) return env.A11Y_ROLE;
   return env.HR_INTERVIEWER_EMAIL && env.HR_INTERVIEWER_PASSWORD ? "interviewer" : null;
 }
@@ -143,20 +148,23 @@ async function main() {
   const readPages = values["read-pages"] === "all" ? limit : wholeNumber(values, "read-pages", 200);
   if (values["sign-in"] && values["storage-state"]) throw new Error("Use --sign-in or --storage-state, not both.");
   if (values["signed-out"] && (values.role || values["sign-in"] || values["storage-state"])) throw new Error("--signed-out cannot be used with --role, --sign-in, or --storage-state.");
-  values.role = defaultRole(values);
+  values.role = defaultRole(values, process.env, url);
+  if (values["sign-in"] && !values.role) throw new Error("--sign-in needs --role interviewer or --role candidate, or A11Y_ROLE in .env.");
+  const signsIn = Boolean(values["storage-state"] || values.role);
+  if (values["storage-state"] && !values.role) throw new Error("--storage-state needs --role, to name who the saved session belongs to.");
+  values["landing-ready"] ??= process.env.A11Y_LANDING_READY || (values.role === "interviewer" ? process.env.HR_INTERVIEWER_READY : values.role === "candidate" ? process.env.HR_CANDIDATE_READY : undefined) || undefined;
+  values["test-site"] ??= process.env.A11Y_TEST_SITE || undefined;
+  const interact = !values["look-only"];
+  // Every request that could change data is blocked while controls are pressed, but a signed-in session
+  // still needs the site named as a test site, because some sites change data with a plain page load.
+  // Checked before signing in, so no password is typed for a run that cannot go on.
+  if (interact) requireTestSite(signsIn, values["test-site"], url.href);
   if (!values["storage-state"] && values.role) {
     if (!roles.includes(values.role)) throw new Error(`--role must be ${roles.join(" or ")} to sign in by itself, or pass --storage-state with a saved session.`);
     console.log(`Signing in as the ${values.role} (from ${values.role === "interviewer" ? "HR_INTERVIEWER_EMAIL and HR_INTERVIEWER_PASSWORD" : "HR_CANDIDATE_NAME and HR_CANDIDATE_EMAIL"}). Add --signed-out to scan as a visitor.`);
     values["storage-state"] = await sessionForRole(values.role, { url: url.href });
   }
   const session = values["storage-state"];
-  if (session && !values.role) throw new Error("--storage-state needs --role, to name who the saved session belongs to.");
-  values["landing-ready"] ??= process.env.A11Y_LANDING_READY || (values.role === "interviewer" ? process.env.HR_INTERVIEWER_READY : values.role === "candidate" ? process.env.HR_CANDIDATE_READY : undefined) || undefined;
-  values["test-site"] ??= process.env.A11Y_TEST_SITE || undefined;
-  const interact = !values["look-only"];
-  // Every request that could change data is blocked while controls are pressed, but a signed-in session
-  // still needs the site named as a test site, because some sites change data with a plain page load.
-  if (interact) requireTestSite(session, values["test-site"], url.href);
   const evidence = evidenceMode(values, Boolean(session));
   const restricted = evidence === "private";
   const role = values.role ?? "signed out";
@@ -282,7 +290,8 @@ async function main() {
   const changes = pages.reduce((sum, page) => sum + page.behavior.length, 0);
   if (changes) console.log(`${changes} changes since the approved behavior.`);
   console.log(report);
-  process.exitCode = entries.some(({ run }) => run.result === "blocked") ? 2 : pages.some(({ result }) => result === "fail") ? 1 : 0;
+  // A screen reader that could not read is reported in the notes; only a page that could not be scanned blocks the run.
+  process.exitCode = runs.some((run) => run.result === "blocked") ? 2 : pages.some(({ result }) => result === "fail") ? 1 : 0;
 }
 
 if (import.meta.main) main().catch((error) => { console.error(error.message); process.exitCode = 2; });

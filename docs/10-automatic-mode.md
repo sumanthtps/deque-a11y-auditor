@@ -30,7 +30,7 @@ The page can be a path from `BASE_URL`, or a full `https://` address. With no pa
 
 With the settings above, that one command:
 
-- signs in as the interviewer, because `HR_INTERVIEWER_EMAIL` and `HR_INTERVIEWER_PASSWORD` are set. The session is saved in `.auth/interviewer.json` and reused while it works.
+- signs in as the interviewer, because `HR_INTERVIEWER_EMAIL` and `HR_INTERVIEWER_PASSWORD` are set and the page is on the `BASE_URL` site. The session is saved in `.auth/interviewer.json` and reused while it works.
 - presses controls on the signed-in pages, because `A11Y_TEST_SITE` names the site as a test site.
 - lets VoiceOver read the pages on a Mac, or NVDA on Windows. Leave the computer alone during this part. On Linux there is no screen reader.
 - keeps readable evidence, because `A11Y_EVIDENCE=masked`. Typed text, emails, and tokens are still hidden.
@@ -46,7 +46,7 @@ With the settings above, that one command:
 | Write the report somewhere else | `--output results/interviewer` |
 | Wait for an element that only signed-in users see | `--landing-ready '#dashboard'`, or `A11Y_LANDING_READY` in `.env` |
 
-Without `--landing-ready`, a signed-in page counts as signed in when it shows no password field.
+Without `--landing-ready`, a signed-in page counts as signed in unless loading it sent the scan on to a page with a password field. The interviewer is signed in by itself only for a page on the `BASE_URL` site.
 
 ## What it does
 
@@ -54,7 +54,7 @@ Without `--landing-ready`, a signed-in page counts as signed in when it shows no
 2. Accepts cookie notices and simulates the camera and microphone.
 3. Scans each page and presses Tab through it.
 4. Presses every control it can find: buttons, links that open something on the page, tabs, switches, comboboxes, disclosure buttons, and the clickable `div` and `span` elements that web apps use, which have a click handler or a pointer cursor and no role. Then it presses the controls inside each menu, dialog, or panel that opened, such as Copy link in a row's menu. It scans what each press revealed, and checks dialogs (role, focus, Escape, focus return), toggles (does the state change, not only the look), content that opens in place (`aria-expanded`), and messages (is it announced, does it stay long enough). The report names the control that was pressed.
-5. Presses controls that look alike once: the same button on each of 12 rows is pressed on the first row only. Up to 60 controls are pressed on each page, and up to 8 inside each thing they opened.
+5. Presses controls that look alike once: the same button on each of 12 rows is pressed on the first row only. Icon buttons with no words are told apart by their title, label, test id, and icon, and one whose classes, id, or icon sound unsafe (a trash can, a sign-out arrow) is never pressed. Up to 60 controls are pressed on each page, and up to 8 inside each thing they opened.
 6. Lets VoiceOver or NVDA read the first pages found, the start page first.
 7. Compares the pages with each other. It flags a link to one address, or a control with one id, that is named differently on two pages, and one title used by pages whose main headings differ. Both are for a person to confirm.
 

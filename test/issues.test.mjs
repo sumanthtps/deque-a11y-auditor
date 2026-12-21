@@ -65,3 +65,10 @@ test("restricted evidence is never merged by its placeholder text", () => {
   const [issue] = issueList([run("Page 1", [check({ id: "button-name", ...hidden, step: 1 }), check({ id: "button-name", ...hidden, step: 2 })])]);
   assert.equal(issue.count, 2);
 });
+
+test("two pages with the same selector for different pictures keep both places", () => {
+  const picture = (src) => check({ id: "image-alt", checkpoint: "1.1.1.b", selector: '["main > img"]', sourceCode: `<img src="${src}">` });
+  const [issue] = issueList([run("/a", [picture("a.png")]), run("/b", [picture("b.png")])]);
+  assert.equal(issue.count, 2);
+  assert.deepEqual(issue.places.map(({ pages }) => pages), [["/a"], ["/b"]]);
+});

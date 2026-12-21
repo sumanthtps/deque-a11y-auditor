@@ -57,7 +57,8 @@ async function auto(folder, ...options) {
 }
 const run = (folder, number) => readJson(join(temporary, folder, `page-${number}.json`));
 try {
-  const scan = ["--url", base, "--per-section", "2", "--keep-cookies"];
+  // No screen reader, so the test does not start VoiceOver or NVDA on a developer's Mac or PC.
+  const scan = ["--url", base, "--per-section", "2", "--keep-cookies", "--no-screen-reader"];
   assert.equal(await auto("site", "--approve"), 2, "Nothing can be approved before a run");
   assert.equal(await auto("site", ...scan), 1);
   const first = await run("site", 1);
@@ -122,7 +123,7 @@ try {
     await writeFile(join(folder, ".env"), [
       `BASE_URL=http://${host}/hackerrank-practice/`, "HR_LOGIN_URL=login.html", "HR_INTERVIEWER_EMAIL=practice.interviewer@example.com",
       "HR_INTERVIEWER_PASSWORD=practice-password-not-real", `HR_INTERVIEWER_SESSION=${join(folder, "interviewer.json")}`, `A11Y_TEST_SITE=${host}`, "A11Y_EVIDENCE=masked", ""].join("\n"));
-    const child = spawn(process.execPath, [new URL("../src/auto.mjs", import.meta.url).pathname, "interviews.html", "--output", join(temporary, "app"), "--max-pages", "1", "--keep-cookies"],
+    const child = spawn(process.execPath, [new URL("../src/auto.mjs", import.meta.url).pathname, "interviews.html", "--output", join(temporary, "app"), "--max-pages", "1", "--keep-cookies", "--no-screen-reader"],
       { cwd: folder, stdio: "inherit", env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:HR_|A11Y_|BASE_URL)/.test(name))) });
     const [code] = await once(child, "close");
     assert.equal(code, 1, "The practice app has failures");

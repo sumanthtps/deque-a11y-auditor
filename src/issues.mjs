@@ -1,7 +1,8 @@
 // Turns the findings of every page and reader run into issues: each problem once, with every place it was found.
 //   1. One element found by several checks (axe-core, the screen reader scan, VoiceOver or NVDA, an AI check) for
 //      the same checkpoint is one place. The other checks' words stay with it as "Also found".
-//   2. The same element with the same markup on several pages (a header, a footer) is one place on those pages.
+//   2. The same element (same selector, same markup apart from generated numbers) on several pages, such as the
+//      site header, is one place on those pages.
 //   3. Places that break the same rule are one issue. Places whose markup is the same apart from ids, numbers,
 //      and text (one icon button on each of 12 rows) are counted together, because one fix covers them.
 
@@ -51,8 +52,13 @@ export function issueList(entries) {
   const elements = new Map();
   for (const item of found) {
     const { check } = item;
-    const where = hidden(check.selector) ? `run ${item.runIndex} step ${check.step}` : `${steady(check.selector)} ${markupPattern(check.sourceCode)} ${check.frame ?? ""}`;
-    const key = `${check.checkpoint ?? check.id}|${where}`;
+    // On one page, one selector is one element, whatever each check copied of its markup. Across pages, the
+    // markup must match too, with only generated numbers ignored: two pages can use one selector for different
+    // elements, such as main > img for two different pictures.
+    const page = item.pages[0];
+    const where = hidden(check.selector) ? `run ${item.runIndex} step ${check.step}` : `${steady(check.selector)} ${check.frame ?? ""}`;
+    const key = `${check.checkpoint ?? check.id}|${where}|${hidden(check.selector) ? "" : page}`;
+    item.markup = hidden(check.sourceCode) ? null : steady(check.sourceCode);
     const place = elements.get(key);
     if (!place) {
       elements.set(key, { ...item, also: [], pages: [...item.pages], states: [...new Set(check.states ?? (check.state ? [check.state] : []))] });
@@ -67,6 +73,24 @@ export function issueList(entries) {
     if (other.check.id !== place.check.id && !place.also.some((known) => known.id === other.check.id)) {
       place.also.push({ id: other.check.id, foundBy: other.check.foundBy, result: other.check.result, summary: other.check.summary, ai: other.check.ai });
     }
+  }
+  // 2: the same element, by selector and markup, on other pages.
+  const shared = new Map();
+  for (const place of [...elements.values()]) {
+    if (!place.markup) continue;
+    const key = `${place.check.checkpoint ?? place.check.id}|${steady(place.check.selector)}|${place.check.frame ?? ""}|${place.markup}`;
+    const first = shared.get(key);
+    if (!first) {
+      shared.set(key, place);
+      continue;
+    }
+    for (const name of place.pages) if (!first.pages.includes(name)) first.pages.push(name);
+    for (const state of place.states) if (!first.states.includes(state)) first.states.push(state);
+    for (const other of place.also) if (!first.also.some((known) => known.id === other.id)) first.also.push(other);
+    if (place.check.id !== first.check.id && !first.also.some((known) => known.id === place.check.id)) {
+      first.also.push({ id: place.check.id, foundBy: place.check.foundBy, result: place.check.result, summary: place.check.summary, ai: place.check.ai });
+    }
+    for (const [key2, value] of elements) if (value === place) elements.delete(key2);
   }
   // 3: one rule, one issue.
   const issues = new Map();

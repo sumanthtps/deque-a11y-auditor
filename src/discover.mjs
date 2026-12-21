@@ -258,11 +258,13 @@ export async function scanState(browser, state, { url, target, source, browserNa
     const accepts = live && !keepCookies;
     let notice = accepts ? await passCookieNotice(page) : null;
     if (ready) await page.locator(ready).first().waitFor({ state: "visible", timeout: 15000 });
-    // With no ready selector, a signed-in scan at least checks that the page is not a sign-in form.
+    // With no ready selector, a signed-in scan at least checks that it was not sent to a sign-in form. A page
+    // that shows a password field where it was asked for (a change-password page) is not a sign-in form.
     else if (session) {
       await page.waitForLoadState("load", { timeout: 15000 }).catch(() => {});
-      if (await page.locator("input[type=password]").filter({ visible: true }).count()) {
-        throw new Error("The page shows a password field, so the saved session did not sign in. Sign in again (delete the saved session in .auth/), or set --landing-ready to an element that only signed-in users see.");
+      const moved = new URL(page.url()).pathname !== url.pathname;
+      if (moved && await page.locator("input[type=password]").filter({ visible: true }).count()) {
+        throw new Error("The page sent the scan to a sign-in form, so the saved session did not sign in. Sign in again (delete the saved session in .auth/), or set --landing-ready to an element that only signed-in users see.");
       }
     }
     if (state.actions.length) await startStatusRecording(page);

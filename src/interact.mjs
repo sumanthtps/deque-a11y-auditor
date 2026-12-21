@@ -62,12 +62,23 @@ function candidates({ kind, unsafe, wide, within = false, raw = false }) {
     const inPage = /^(?:#|javascript:.*)?$/i.test(element.getAttribute("href")?.trim() ?? "");
     if (element.matches("a") && !handled(element) && !inPage) return false;
     const name = `${element.getAttribute("aria-label") ?? ""} ${element.textContent} ${element.title} ${element.value ?? ""}`;
-    return !avoid.test(name);
+    if (avoid.test(name)) return false;
+    // An icon with no words (a trash can, a sign-out arrow) says what it does only in its classes, id, or test
+    // id, or in those of the icon inside it, so those must not name a lasting change either.
+    if (!name.trim()) {
+      const hints = [element, ...element.querySelectorAll("*")].slice(0, 8).flatMap((item) => [item.id, item.getAttribute("class"), item.getAttribute("data-testid"), item.getAttribute("data-test-id"), item.getAttribute("data-icon"), item.getAttribute("href")])
+        .filter(Boolean).join(" ").replace(/[-_]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+      if (/\b(?:delete|remove|trash|bin|discard|destroy|log ?out|sign ?out|power|unsubscribe|pay|buy|checkout|send|submit|publish|share|upload|download)\b/i.test(hints)) return false;
+    }
+    return true;
   });
   if (!wide || raw) return usable;
   const words = (element) => `${element.getAttribute("aria-label") ?? ""} ${element.innerText ?? ""}`.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 40);
   const classes = (element) => [...element.classList].filter((name) => !/\d|^(?:is-)?(?:active|selected|open|current|focus\w*|hover\w*)$/i.test(name)).sort().join(".");
-  const signature = (element) => [element.localName, element.getAttribute("role") ?? "", classes(element), element.parentElement?.localName ?? "", classes(element.parentElement ?? element), words(element)].join("|");
+  // An icon-only control is told apart by its title, its label's id, what it controls, its test id, and its icon.
+  const icon = (element) => [...element.querySelectorAll("*")].slice(0, 4).map((item) => `${item.localName}.${classes(item)}${item.getAttribute("data-icon") ?? ""}${item.getAttribute("href") ?? ""}`).join(" ");
+  const extra = (element) => ["title", "aria-labelledby", "aria-controls", "data-testid", "data-test-id"].map((name) => (element.getAttribute(name) ?? "").replace(/\d+/g, "#")).join(",");
+  const signature = (element) => [element.localName, element.getAttribute("role") ?? "", classes(element), element.parentElement?.localName ?? "", classes(element.parentElement ?? element), words(element), extra(element), words(element) ? "" : icon(element)].join("|");
   const seen = new Set();
   return usable.filter((element) => {
     const key = signature(element);
@@ -639,6 +650,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
       try {
         await trigger.click({ timeout: 1500 });
         stats.controls++;
+        if (parentName) stats.inner++;
       } catch {
         stats.failed++;
         return 0;
@@ -773,6 +785,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
       if (state || lost || revealed || page.url() !== before) await open();
       return inner;
     };
+    let tries = 0;
     for (let index = 0; index < Math.min(total, triggerLimit); index++) {
       const top = () => pick(page, "triggers", index, wide);
       const opened = await press(top);
@@ -782,8 +795,8 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
         const words = (node.getAttribute("aria-label") || node.innerText || node.title || "").replace(/\s+/g, " ").trim().slice(0, 60);
         return words ? `"${words}"` : `an unnamed ${node.localName}`;
       }));
-      for (let inner = 0; inner < Math.min(opened, innerLimit) && stats.inner < innerTotal; inner++) {
-        stats.inner++;
+      for (let inner = 0; inner < Math.min(opened, innerLimit) && tries < innerTotal; inner++) {
+        tries++;
         await press(async () => {
           await open();
           const parent = await top();

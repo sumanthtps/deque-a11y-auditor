@@ -1,0 +1,6 @@
+- main:
+  - heading "Store" [level=1]
+  - paragraph:
+    - 'button "Find in the catalogue: search"': Search
+    - button "खोजें": 🔍
+  - paragraph: مرحبا بكم في متجرنا الجديد، افتح 2024!
