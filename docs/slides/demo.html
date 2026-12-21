@@ -62,6 +62,8 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padd
 .mark{position:relative}
 .diagram{width:100%;height:auto;display:block}
 .diagram text{font-family:Inter,sans-serif;fill:currentColor}
+.diagram .mono{font-family:"JetBrains Mono",monospace}
+.diagram.fit{max-height:calc(100vh - 290px);min-height:180px}
 .speech{font-family:"JetBrains Mono",monospace;background:var(--panel);border-left:5px solid var(--s2);border-radius:8px;padding:10px 14px;font-size:15px}
 table{border-collapse:collapse;width:100%;font-size:15px}
 th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -106,6 +108,49 @@ nav button:disabled{opacity:.45;cursor:default}
       <div class="card c2"><p class="small">Stage 2 proves the speech is right</p><div class="num t2">100%</div><p>agreement with the people who recorded W3C ARIA-AT results for NVDA, on all 315 assertions.</p></div>
       <div class="card c3"><p class="small">Stage 3 makes it easy to use</p><div class="num t3">3 doors</div><p>MCP server with 9 tools, a command line tool and a GitHub Action. AI advises and never changes a verdict.</p></div>
     </div>
+  </div>
+</section>
+
+<section class="slide" aria-labelledby="h2b">
+  <div class="band b0"><b>Overview</b> Three stages</div>
+  <div class="body">
+    <h2 id="h2b">Each stage stands on the one before</h2>
+    <svg class="diagram fit" viewBox="0 0 1000 250" role="img" aria-label="Three stages as steps. Stage 1, silent page checks and reports, is the base and runs on any machine. Stage 2, real screen readers and accuracy, sits on it and runs on macOS and Windows. Stage 3, AI and integrations, sits on top and calls the other two.">
+    <rect x="10" y="170" width="980" height="70" rx="10" fill="#1f3fd1"/><text x="30" y="200" font-size="17" font-weight="600" style="fill:#fff">Stage 1 · Silent page checks and reports</text><text x="30" y="224" font-size="13" style="fill:#fff">any machine · headless Chromium · axe-core + 74 sr rules · keyboard · reports · self-test</text>
+    <rect x="200" y="90" width="790" height="70" rx="10" fill="#c7361b"/><text x="220" y="120" font-size="17" font-weight="600" style="fill:#fff">Stage 2 · Real screen readers and accuracy</text><text x="220" y="144" font-size="13" style="fill:#fff">VoiceOver on macOS · NVDA on Windows · virtual reader · ARIA-AT · shards</text>
+    <rect x="390" y="10" width="600" height="70" rx="10" fill="#5d2bc4"/><text x="410" y="40" font-size="17" font-weight="600" style="fill:#fff">Stage 3 · AI and integrations</text><text x="410" y="64" font-size="13" style="fill:#fff">advisory AI · MCP server · command line · GitHub Action</text>
+  </svg>
+    <p class="small">Stage 1 runs on any machine. Stage 2 adds real readers on macOS and Windows. Stage 3 calls the other two.</p>
+  </div>
+</section>
+
+<section class="slide" aria-labelledby="h2c">
+  <div class="band b0"><b>Overview</b> Architecture</div>
+  <div class="body">
+    <h2 id="h2c">Three front doors, one core, scripted verdicts</h2>
+    <svg class="diagram fit" viewBox="0 0 1200 420" role="img" aria-label="Architecture. Stage 3 entry points, the command line tool, MCP server and GitHub Action, call the core. The core uses Playwright with Chromium. Stage 1 silent checks and stage 2 screen readers feed scripted verdicts. An optional stage 3 AI second opinion adds advisory notes. Stage 1 reports come out as HTML, Excel, JSON and ZIP.">
+    <g font-size="15" font-weight="600">
+      <rect x="10" y="20" width="210" height="60" rx="10" fill="#5d2bc4"/><text x="28" y="56" style="fill:#fff">Command line tool</text>
+      <rect x="10" y="100" width="210" height="60" rx="10" fill="#5d2bc4"/><text x="28" y="136" style="fill:#fff">MCP server, 9 tools</text>
+      <rect x="10" y="180" width="210" height="60" rx="10" fill="#5d2bc4"/><text x="28" y="216" style="fill:#fff">GitHub Action</text>
+      <rect x="290" y="100" width="220" height="60" rx="10" fill="var(--panel)"/><text x="306" y="126">Core scripts</text><text x="306" y="148" font-size="12" font-weight="400">discover, auto, audit, suite…</text>
+      <rect x="580" y="100" width="200" height="60" rx="10" fill="var(--panel)"/><text x="596" y="126">Playwright</text><text x="596" y="148" font-size="12" font-weight="400">Chromium by default</text>
+      <rect x="850" y="20" width="330" height="70" rx="10" fill="#1f3fd1"/><text x="866" y="50" style="fill:#fff">Silent checks</text><text x="866" y="72" font-size="12" font-weight="400" style="fill:#fff">axe-core, sr rules, keyboard, interaction, explorer</text>
+      <rect x="850" y="170" width="330" height="70" rx="10" fill="#c7361b"/><text x="866" y="200" style="fill:#fff">Screen readers</text><text x="866" y="222" font-size="12" font-weight="400" style="fill:#fff">VoiceOver (AppleScript), NVDA (Guidepup), virtual</text>
+      <rect x="580" y="300" width="200" height="60" rx="10" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/><text x="596" y="326">Scripted verdicts</text><text x="596" y="348" font-size="12" font-weight="400">pass, fail, needs review</text>
+      <rect x="290" y="300" width="220" height="60" rx="10" fill="#5d2bc4" opacity=".85"/><text x="306" y="326" style="fill:#fff">AI second opinion</text><text x="306" y="348" font-size="12" font-weight="400" style="fill:#fff">optional, advisory only</text>
+      <rect x="850" y="300" width="330" height="60" rx="10" fill="#1f3fd1"/><text x="866" y="326" style="fill:#fff">Reports</text><text x="866" y="348" font-size="12" font-weight="400" style="fill:#fff">HTML, Excel, JSON, ZIP, video</text>
+    </g>
+    <g stroke="currentColor" stroke-width="2" fill="none" marker-end="url(#ar)">
+      <path d="M220 50C255 50 255 120 286 126"/><path d="M220 130H286"/><path d="M220 210C255 210 255 140 286 134"/>
+      <path d="M510 130H576"/><path d="M780 120C815 120 815 55 846 55"/><path d="M780 140C815 140 815 205 846 205"/>
+      <path d="M1015 92V112C1015 250 800 260 700 296"/><path d="M1015 242C1015 280 800 280 720 296"/>
+      <path d="M580 330H514"/><path d="M780 330H846"/>
+    </g>
+    <text x="10" y="410" font-size="13">Purple: stage 3. Blue: stage 1. Red: stage 2. The AI arrow points away from the verdicts: it reads them and never writes them.</text>
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+  </svg>
+    <p class="small">The AI step reads the verdicts and never writes them.</p>
   </div>
 </section>
 
@@ -172,6 +217,43 @@ nav button:disabled{opacity:.45;cursor:default}
         <p class="small">Generated from the rule tables by <code>src/coverage-map.mjs</code>; a test fails if <code>docs/coverage.md</code> falls out of date. The report itself is scanned with axe-core and the keyboard pass in CI.</p>
       </div>
     </div>
+  </div>
+</section>
+
+<section class="slide" aria-labelledby="h5b">
+  <div class="band b1"><b>Stage 1</b> The report</div>
+  <div class="body">
+    <h2 id="h5b">What the report looks like</h2>
+    <svg class="diagram fit" viewBox="0 0 1000 430" role="img" aria-label="Layout of the HTML report. A header with Download HTML, JSON, Excel, Excel and screenshots, and Print buttons. A side panel with result filters and a search box. The main area has a summary, each step with a screenshot framed green for pass and red for fail, the focus order map, findings by checkpoint with a suggested fix and Copy button, the run video with captions, and the coverage map.">
+    <rect x="10" y="10" width="980" height="410" rx="14" fill="var(--panel)"/>
+    <rect x="10" y="10" width="980" height="54" rx="14" fill="var(--ink)"/>
+    <text x="30" y="43" font-size="15" font-weight="600" style="fill:var(--bg)">Accessibility audit</text>
+    <g font-size="12"><rect x="470" y="22" width="100" height="30" rx="6" fill="none" stroke="var(--bg)"/><text x="520" y="42" text-anchor="middle" style="fill:var(--bg)">Download HTML</text><rect x="580" y="22" width="64" height="30" rx="6" fill="none" stroke="var(--bg)"/><text x="612" y="42" text-anchor="middle" style="fill:var(--bg)">JSON</text><rect x="654" y="22" width="64" height="30" rx="6" fill="none" stroke="var(--bg)"/><text x="686" y="42" text-anchor="middle" style="fill:var(--bg)">Excel</text><rect x="728" y="22" width="170" height="30" rx="6" fill="none" stroke="var(--bg)"/><text x="813" y="42" text-anchor="middle" style="fill:var(--bg)">Excel and screenshots</text><rect x="908" y="22" width="70" height="30" rx="6" fill="none" stroke="var(--bg)"/><text x="943" y="42" text-anchor="middle" style="fill:var(--bg)">Print</text></g>
+    <rect x="24" y="78" width="190" height="330" rx="10" fill="var(--bg)"/>
+    <g font-size="13"><text x="40" y="104" font-weight="600">Filter</text><rect x="40" y="114" width="70" height="26" rx="6" fill="none" stroke="var(--s2)"/><text x="75" y="132" text-anchor="middle">Fail</text><rect x="118" y="114" width="80" height="26" rx="6" fill="none" stroke="currentColor"/><text x="158" y="132" text-anchor="middle">Review</text><rect x="40" y="148" width="70" height="26" rx="6" fill="none" stroke="var(--ok)"/><text x="75" y="166" text-anchor="middle">Pass</text><text x="40" y="204" font-weight="600">Search</text><rect x="40" y="212" width="158" height="28" rx="6" fill="none" stroke="currentColor"/><text x="48" y="231" style="fill:var(--muted)">12 shown</text><text x="40" y="270" font-weight="600">Contents</text><text x="40" y="292">Summary</text><text x="40" y="312">Steps</text><text x="40" y="332">Findings</text><text x="40" y="352">Coverage</text></g>
+    <rect x="228" y="78" width="748" height="64" rx="10" fill="var(--bg)"/>
+    <text x="244" y="104" font-size="14" font-weight="600">Summary</text><text x="244" y="128" font-size="13">7 of 9 tested checkpoints passed · 2 failures · 3 to review</text>
+    <rect x="228" y="152" width="360" height="130" rx="10" fill="var(--bg)"/>
+    <text x="244" y="176" font-size="14" font-weight="600">Step 3 · Tab</text>
+    <rect x="244" y="186" width="150" height="80" rx="4" fill="var(--panel)" stroke="var(--ok)" stroke-width="4"/><rect x="408" y="186" width="160" height="80" rx="4" fill="var(--panel)" stroke="var(--s2)" stroke-width="4"/>
+    <text x="319" y="231" font-size="12" text-anchor="middle">pass</text><text x="488" y="231" font-size="12" text-anchor="middle">fail</text>
+    <rect x="600" y="152" width="376" height="130" rx="10" fill="var(--bg)"/>
+    <text x="616" y="176" font-size="14" font-weight="600">Focus order map</text>
+    <g stroke="currentColor" stroke-width="1.5" fill="none"><rect x="620" y="190" width="60" height="22" rx="3"/><rect x="700" y="190" width="60" height="22" rx="3"/><rect x="780" y="230" width="60" height="22" rx="3"/><rect x="640" y="240" width="60" height="22" rx="3" stroke="var(--s2)"/></g>
+    <path d="M680 201H698M760 201C780 201 790 215 806 228M780 241H702" stroke="currentColor" stroke-width="1.5" fill="none"/>
+    <circle cx="620" cy="190" r="9" fill="var(--ink)"/><text x="620" y="194" font-size="10" text-anchor="middle" style="fill:var(--bg)">1</text><circle cx="700" cy="190" r="9" fill="var(--ink)"/><text x="700" y="194" font-size="10" text-anchor="middle" style="fill:var(--bg)">2</text><circle cx="780" cy="230" r="9" fill="var(--ink)"/><text x="780" y="234" font-size="10" text-anchor="middle" style="fill:var(--bg)">3</text><circle cx="640" cy="240" r="9" fill="var(--s2)"/><text x="640" y="244" font-size="10" text-anchor="middle" style="fill:#fff">4</text>
+    <rect x="228" y="292" width="480" height="116" rx="10" fill="var(--bg)"/>
+    <text x="244" y="316" font-size="14" font-weight="600">4.1.2.a · Name, role, value</text>
+    <text x="244" y="338" font-size="12" class="mono">&lt;input id="email"&gt;  →  &lt;label for="email"&gt;Email&lt;/label&gt;</text>
+    <rect x="244" y="352" width="104" height="26" rx="6" fill="none" stroke="currentColor"/><text x="296" y="370" font-size="12" text-anchor="middle">Copy the fix</text>
+    <rect x="358" y="352" width="120" height="26" rx="6" fill="none" stroke="currentColor"/><text x="418" y="370" font-size="12" text-anchor="middle">Watch at 0:12</text>
+    <text x="244" y="398" font-size="12" style="fill:var(--ok)">Checked: the rule passes with this change</text>
+    <rect x="718" y="292" width="258" height="116" rx="10" fill="var(--bg)"/>
+    <text x="734" y="316" font-size="14" font-weight="600">Video and coverage</text>
+    <rect x="734" y="326" width="226" height="50" rx="4" fill="var(--panel)"/><text x="847" y="356" font-size="12" text-anchor="middle">“Email, edit text” caption</text>
+    <text x="734" y="396" font-size="12">55 criteria: 6 · 30 · 19</text>
+  </svg>
+    <p class="small">An example layout. The page reads the same with a screen reader: headings, a skip link, and filters that announce their count.</p>
   </div>
 </section>
 
@@ -261,6 +343,26 @@ npm run sign-in -- --role candidate \
         <path d="M200 240C260 240 240 80 280 80" stroke="currentColor" stroke-width="2" fill="none" marker-end="url(#a)"/>
       </svg>
     </div>
+  </div>
+</section>
+
+<section class="slide" aria-labelledby="h7c">
+  <div class="band b2"><b>Stage 2</b> Signed-in roles</div>
+  <div class="body">
+    <h2 id="h7c">How each role signs in</h2>
+    <svg class="diagram fit" viewBox="0 0 1000 300" role="img" aria-label="How each role signs in. Interviewer: open the sign-in page, fill the email, press Next, fill the password, press submit, then save the session to .auth/interviewer.json. The next run reuses the saved session when the sign-in page shows no email or password field, and signs in again when it has ended. Candidate: open the interview link, fill the name and email fields on the same page, press submit, and the run goes on.">
+    <text x="10" y="26" font-size="15" font-weight="700">Interviewer</text>
+    <rect x="10" y="40" width="170" height="60" rx="10" fill="var(--panel)"/><text x="24" y="66" font-size="14" font-weight="600">Sign-in page</text><text x="24" y="86" font-size="12">HR_LOGIN_URL</text>
+    <rect x="210" y="40" width="170" height="60" rx="10" fill="var(--panel)"/><text x="224" y="66" font-size="14" font-weight="600">#input-email</text><text x="224" y="86" font-size="12">then Next</text>
+    <rect x="410" y="40" width="170" height="60" rx="10" fill="var(--panel)"/><text x="424" y="66" font-size="14" font-weight="600">#input-password</text><text x="424" y="86" font-size="12">then submit</text>
+    <rect x="610" y="40" width="370" height="60" rx="10" fill="#1f3fd1"/><text x="624" y="66" font-size="14" font-weight="600" style="fill:#fff">Save .auth/interviewer.json</text><text x="624" y="86" font-size="12" style="fill:#fff">next run reuses it, signs in again if it ended</text>
+    <text x="10" y="176" font-size="15" font-weight="700">Candidate</text>
+    <rect x="10" y="190" width="170" height="60" rx="10" fill="var(--panel)"/><text x="24" y="216" font-size="14" font-weight="600">Interview link</text><text x="24" y="236" font-size="12">CANDIDATE_URL or captured</text>
+    <rect x="210" y="190" width="370" height="60" rx="10" fill="var(--panel)"/><text x="224" y="216" font-size="14" font-weight="600">Name and email on one page</text><text x="224" y="236" font-size="12">HR_CANDIDATE_NAME, HR_CANDIDATE_EMAIL</text>
+    <rect x="610" y="190" width="370" height="60" rx="10" fill="#c7361b"/><text x="624" y="216" font-size="14" font-weight="600" style="fill:#fff">Press submit</text><text x="624" y="236" font-size="12" style="fill:#fff">that is all; the run goes on</text>
+    <g stroke="currentColor" stroke-width="2" fill="none"><path d="M180 70H206"/><path d="M380 70H406"/><path d="M580 70H606"/><path d="M180 220H206"/><path d="M580 220H606"/></g>
+  </svg>
+    <p class="small">Credentials come from environment variables or CI secrets, never from a file in the repository, and never reach a report.</p>
   </div>
 </section>
 
@@ -364,6 +466,23 @@ npm run sign-in -- --role candidate \
   </div>
 </section>
 
+<section class="slide" aria-labelledby="h12c">
+  <div class="band b3"><b>Stage 3</b> MCP</div>
+  <div class="body">
+    <h2 id="h12c">How an AI assistant runs an audit</h2>
+    <svg class="diagram fit" viewBox="0 0 1000 250" role="img" aria-label="How an MCP call runs. The AI assistant calls a tool over standard input and output. The MCP server checks the address or file path, then queues the run, one at a time. The run is a child process with the same script as the command line, such as discover.mjs for audit_page. It writes JSON, HTML and Excel reports into a new folder under results/mcp. The server reads the JSON evidence and returns counts, top findings and the report paths to the assistant.">
+    <rect x="10" y="80" width="190" height="90" rx="12" fill="var(--panel)"/><text x="28" y="116" font-size="16" font-weight="600">AI assistant</text><text x="28" y="140" font-size="13">Claude Code, Claude</text><text x="28" y="158" font-size="13">Desktop, Cursor, Codex</text>
+    <rect x="260" y="80" width="210" height="90" rx="12" fill="#5d2bc4"/><text x="278" y="116" font-size="16" font-weight="600" style="fill:#fff">MCP server, 9 tools</text><text x="278" y="140" font-size="13" style="fill:#fff">checks the address or path</text><text x="278" y="158" font-size="13" style="fill:#fff">one run at a time</text>
+    <rect x="530" y="80" width="210" height="90" rx="12" fill="var(--panel)" stroke="currentColor" stroke-width="1.5"/><text x="548" y="116" font-size="16" font-weight="600">Child process</text><text x="548" y="140" font-size="13">the same script as the</text><text x="548" y="158" font-size="13">command line</text>
+    <rect x="800" y="80" width="190" height="90" rx="12" fill="var(--panel)"/><text x="818" y="116" font-size="16" font-weight="600">results/mcp/…</text><text x="818" y="140" font-size="13">JSON, HTML, Excel</text><text x="818" y="158" font-size="13">one folder per run</text>
+    <g stroke="currentColor" stroke-width="2" fill="none"><path d="M200 112H256"/><path d="M470 112H526"/><path d="M740 112H796"/><path d="M890 172C890 230 360 230 360 176"/><path d="M260 150H204"/></g>
+    <text x="420" y="222" font-size="13">counts, top findings and report paths go back to the assistant</text>
+    <text x="206" y="74" font-size="12">tool call</text>
+  </svg>
+    <p class="small">Nine tools, including compare_runs and sign_in_status. Every run uses the same script as the command line, one at a time.</p>
+  </div>
+</section>
+
 <section class="slide" aria-labelledby="h12b">
   <div class="band b3"><b>Stage 3</b> New on December 21</div>
   <div class="body">
@@ -389,6 +508,67 @@ npm run sign-in -- --role candidate \
       <div class="card c3"><h3><code>stage-3-ai-and-integrations</code></h3><ul><li>Publish to npm and tag v1, which needs your npm account</li><li>Grow judgment fixtures to 30 cases per kind</li><li>Resolve host names before the MCP address check</li></ul></div>
     </div>
     <p class="small">Stage 1 and stage 3 start from main at e83a59d. The stage 2 branch brought the sign-in work back to main as pull request #12 on December 21.</p>
+  </div>
+</section>
+
+<section class="slide" aria-labelledby="h14b">
+  <div class="band b0"><b>Try it</b> Set up</div>
+  <div class="body">
+    <h2 id="h14b">Set up once per computer</h2>
+    <svg class="diagram fit" viewBox="0 0 1000 300" role="img" aria-label="Setup paths. Every computer: Node 24.2 or later, npm ci, npx playwright install chromium, then doctor. A Mac adds: turn on Allow VoiceOver to be controlled with AppleScript in VoiceOver Utility, turn VoiceOver on and off once, and click Allow when macOS asks. Windows adds: npx guidepup setup and npx guidepup install nvda.">
+    <rect x="10" y="10" width="300" height="280" rx="12" fill="var(--panel)"/>
+    <text x="28" y="44" font-size="17" font-weight="600">Every computer</text>
+    <g font-size="14"><text x="28" y="84">1. Node.js 24.2 or later</text><text x="28" y="118" class="mono">2. npm ci</text><text x="28" y="152" class="mono">3. npx playwright install chromium</text><text x="28" y="186" class="mono">4. … doctor</text></g>
+    <text x="28" y="250" font-size="13" style="fill:var(--muted)">Linux: browser-only and virtual reader</text>
+    <rect x="350" y="10" width="300" height="280" rx="12" fill="var(--panel)" stroke="var(--s2)" stroke-width="3"/>
+    <text x="368" y="44" font-size="17" font-weight="600">+ macOS, VoiceOver</text>
+    <g font-size="14"><text x="368" y="84">1. VoiceOver Utility › General</text><text x="388" y="106">“Allow VoiceOver to be</text><text x="388" y="126">controlled with AppleScript”</text><text x="368" y="160">2. Command-F5 on, close welcome,</text><text x="388" y="180">Command-F5 off</text><text x="368" y="214">3. First run: click Allow when</text><text x="388" y="234">macOS asks to control VoiceOver</text></g>
+    <rect x="690" y="10" width="300" height="280" rx="12" fill="var(--panel)" stroke="var(--s2)" stroke-width="3"/>
+    <text x="708" y="44" font-size="17" font-weight="600">+ Windows, NVDA</text>
+    <g font-size="14"><text x="708" y="84" class="mono">1. npx guidepup setup</text><text x="708" y="118" class="mono">2. npx guidepup install nvda</text><text x="708" y="152">3. Keep the session visible</text><text x="728" y="172">and unlocked while it runs</text></g>
+    <path d="M310 150H346M650 150H686" stroke="currentColor" stroke-width="2"/>
+  </svg>
+    <p class="small">node src/cli.mjs doctor, or npx with doctor, checks Node, Chromium and the reader.</p>
+  </div>
+</section>
+
+<section class="slide" aria-labelledby="h14c">
+  <div class="band b0"><b>Try it</b> Pick a command</div>
+  <div class="body">
+    <h2 id="h14c">Which command to use</h2>
+    <svg class="diagram fit" viewBox="0 0 1000 412" role="img" aria-label="Which command to use. One page address: discover. A whole site: auto. A journey file with expected focus and speech: audit for one case, suite for many. Hear the reading order of a page: reading-order. Measure accuracy against people: aria-at. A signed-in interviewer or candidate: sign-in, or auth to sign in by hand. Two runs to compare: compare, for new, fixed and still open findings. Add AI to a saved report: ai-review or vision. Check the tool itself: selftest or doctor. Combine or re-export reports: report.">
+    <rect x="10" y="176" width="190" height="60" rx="30" fill="var(--ink)"/><text x="105" y="212" font-size="16" font-weight="600" text-anchor="middle" style="fill:var(--bg)">What do you have?</text>
+    <g font-size="14">
+      <text x="250" y="34">One page address</text><rect x="520" y="12" width="150" height="34" rx="8" fill="#1f3fd1"/><text x="595" y="35" text-anchor="middle" class="mono" style="fill:#fff">discover</text>
+      <text x="250" y="74">A whole site</text><rect x="520" y="52" width="150" height="34" rx="8" fill="#1f3fd1"/><text x="595" y="75" text-anchor="middle" class="mono" style="fill:#fff">auto</text>
+      <text x="250" y="114">A journey file (focus and speech)</text><rect x="520" y="92" width="150" height="34" rx="8" fill="#c7361b"/><text x="595" y="115" text-anchor="middle" class="mono" style="fill:#fff">audit · suite</text>
+      <text x="250" y="154">Hear a page's reading order</text><rect x="520" y="132" width="150" height="34" rx="8" fill="#c7361b"/><text x="595" y="155" text-anchor="middle" class="mono" style="fill:#fff">reading-order</text>
+      <text x="250" y="194">Measure against people</text><rect x="520" y="172" width="150" height="34" rx="8" fill="#c7361b"/><text x="595" y="195" text-anchor="middle" class="mono" style="fill:#fff">aria-at</text>
+      <text x="250" y="234">A signed-in role</text><rect x="520" y="212" width="150" height="34" rx="8" fill="#c7361b"/><text x="595" y="235" text-anchor="middle" class="mono" style="fill:#fff">sign-in · auth</text>
+      <text x="250" y="274">Two runs to compare</text><rect x="520" y="252" width="150" height="34" rx="8" fill="var(--panel)" stroke="currentColor"/><text x="595" y="275" text-anchor="middle" class="mono">compare</text>
+      <text x="250" y="314">AI on a saved report</text><rect x="520" y="292" width="150" height="34" rx="8" fill="#5d2bc4"/><text x="595" y="315" text-anchor="middle" class="mono" style="fill:#fff">ai-review · vision</text>
+      <text x="250" y="354">Check the tool itself</text><rect x="520" y="332" width="150" height="34" rx="8" fill="var(--panel)" stroke="currentColor"/><text x="595" y="355" text-anchor="middle" class="mono">selftest · doctor</text>
+      <text x="250" y="394">Combine or re-export reports</text><rect x="520" y="372" width="150" height="34" rx="8" fill="var(--panel)" stroke="currentColor"/><text x="595" y="395" text-anchor="middle" class="mono">report</text>
+    </g>
+    <g stroke="currentColor" stroke-width="1.5" fill="none"><path d="M200 206C225 206 225 30 245 30"/><path d="M200 206C225 206 225 70 245 70"/><path d="M200 206C225 206 225 110 245 110"/><path d="M200 206C225 206 225 150 245 150"/><path d="M200 206C225 206 225 190 245 190"/><path d="M200 206C225 206 225 230 245 230"/><path d="M200 206C225 206 225 270 245 270"/><path d="M200 206C225 206 225 310 245 310"/><path d="M200 206C225 206 225 350 245 350"/><path d="M200 206C225 206 225 390 245 390"/></g>
+    <g font-size="13" style="fill:var(--muted)"><text x="700" y="34">no screen reader needed</text><text x="700" y="74">crawls up to 20 pages</text><text x="700" y="114">VoiceOver, NVDA, virtual or browser-only</text><text x="700" y="154">VoiceOver or NVDA only</text><text x="700" y="194">needs a w3c/aria-at checkout</text><text x="700" y="234">interviewer or candidate session</text><text x="700" y="274">new, fixed and still open</text><text x="700" y="314">needs an AI provider</text><text x="700" y="354">practice site, 25 pages</text><text x="700" y="394">html, json or xlsx</text></g>
+  </svg>
+    <p class="small">Each command takes the options in its guide. Exit codes: 0 nothing failed, 1 findings, 2 could not finish.</p>
+  </div>
+</section>
+
+<section class="slide" aria-labelledby="h14d">
+  <div class="band b0"><b>Try it</b> Configure</div>
+  <div class="body">
+    <h2 id="h14d">Where settings come from</h2>
+    <svg class="diagram fit" viewBox="0 0 1000 190" role="img" aria-label="Where settings come from: environment variables set models, video and shards; command options set the page, reader, timing and checks; JSON files in the repository set journeys, suites, waivers and CI thresholds. All three feed one run.">
+    <g font-size="14">
+      <rect x="10" y="10" width="290" height="170" rx="12" fill="var(--panel)"/><text x="28" y="40" font-size="16" font-weight="600">Environment variables</text><text x="28" y="70">AI provider and models</text><text x="28" y="94">video size, rate, quality</text><text x="28" y="118">CI machine counts</text><text x="28" y="142">MCP limits and folders</text>
+      <rect x="355" y="10" width="290" height="170" rx="12" fill="var(--panel)"/><text x="373" y="40" font-size="16" font-weight="600">Command options</text><text x="373" y="70">page, case, reader</text><text x="373" y="94">timing: quiet, speech, status</text><text x="373" y="118">checks: interact, explore, AI</text><text x="373" y="142">evidence: private, redacted</text>
+      <rect x="700" y="10" width="290" height="170" rx="12" fill="var(--panel)"/><text x="718" y="40" font-size="16" font-weight="600">JSON files</text><text x="718" y="70">cases/*.json journeys</text><text x="718" y="94">suite files with roles</text><text x="718" y="118">a11y-waivers.json</text><text x="718" y="142">*-thresholds.json for CI</text>
+    </g>
+  </svg>
+    <p class="small">Credentials and keys stay in environment variables or CI secrets.</p>
   </div>
 </section>
 

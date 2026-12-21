@@ -324,7 +324,7 @@ The MCP server offers nine tools: audit a page, run a test case with VoiceOver, 
 
 ## Slide decks
 
-- [A short demo](docs/slides/demo.html): what the auditor does, in sixteen slides, organised by its three stages.
+- [A short demo](docs/slides/demo.html): what the auditor does, in 24 slides, organised by its three stages, with diagrams of how it fits together, how to set it up and which command to run.
 - [The deep dive](docs/slides/deep-dive.html): every decision, test, measurement, gate, setting, and limitation.
 
 Open either file in a browser and move with the arrow keys or the Previous and Next buttons.
