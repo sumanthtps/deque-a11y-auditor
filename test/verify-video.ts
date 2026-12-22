@@ -8,19 +8,19 @@ import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { createAuditSession, runAudit } from "../src/audit.ts";
-import type { NavStep, Step } from "../src/types.ts";
+import type { NavStep, Run } from "../src/types.ts";
 
 const native = process.argv.includes("--native");
-const exists = (path) => access(path).then(() => true, () => false);
+const exists = (path: string) => access(path).then(() => true, () => false);
 const label = native ? "native" : "browser";
 
-async function audit(mode, fault, name, extra = {}) {
+async function audit(mode: string, fault: string | null, name: string, extra: Record<string, unknown> = {}) {
   process.env.A11Y_VIDEO = mode;
   const session = createAuditSession({ browserOnly: !native });
   try {
     const report = `results/video-${label}-${name}.json`;
     await rm(report.replace(".json", "-video.webm"), { force: true });
-    return await runAudit({ "browser-only": !native, fault, report, ...extra }, session);
+    return await runAudit({ "browser-only": !native, fault: fault ?? undefined, report, ...extra }, session);
   } finally {
     await session.close();
     delete process.env.A11Y_VIDEO;
@@ -37,9 +37,9 @@ assert.equal(bytes.subarray(0, 4).toString("hex"), "1a45dfa3", "the video is a W
 assert.ok(bytes.length > 5000, `the video has frames (${bytes.length} bytes)`);
 const timed = failed.report.navigation.filter((step: NavStep) => Number.isFinite(step.videoAt));
 assert.equal(timed.length, failed.report.navigation.length, "every step is marked in the video");
-assert.ok(timed.every((step: NavStep, index: number) => index === 0 || step.videoAt >= timed[index - 1].videoAt), "steps are in time order");
+assert.ok(timed.every((step: NavStep, index: number) => index === 0 || step.videoAt! >= timed[index - 1].videoAt!), "steps are in time order");
 assert.equal(video.chapters.length, timed.length);
-assert.ok(video.lengthMs >= timed.at(-1).videoAt, "the video runs past the last step");
+assert.ok(video.lengthMs >= timed.at(-1)!.videoAt!, "the video runs past the last step");
 if (native) assert.ok(video.captions.some((cue) => cue.text.startsWith("Heard:")), "captions carry what the reader said");
 for (const track of [video.captionsFile, video.chaptersFile]) {
   assert.match(await readFile(resolve(dirname(failed.reportPath), track), "utf8"), /^WEBVTT\n\n1\n\d\d:\d\d:\d\d\.\d{3} --> /);
@@ -48,16 +48,16 @@ const html = failed.reportPath.replace(/\.json$/, ".html");
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
-  const blocked = [];
+  const blocked: string[] = [];
   page.on("console", (message) => { if (/Content.Security.Policy/i.test(message.text())) blocked.push(message.text()); });
   await page.goto(pathToFileURL(resolve(html)).href);
   const player = page.locator("video");
-  await player.evaluate((element) => element.readyState >= 1 || new Promise((done, fail) => {
+  await player.evaluate((element: HTMLVideoElement) => element.readyState >= 1 || new Promise((done, fail) => {
     element.addEventListener("loadedmetadata", done, { once: true });
     element.addEventListener("error", () => fail(new Error(`video error ${element.error?.code}`)), { once: true });
     setTimeout(() => fail(new Error("the video did not load")), 10000);
   }));
-  const tracks = await player.evaluate(async (element) => {
+  const tracks = await player.evaluate(async (element: HTMLVideoElement) => {
     for (const track of element.textTracks) track.mode = "hidden";
     await new Promise((done) => setTimeout(done, 800));
     return [...element.textTracks].map((track) => ({ kind: track.kind, cues: track.cues?.length ?? 0 }));
@@ -67,8 +67,8 @@ try {
   const watch = page.locator(".seek").nth(1);
   const at = Number(await watch.getAttribute("data-at"));
   await watch.click();
-  assert.ok(Math.abs(await player.evaluate((element) => element.currentTime) - at) < 0.6, "a Watch button moves the video to its step");
-  assert.ok(await player.evaluate((element) => element === document.activeElement), "and puts focus on the video");
+  assert.ok(Math.abs(await player.evaluate((element: HTMLVideoElement) => element.currentTime) - at) < 0.6, "a Watch button moves the video to its step");
+  assert.ok(await player.evaluate((element: HTMLVideoElement) => element === document.activeElement), "and puts focus on the video");
   assert.deepEqual(blocked, [], "the report's security policy lets the video and captions load");
 } finally {
   await browser.close();
@@ -92,7 +92,7 @@ assert.ok(restricted.report.review?.some(({ id }) => id === "video-off"));
   // A page scan has chapters for its phases, and its findings as captions.
   const child = spawnSync(process.execPath, ["src/discover.ts", "--fixture-fault", "--report", "results/video-discovery.json"], { stdio: "inherit", env: { ...process.env, A11Y_VIDEO: "all", A11Y_VIDEO_SIZE: "small" } });
   assert.equal(child.status, 1, "the seeded fault fails the scan");
-  const [scan] = JSON.parse(await readFile("results/video-discovery.json", "utf8"));
+  const [scan] = JSON.parse(await readFile("results/video-discovery.json", "utf8")) as Run[];
   assert.ok(scan.video, `the scan has a video: ${scan.errors?.join(" ")}`);
   assert.equal(scan.video.byStep, false);
   assert.ok(scan.video.chapters.some((cue) => cue.text === "Tabbing through the page"));

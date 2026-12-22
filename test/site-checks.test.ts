@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addSiteFindings, siteFindings } from "../src/site-checks.ts";
+import { addSiteFindings, siteFindings, type SitePage } from "../src/site-checks.ts";
+import { asRuns } from "./helpers.ts";
 
-const page = (name, { title = name, heading = name, links = [], controls = [] } = {}) => ({ case: `/${name}`, url: `https://shop.test/${name}`, title, heading, links, controls });
-const link = (name, path) => ({ name, href: `https://shop.test${path}` });
+const page = (name: string, { title = name, heading = name, links = [], controls = [] }: Partial<SitePage> = {}): SitePage => ({ case: `/${name}`, url: `https://shop.test/${name}`, title, heading, links, controls });
+const link = (name: string, path: string) => ({ name, href: `https://shop.test${path}` });
 
 test("a link to one page named differently on two pages is reported once", () => {
   const found = siteFindings([
@@ -44,7 +45,7 @@ test("one title on pages with different headings is reported; the same page twic
 });
 
 test("findings join the run of the page they name, with no screenshot", () => {
-  const runs = [{ case: "/home", navigation: [], checks: [], result: "scan-complete" }, { case: "/about", navigation: [], checks: [], result: "scan-complete" }];
+  const runs = asRuns([{ case: "/home", navigation: [], checks: [], result: "scan-complete" }, { case: "/about", navigation: [], checks: [], result: "scan-complete" }]);
   addSiteFindings(runs, [{ rule: "sr-inconsistent-name", page: "/about", pages: ["/home", "/about"], summary: "A link differs." }]);
   assert.equal(runs[0].checks.length, 0);
   const [check] = runs[1].checks;
@@ -52,6 +53,6 @@ test("findings join the run of the page they name, with no screenshot", () => {
   assert.equal(check.result, "needs-review");
   assert.equal(check.checkpoint, "3.2.4");
   assert.equal(check.foundBy, "Comparing pages");
-  assert.equal(runs[1].navigation[0].number, check.step);
+  assert.equal(runs[1].navigation![0].number, check.step);
   assert.equal(runs[1].result, "scan-complete", "A finding for review does not fail the page");
 });

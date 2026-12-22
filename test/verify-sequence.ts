@@ -52,9 +52,9 @@ try {
       const map = decodePng(await readFile(join(dirname(reportPath), report.focusMap[0].image)));
       assert.ok(map.height >= 600, "the map is a full-page image");
       assert.ok(report.navigation.filter((step: NavStep) => step.mapBox).length >= 3, "focused steps have a place on the map");
-      assert.equal(report.vision.model, "Claude Code CLI");
-      assert.equal(report.vision.failedRequests, 0);
-      assert.ok(report.vision.steps >= 3 && report.vision.requests === Math.ceil(report.vision.steps / 4), "steps are sent in batches of four");
+      assert.equal(report.vision!.model, "Claude Code CLI");
+      assert.equal(report.vision!.failedRequests, 0);
+      assert.ok(report.vision!.steps! >= 3 && report.vision!.requests === Math.ceil(report.vision!.steps! / 4), "steps are sent in batches of four");
       const html = await readFile(reportPath.replace(/\.json$/, ".html"), "utf8");
       assert.match(html, /Focus order map/);
       const zip = await JSZip.loadAsync(await evidenceBundle([{ run: report, source: reportPath }]));
@@ -65,17 +65,17 @@ try {
     assert.ok(!kinds(healthy.report).includes("ai-vision-label"));
     const mismatch = control.report.checks.find((check: Check) => check.id === "sequence-label-in-name");
     assert.ok(mismatch, "the fault that renames the checkbox is caught from the page");
-    assert.match(mismatch.summary, /Shortlisted only.*Miscellaneous option/);
+    assert.match(mismatch.summary ?? "", /Shortlisted only.*Miscellaneous option/);
     assert.equal(mismatch.result, "needs-review");
     assert.ok(kinds(control.report).includes("ai-vision-label"), "the vision check reports it too");
     assert.ok(!kinds(healthy.report).includes("sequence-direction"), "the sample journey moves in reading order");
-    assert.deepEqual(defaultCoverage.map((id) => healthy.report.checkpoints.find((entry: string) => entry.id === id).result), ["pass", "blocked", "blocked"], "advisory findings change no verdict");
+    assert.deepEqual(defaultCoverage.map((id) => healthy.report.checkpoints!.find((entry) => entry.id === id)!.result), ["pass", "blocked", "blocked"], "advisory findings change no verdict");
     // A second vision run on the same images is answered from the cache.
     const before = (await readFile(log, "utf8")).split("\n").filter(Boolean).length;
     const again = await runAudit({ "browser-only": true, report: "results/sequence-healthy-again.json", vision: true }, session);
     const after = (await readFile(log, "utf8")).split("\n").filter(Boolean).length;
-    console.log(`Vision: first run ${healthy.report.vision.durationMs} ms in ${healthy.report.vision.requests} calls; repeat ${again.report.vision.durationMs} ms with ${after - before} new calls.`);
-    assert.ok(after - before < again.report.vision.requests, `repeat runs use the cache: ${after - before} new calls for ${again.report.vision.requests} requests`);
+    console.log(`Vision: first run ${healthy.report.vision!.durationMs} ms in ${healthy.report.vision!.requests} calls; repeat ${again.report.vision!.durationMs} ms with ${after - before} new calls.`);
+    assert.ok(after - before < again.report.vision!.requests!, `repeat runs use the cache: ${after - before} new calls for ${again.report.vision!.requests} requests`);
   } catch (error) {
     errors.push(error);
   }

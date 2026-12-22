@@ -17,26 +17,26 @@ try {
   await page.goto(`${server.url}heard.html`);
   await page.evaluate(axe.source);
   await page.locator("#search").focus();
-  assert.deepEqual(await page.evaluate(focusedFacts).then(({ name, role, visible }) => ({ name, role, visible })), { name: "Find", role: "button", visible: "Search" });
+  assert.deepEqual(await page.evaluate(focusedFacts).then((facts) => ({ name: facts!.name, role: facts!.role, visible: facts!.visible })), { name: "Find", role: "button", visible: "Search" });
   await page.locator("#more").focus();
-  assert.equal((await page.evaluate(focusedFacts)).states.expanded, false);
+  assert.equal((await page.evaluate(focusedFacts))!.states!.expanded, false);
   await page.locator("#photo").focus();
-  assert.equal((await page.evaluate(focusedFacts)).name, "IMG_2041.jpg");
-  await page.evaluate(() => document.activeElement.blur());
+  assert.equal((await page.evaluate(focusedFacts))!.name, "IMG_2041.jpg");
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   assert.equal(await page.evaluate(focusedFacts), null, "Nothing focused gives nothing");
 
   // Toggles to press: the disclosure and the link with a state, never a control that could send data.
-  await page.evaluate(() => document.querySelector<HTMLElement>("main").insertAdjacentHTML("beforeend", '<button aria-pressed="false">Delete row</button>'));
+  await page.evaluate(() => document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", '<button aria-pressed="false">Delete row</button>'));
   const toggles = await page.evaluate(stateControls, { limit: 10, unsafeSource });
   assert.deepEqual(toggles.map(({ selector }) => selector), ["#bold", "#more"]);
   await page.locator("#more").click();
-  assert.equal(await page.locator("#more").evaluate(stateOf).then(({ expanded }) => expanded), true, "The redrawn button exposes its new state");
+  assert.equal(await page.locator("#more").evaluate(stateOf).then((states) => states?.expanded), true, "The redrawn button exposes its new state");
 
   // NVDA gives no positions: text that one element alone holds is placed, ambiguous text is not.
   await page.setContent('<main><h2>Skin care</h2><div>Cleanse</div><div>Cleanse</div><p>Ten minutes remaining</p><a href="#x">Read the guide</a></main>');
   const places = await page.evaluate(placeByText, ["heading level 2 Skin care", "Cleanse", "Ten minutes remaining", "link Read the guide", "Not on the page"]);
   assert.deepEqual(places.map((place) => Boolean(place)), [true, false, true, true, false]);
-  assert.ok(places[2].box.top > places[0].box.top);
+  assert.ok(places[2]!.box!.top > places[0]!.box!.top);
   await page.close();
 } finally {
   await browser.close();
@@ -45,21 +45,21 @@ try {
 const native = process.argv.includes("--native") && ["darwin", "win32"].includes(process.platform);
 if (process.argv.includes("--native") && !native) console.log("Skipped the screen reader checks, which need macOS or Windows.");
 if (native) {
-  const press = (good) => [
+  const press = () => [
     { rule: "sr-message-silent", pressedTarget: "#copy", messageText: "Link copied to your clipboard", label: '"Copy link"', ref: 0 },
   ];
   try {
     for (const good of [false, true]) {
       const url = new URL(`${server.url}heard.html${good ? "?good" : ""}`);
-      const run = await readThrough({ url, target: url.href, source: `results/heard-${good ? "good" : "faulty"}.json`, limit: 40, tabStops: 20, presses: press(good), stateLimit: 5 });
-      const found = run.checks.filter(({ foundBy }) => /Tab stop|after a press/.test(foundBy ?? "")).map(({ id, selector }) => `${id} ${JSON.parse(selector)[0]}`).sort();
+      const run = await readThrough({ url, target: url.href, source: `results/heard-${good ? "good" : "faulty"}.json`, limit: 40, tabStops: 20, presses: press(), stateLimit: 5 });
+      const found = run.checks.filter(({ foundBy }) => /Tab stop|after a press/.test(foundBy ?? "")).map(({ id, selector }) => `${id} ${JSON.parse(selector!)[0]}`).sort();
       console.log(`${run.screenReader} on the ${good ? "fixed" : "faulty"} page: ${run.readerSetup ? JSON.stringify(run.readerSetup) : "no setup"}`);
       for (const stop of run.tabHeard ?? []) console.log(`  Tab ${stop.target}: ${stop.speech}${stop.retried ? " (pressed again)" : ""}`);
       for (const item of run.pressHeard ?? []) console.log(`  Press ${item.target}: ${item.speech}${item.verdict ? ` -> ${item.verdict}` : ""}`);
       console.log(`  Findings: ${JSON.stringify(found)}`);
       assert.notEqual(run.result, "blocked", run.errors.join(" "));
       assert.ok(run.readerSetup?.readerVersion, "The reader's version is recorded");
-      const copy = run.pressHeard.find(({ target }) => target === "#copy");
+      const copy = run.pressHeard!.find(({ target }) => target === "#copy")!;
       if (good) {
         assert.deepEqual(found, [], "The fixed page gives no finding from what was heard");
         assert.equal(copy.verdict, "announced", "The message in a live region was announced, so the scan's guess would be dropped");
