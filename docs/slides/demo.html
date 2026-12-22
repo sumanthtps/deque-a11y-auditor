@@ -116,7 +116,7 @@ nav button:disabled{opacity:.45;cursor:default}
       <div style="display:grid;gap:16px">
         <h2 id="h3a">One page, scanned in a fixed order, with no screen reader needed</h2>
         <p class="lead">Playwright drives headless Chromium. The same scan runs for one page (<code>discover</code>), a crawled site (<code>auto</code>) and the self-test, so a result means the same thing everywhere.</p>
-        <p class="small">All steps live in <code>scanState()</code> in <code>src/discover.mjs</code>.</p>
+        <p class="small">All steps live in <code>scanState()</code> in <code>src/discover.ts</code>.</p>
       </div>
       <ol class="rail" aria-label="Scan order">
         <li>Open the page, pass the cookie notice, wait until it goes quiet</li>
@@ -169,7 +169,7 @@ nav button:disabled{opacity:.45;cursor:default}
           <div class="bar"><span>Partly automated</span><span class="track"><span class="fill" style="width:54.5%;background:var(--s1)"></span></span><b>30</b></div>
           <div class="bar"><span>Needs a person</span><span class="track"><span class="fill" style="width:34.5%;background:var(--muted)"></span></span><b>19</b></div>
         </div>
-        <p class="small">Generated from the rule tables by <code>src/coverage-map.mjs</code>; a test fails if <code>docs/coverage.md</code> falls out of date. The report itself is scanned with axe-core and the keyboard pass in CI.</p>
+        <p class="small">Generated from the rule tables by <code>src/coverage-map.ts</code>; a test fails if <code>docs/coverage.md</code> falls out of date. The report itself is scanned with axe-core and the keyboard pass in CI.</p>
       </div>
     </div>
   </div>
@@ -437,7 +437,7 @@ npm run sign-in -- --role candidate \
 npx --yes github:sumanthtps/deque-a11y-auditor discover --url https://example.com
 npx --yes github:sumanthtps/deque-a11y-auditor auto --url https://example.com --max-pages 20
 npx --yes github:sumanthtps/deque-a11y-auditor selftest</pre>
-    <p class="lead">Node 24.2 or later. Real VoiceOver needs VoiceOver Utility's “Allow VoiceOver to be controlled with AppleScript” setting; the setup guide in <code>docs/01-setup.md</code> has the steps.</p>
+    <p class="lead">Node 24.2 or later. Real VoiceOver needs VoiceOver Utility's “Allow VoiceOver to be controlled with AppleScript” setting; the setup guide in <code>docs/01-setup.md</code> has the steps. The first <code>npx</code> run builds the tool from its TypeScript source; npm 12 or later also needs <code>--allow-git=all</code>.</p>
   </div>
 </section>
 
