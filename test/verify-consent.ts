@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { chromium } from "playwright";
 import { acceptCookies, grantPermissions, mediaArguments, passCookieNotice } from "../src/consent.ts";
+import { portOf } from "./helpers.ts";
 
 const banner = (text: string, button = "Accept all", extra = "") => `<div id="note" ${extra}><p>${text}</p><button onclick="document.cookie='choice=yes';this.closest('#note').remove()">${button}</button><button>Reject</button></div>`;
 const pages = {
@@ -21,7 +22,7 @@ const pages = {
 };
 const server = createServer((request, response) => response.writeHead(200, { "Content-Type": "text/html" }).end(`<!doctype html><html lang="en"><title>Consent</title><body>${pages[request.url] ?? ""}</body></html>`));
 await once(server.listen(0, "127.0.0.1"), "listening");
-const base = `http://127.0.0.1:${server.address().port}`;
+const base = `http://127.0.0.1:${portOf(server)}`;
 const browser = await chromium.launch({ args: mediaArguments("chromium") });
 try {
   const visit = async (path) => {

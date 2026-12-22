@@ -28,3 +28,6 @@ export const fakeSpawn = (make: (call: SpawnCall) => ChildProcess) =>
 
 // The text of an MCP tool's answer.
 export const textOf = (result: unknown) => (result as { content: { type: string; text: string }[] }).content[0].text;
+
+// The port a test server listens on.
+export const portOf = (server: { address(): unknown }) => (server.address() as import("node:net").AddressInfo).port;

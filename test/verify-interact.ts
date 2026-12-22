@@ -9,16 +9,17 @@ import { chromium } from "playwright";
 import { captureStep } from "../src/capture.ts";
 import { readJson } from "../src/files.ts";
 import { decodePng } from "../src/png.ts";
+import { portOf } from "./helpers.ts";
 
 const fixture = await readFile(new URL("../fixtures/interact.html", import.meta.url));
 const received = [];
 const server = createServer((request, response) => {
-  if (request.url !== "/favicon.ico") received.push(`${request.method} ${request.url.split("?")[0]}`);
+  if (request.url !== "/favicon.ico") received.push(`${request.method} ${request.url!.split("?")[0]}`);
   response.writeHead(200, { "Content-Type": "text/html" }).end(fixture);
 });
 await once(server.listen(0, "127.0.0.1"), "listening");
 const temporary = await mkdtemp(join(tmpdir(), "deque-interact-"));
-const base = `http://127.0.0.1:${server.address().port}/`;
+const base = `http://127.0.0.1:${portOf(server)}/`;
 
 async function discover(name, query: string, ...options) {
   const report = join(temporary, `${name}.json`);

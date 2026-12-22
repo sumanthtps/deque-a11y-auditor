@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { describeChange } from "../src/auto.ts";
 import { isUnsafeLink, pageAddress, sectionOf } from "../src/crawl.ts";
 import { readJson, writeJson } from "../src/files.ts";
-import type { Check } from "../src/types.ts";
+import type { Check, Run } from "../src/types.ts";
+import { portOf } from "./helpers.ts";
 
 const site = "https://example.com";
 assert.equal(pageAddress(`${site}/a/?utm_source=x&b=2&a=1#top`, site), `${site}/a?a=1&b=2`);
@@ -23,7 +24,7 @@ assert.match(describeChange("Tab order", ["A", "B"], ["B", "A"])[0], /different 
 assert.match(describeChange("Tab order", ["A", "B"], ["A", "C"])[0], /Added: "C"\. Missing: "B"/);
 
 let version = 1;
-const requests = [];
+const requests: string[] = [];
 const header = '<header><nav aria-label="Main"><a href="/">Home</a> <a href="/about">About</a> <a href="/items/1">Item 1</a> <a href="/items/2">Item 2</a> <a href="/items/3">Item 3</a> <a href="/gone">Old page</a> <a href="/guide.pdf">Guide</a> <a href="/logout">Leave</a> <a href="https://example.org/">Partner</a></nav><button class="bell"></button></header>';
 const page = (title: string, body: string) => `<!doctype html><html lang="en"><title>${title}</title><body>${header}<main><h1>${title}</h1>${body}</main></body></html>`;
 const home = () => page("Home", `
@@ -42,21 +43,21 @@ const home = () => page("Home", `
     $("delete").onclick = () => fetch("/delete", { method: "POST" });
   </script>`);
 const server = createServer((request, response) => {
-  const path = request.url.split("?")[0];
+  const path = request.url!.split("?")[0];
   requests.push(`${request.method} ${path}`);
   const body = path === "/" ? home() : path === "/about" ? page("About", "<p>About this site.</p><input>") : /^\/items\/\d$/.test(path) ? page(`Item ${path.at(-1)}`, "<p>One item.</p><div><input></div>") : null;
   if (!body) return response.writeHead(404, { "Content-Type": "text/html" }).end("<title>Missing</title>");
   return response.writeHead(200, { "Content-Type": "text/html" }).end(body);
 });
 await once(server.listen(0, "127.0.0.1"), "listening");
-const base = `http://127.0.0.1:${server.address().port}/`;
+const base = `http://127.0.0.1:${portOf(server)}/`;
 const temporary = await mkdtemp(join(tmpdir(), "deque-auto-"));
-async function auto(folder: string, ...options) {
+async function auto(folder: string, ...options: string[]) {
   const child = spawn(process.execPath, ["src/auto.ts", "--output", join(temporary, folder), ...options], { stdio: "inherit" });
   const [code] = await once(child, "close");
   return code;
 }
-const run = (folder: string, number) => readJson(join(temporary, folder, `page-${number}.json`));
+const run = (folder: string, number: number) => readJson<Run>(join(temporary, folder, `page-${number}.json`));
 try {
   // No screen reader, so the test does not start VoiceOver or NVDA on a developer's Mac or PC.
   const scan = ["--url", base, "--per-section", "2", "--keep-cookies", "--no-screen-reader"];
@@ -64,15 +65,15 @@ try {
   assert.equal(await auto("site", ...scan), 1);
   const first = await run("site", 1);
   assert.equal(first.case, "/");
-  const bell = first.checks.filter(({ id, selector }) => id === "button-name" && /bell/.test(selector));
+  const bell = first.checks.filter(({ id, selector }) => id === "button-name" && /bell/.test(String(selector)));
   assert.deepEqual(bell.map(({ pages }) => pages), [["/", "/about", "/items/1", "/items/2"]], "A repeated problem is listed once with its pages");
   assert.ok(!(await run("site", 2)).checks.some(({ id }) => id === "button-name"));
   const fields = (await Promise.all([2, 3].map((number) => run("site", number)))).map(({ checks }) => checks.filter(({ id }) => id === "label").map(({ pages }) => pages));
   assert.deepEqual(fields, [[undefined], [["/items/1", "/items/2"]]], "Fields in different places are separate problems");
   assert.ok(!JSON.stringify(first).includes('"place"'));
-  assert.ok(first.checks.some(({ id, state, selector }) => id === "label" && state === "Settings" && /secret-field/.test(selector)), "Content inside a dialog is scanned");
+  assert.ok(first.checks.some(({ id, state, selector }) => id === "label" && state === "Settings" && /secret-field/.test(String(selector))), "Content inside a dialog is scanned");
   assert.ok(first.checks.some(({ id, state }) => id === "image-alt" && state === "More details"), "Content in an opened section is scanned");
-  assert.deepEqual(first.checks.filter(({ id, selector }) => id === "select-name" && /choice/.test(selector)).map(({ states, state }) => states ?? state), [["Edit name", "Edit photo"]],
+  assert.deepEqual(first.checks.filter(({ id, selector }) => id === "select-name" && /choice/.test(String(selector))).map(({ states, state }) => states ?? state), [["Edit name", "Edit photo"]],
     "One dialog opened by two buttons is one problem");
   assert.ok(first.navigation.every(({ screenshot }) => !screenshot), "Only element images are kept, so the report stays small");
   const details = await readFile(join(temporary, "site", "details.html"), "utf8");
@@ -108,9 +109,9 @@ try {
 
   // A signed-in web app page whose problems show only after pressing things, run as a person would: settings in
   // a .env file in the folder the command runs from, and only the page on the command line.
-  const app = [];
+  const app: string[] = [];
   const practice = createServer(async (request, response) => {
-    const path = request.url.split("?")[0];
+    const path = request.url!.split("?")[0];
     app.push(`${request.method} ${path}`);
     const file = path.match(/^\/hackerrank-practice\/([\w-]+\.html)$/)?.[1];
     if (request.method !== "GET" || !file) return response.writeHead(404).end();
@@ -118,7 +119,7 @@ try {
   });
   await once(practice.listen(0, "127.0.0.1"), "listening");
   try {
-    const host = `127.0.0.1:${practice.address().port}`;
+    const host = `127.0.0.1:${portOf(practice)}`;
     const folder = join(temporary, "app-cwd");
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, ".env"), [
@@ -128,15 +129,15 @@ try {
       { cwd: folder, stdio: "inherit", env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:HR_|A11Y_|BASE_URL)/.test(name))) });
     const [code] = await once(child, "close");
     assert.equal(code, 1, "The practice app has failures");
-    const result = await readJson(join(temporary, "app", "page-1.json"));
-    const has = (id: string, test = () => true) => result.checks.some((check: Check) => check.id === id && test(check));
+    const result = await readJson<Run>(join(temporary, "app", "page-1.json"));
+    const has = (id: string, test: (check: Check) => boolean = () => true) => result.checks.some((check: Check) => check.id === id && test(check));
     assert.equal(result.role, "interviewer", "The interviewer was signed in from .env");
     assert.ok(has("image-alt", ({ state }) => state === "Past"), "The chart behind the Past tab, a div with a click handler, was found");
-    assert.ok(has("sr-state-not-updated", ({ selector }) => /record/.test(selector)), "The switch inside the dialog was pressed");
+    assert.ok(has("sr-state-not-updated", ({ selector }) => /record/.test(String(selector))), "The switch inside the dialog was pressed");
     assert.ok(has("sr-message-silent") || has("sr-silent-status"), "Copy link, inside a row's menu, was pressed and its message checked");
-    for (const target of ["status-filter", "settings-head"]) assert.ok(has("sr-opened-silently", ({ selector }) => selector.includes(target)), `${target} opens content without aria-expanded`);
+    for (const target of ["status-filter", "settings-head"]) assert.ok(has("sr-opened-silently", ({ selector }) => Boolean(selector?.includes(target))), `${target} opens content without aria-expanded`);
     assert.ok(has("kb-focus-escapes"), "The modal was checked");
-    assert.ok(result.interaction.alike >= 11, "The menu button on each row was pressed once, not 12 times");
+    assert.ok(result.interaction!.alike >= 11, "The menu button on each row was pressed once, not 12 times");
     assert.deepEqual(app.filter((entry) => !entry.startsWith("GET ")), [], "Nothing but page loads reached the site");
     assert.ok(!app.some((entry) => /delete|login\.html.*sign-out/.test(entry)), "Delete was never pressed");
     const issues = await readFile(join(temporary, "app", "index.html"), "utf8");

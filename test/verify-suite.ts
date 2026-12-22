@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readJson, writeJson } from "../src/files.ts";
+import { portOf } from "./helpers.ts";
 
 const root = new URL("../", import.meta.url);
 const fixture = await readFile(new URL("fixtures/candidates.html", root), "utf8");
@@ -27,7 +28,7 @@ try {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);
   });
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const base = `http://127.0.0.1:${portOf(server)}`;
   const cases = [];
   for (const role of roles) {
     const storageState = `${role}.json`;

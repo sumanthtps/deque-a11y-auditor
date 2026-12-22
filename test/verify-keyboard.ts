@@ -10,11 +10,12 @@ import { readJson } from "../src/files.ts";
 import { keyboardPass } from "../src/keyboard.ts";
 import { speechRules } from "../src/speech-rules.ts";
 import type { Run } from "../src/types.ts";
+import { portOf } from "./helpers.ts";
 
 const fixture = await readFile(new URL("../fixtures/keyboard.html", import.meta.url));
 const server = createServer((_request, response) => response.writeHead(200, { "Content-Type": "text/html" }).end(fixture));
 await once(server.listen(0, "127.0.0.1"), "listening");
-const base = `http://127.0.0.1:${server.address().port}/`;
+const base = `http://127.0.0.1:${portOf(server)}/`;
 const temporary = await mkdtemp(join(tmpdir(), "deque-keyboard-"));
 async function discover(name, query: string, ...options) {
   const report = join(temporary, `${name}.json`);

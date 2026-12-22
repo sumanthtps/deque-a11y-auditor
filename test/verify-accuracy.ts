@@ -8,6 +8,7 @@ import { runAudit } from "../src/audit.ts";
 import { writeJson } from "../src/files.ts";
 import type { Page } from "playwright";
 import type { Check, Reader, Step } from "../src/types.ts";
+import { portOf } from "./helpers.ts";
 
 const html = (body: string) => `<!doctype html><html lang="en"><title>Accuracy fixture</title>${body}</html>`;
 const routes = {
@@ -35,7 +36,7 @@ const server = createServer((request, response) => {
 await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
 const temporary = await mkdtemp(join(tmpdir(), "deque-accuracy-"));
 const browser = await chromium.launch();
-const address = `http://127.0.0.1:${server.address().port}`;
+const address = `http://127.0.0.1:${portOf(server)}`;
 
 function simulatedReader({ brokenAfterProbe = false } = {}) {
   let speech = [];

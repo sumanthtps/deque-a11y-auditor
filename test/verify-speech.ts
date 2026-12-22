@@ -10,6 +10,7 @@ import XlsxPopulate from "xlsx-populate";
 import { readJson, writeJson } from "../src/files.ts";
 import { speechLedger, speechRules } from "../src/speech-rules.ts";
 import { scanSpeech, startStatusRecording, watchStatusMessages } from "../src/speech-scan.ts";
+import { portOf } from "./helpers.ts";
 
 // Faulty and corrected markup, one pair per pattern.
 const long = "Esta página está pensada para los candidatos que van a hacer una entrevista con una empresa";
@@ -228,7 +229,7 @@ try {
       { name: "After saving", actions: [{ role: "button", name: "Save notes", ready: "#result:not(:empty)" }] },
     ]);
     const report = join(temporary, "out.json");
-    const child = spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${server.address().port}/`, "--states", states, "--report", report], { stdio: "inherit" });
+    const child = spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${portOf(server)}/`, "--states", states, "--report", report], { stdio: "inherit" });
     const [code] = await once(child, "close");
     assert.equal(code, 1, "Seeded failures should exit with a failed scan");
     const [run] = await readJson(report);
@@ -250,7 +251,7 @@ try {
     const expired = await writeJson(join(temporary, "expired.json"), { cookies: [], origins: [] });
     const discover = async (name, ...options) => {
       const output = join(temporary, `${name}.json`);
-      const process_ = spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${server.address().port}/candidate`, "--report", output, ...options], { stdio: "inherit" });
+      const process_ = spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${portOf(server)}/candidate`, "--report", output, ...options], { stdio: "inherit" });
       const [exit] = await once(process_, "close");
       return { exit, run: exit === 2 && !options.includes("--landing-ready") ? null : (await readJson(output))[0] };
     };
@@ -261,10 +262,10 @@ try {
       discover("unguarded", "--role", "candidate", "--storage-state", signedIn),
     ]);
     const late = join(temporary, "late.json");
-    await once(spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${server.address().port}/late`, "--report", late], { stdio: "inherit" }), "close");
+    await once(spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${portOf(server)}/late`, "--report", late], { stdio: "inherit" }), "close");
     assert.equal((await readJson(late))[0].checks.filter(({ id }) => id === "sr-label-in-name").length, 4, "Content rendered after load must be scanned");
     const broken = join(temporary, "broken.json");
-    const [brokenExit] = await once(spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${server.address().port}/broken`, "--report", broken], { stdio: "inherit" }), "close");
+    const [brokenExit] = await once(spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${portOf(server)}/broken`, "--report", broken], { stdio: "inherit" }), "close");
     assert.equal(brokenExit, 2, "A screen reader scan that did not run must not look complete");
     assert.equal((await readJson(broken))[0].checkpoints.find(({ id }) => id === "4.1.2.a").result, "blocked");
     const label = ({ run: { checks } }) => checks.find(({ id }) => id === "sr-label-in-name");
