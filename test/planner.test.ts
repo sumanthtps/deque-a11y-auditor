@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MockLanguageModelV3 } from "ai/test";
 import { approveDraft, draftPlan } from "../src/planner.ts";
+import { generated } from "./helpers.ts";
 
 const catalog = { refresh: { selector: "#refresh", purpose: "Refresh button" } };
 const description = "Press Tab and expect focus on the Refresh button. It should announce Refresh, button.";
@@ -12,14 +13,9 @@ const baseStep = {
   status: null,
 };
 
-function mocked(output: string) {
+function mocked(output: unknown) {
   return new MockLanguageModelV3({
-    doGenerate: async () => ({
-      content: [{ type: "text", text: JSON.stringify(output) }],
-      finishReason: { unified: "stop" },
-      usage: { inputTokens: { total: 10 }, outputTokens: { total: 10 } },
-      warnings: [],
-    }),
+    doGenerate: async () => generated(JSON.stringify(output)),
   });
 }
 

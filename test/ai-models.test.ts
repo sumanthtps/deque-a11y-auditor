@@ -4,32 +4,41 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { MockLanguageModelV3 } from "ai/test";
-import { badAnswer, cliTools, extractJson, generateJson, mapLimit, resolveAi, windowsCommand } from "../src/ai-models.ts";
+import { type AiChoice, type CliModel, badAnswer, cliTools, extractJson, generateJson, mapLimit, resolveAi, windowsCommand } from "../src/ai-models.ts";
 import { judgeSpeechBatch } from "../src/ai-recipes.ts";
 import { judgeWithAi } from "../src/aria-at.ts";
 import { z } from "zod";
+import { generated } from "./helpers.ts";
+import type { AccuracyRow } from "../src/aria-at.ts";
+
+// Fixtures hold only the fields a test reads.
+type CliRequest = Parameters<typeof cliTools.codex.build>[0];
+const request = (value: Partial<CliRequest>) => value as CliRequest;
+const reasonOf = (choice: AiChoice) => choice.reason ?? "";
+const labelOf = (choice: AiChoice) => choice.label ?? "";
+const cliOf = (choice: AiChoice) => choice.model as CliModel;
 
 const exists = async () => true;
 
 test("each provider needs its own key, and the AI checks stay off until a provider is chosen", async () => {
-  assert.match((await resolveAi({}, { exists })).reason, /No AI provider/);
-  assert.match((await resolveAi({ A11Y_AI_PROVIDER: "gemini" }, { exists })).reason, /GEMINI_API_KEY or GOOGLE_API_KEY/);
+  assert.match(reasonOf(await resolveAi({}, { exists })), /No AI provider/);
+  assert.match(reasonOf(await resolveAi({ A11Y_AI_PROVIDER: "gemini" }, { exists })), /GEMINI_API_KEY or GOOGLE_API_KEY/);
   const groq = await resolveAi({ A11Y_AI_PROVIDER: "groq", GROQ_API_KEY: "k" }, { exists });
   assert.equal(groq.label, "Groq llama-3.3-70b-versatile");
-  assert.equal(groq.model.modelId, "llama-3.3-70b-versatile");
-  assert.match((await resolveAi({ A11Y_AI_PROVIDER: "github" }, { exists })).reason, /Unknown AI provider/, "GitHub Models was retired in July 2026");
+  assert.equal((groq.model as { modelId: string }).modelId, "llama-3.3-70b-versatile");
+  assert.match(reasonOf(await resolveAi({ A11Y_AI_PROVIDER: "github" }, { exists })), /Unknown AI provider/, "GitHub Models was retired in July 2026");
   assert.equal((await resolveAi({ A11Y_AI_PROVIDER: "gemini", GEMINI_API_KEY: "k", A11Y_AI_MODEL: "gemini-2.0-flash" }, { exists })).label, "Google Gemini gemini-2.0-flash");
   assert.ok((await resolveAi({ A11Y_AI_PROVIDER: "ollama" }, { exists })).model, "Ollama needs no key");
   assert.equal((await resolveAi({ A11Y_JUDGE_MODEL: "openai/gpt-5", AI_GATEWAY_API_KEY: "k" }, { exists })).model, "openai/gpt-5", "Older gateway setups still work");
-  assert.match((await resolveAi({ A11Y_AI_PROVIDER: "nope" }, { exists })).reason, /Unknown AI provider/);
-  assert.match((await resolveAi({ A11Y_AI_PROVIDER: "cli:claude" }, { exists: async () => false })).reason, /not installed/);
+  assert.match(reasonOf(await resolveAi({ A11Y_AI_PROVIDER: "nope" }, { exists })), /Unknown AI provider/);
+  assert.match(reasonOf(await resolveAi({ A11Y_AI_PROVIDER: "cli:claude" }, { exists: async () => false })), /not installed/);
   const cli = await resolveAi({ A11Y_AI_PROVIDER: "cli:codex", A11Y_AI_MODEL: "o4-mini" }, { exists });
-  assert.equal(cli.model.command, "codex");
-  assert.deepEqual(cliTools.codex.build({ model: "o4-mini", prompt: "p", images: [] }).args, ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "o4-mini", "--", "-"]);
-  assert.deepEqual(cliTools.codex.build({ model: "", prompt: "p", images: ["/a/1.png", "/a/2.png"] }).args, ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-i", "/a/1.png,/a/2.png", "--", "-"], "Codex takes screenshots with -i, read-only");
-  assert.ok(cliTools.claude.build({ prompt: "p", images: [] }).args.join(" ").includes("Bash,Edit,Write"), "Claude Code may not run commands or edit files");
-  assert.ok(cliTools.claude.build({ prompt: "p", images: ["/a/1.png"], folder: "/a" }).args.includes("Read"), "Claude Code reads screenshots with its Read tool");
-  assert.match(cliTools.gemini.build({ prompt: "p", images: ["/a/1.png"] }).input, /@\/a\/1\.png/);
+  assert.equal(cliOf(cli).command, "codex");
+  assert.deepEqual(cliTools.codex.build(request({ model: "o4-mini", prompt: "p", images: [] })).args, ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-m", "o4-mini", "--", "-"]);
+  assert.deepEqual(cliTools.codex.build(request({ model: "", prompt: "p", images: ["/a/1.png", "/a/2.png"] })).args, ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "-i", "/a/1.png,/a/2.png", "--", "-"], "Codex takes screenshots with -i, read-only");
+  assert.ok(cliTools.claude.build(request({ prompt: "p", images: [] })).args.join(" ").includes("Bash,Edit,Write"), "Claude Code may not run commands or edit files");
+  assert.ok(cliTools.claude.build(request({ prompt: "p", images: ["/a/1.png"], folder: "/a" })).args.includes("Read"), "Claude Code reads screenshots with its Read tool");
+  assert.match(cliTools.gemini.build(request({ prompt: "p", images: ["/a/1.png"] })).input, /@\/a\/1\.png/);
   assert.equal(cli.concurrency, 2);
   assert.equal((await resolveAi({ A11Y_AI_PROVIDER: "gemini", GEMINI_API_KEY: "k", A11Y_AI_CONCURRENCY: "6" }, { exists })).concurrency, 1, "Rate-limited free tiers run one call at a time");
   assert.equal((await resolveAi({ A11Y_AI_PROVIDER: "cli:claude", A11Y_AI_CONCURRENCY: "4" }, { exists })).concurrency, 4);
@@ -71,10 +80,7 @@ process.stdin.on("end", () => {
 
 test("a batch answer is matched to its items in order, and a missing item gets no verdict", async () => {
   const model = new MockLanguageModelV3({
-    doGenerate: async () => ({
-      content: [{ type: "text", text: JSON.stringify({ results: [{ item: 1, verdicts: [{ index: 0, holds: false, reason: "No name." }] }] }) }],
-      finishReason: { unified: "stop" }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } }, warnings: [],
-    }),
+    doGenerate: async () => generated(JSON.stringify({ results: [{ item: 1, verdicts: [{ index: 0, holds: false, reason: "No name." }] }] }), 1),
   });
   const results = await judgeSpeechBatch({ model, screenReader: "nvda", items: [{ speech: ["a"], assertions: ["x"] }, { speech: ["b"], assertions: ["y"] }] });
   assert.deepEqual(results.map((list) => list.map(({ conveyed }) => conveyed)), [[null], [false]]);
@@ -82,25 +88,22 @@ test("a batch answer is matched to its items in order, and a missing item gets n
 
 test("the accuracy run fills in AI verdicts per assertion, and leaves rows without speech alone", async () => {
   const model = new MockLanguageModelV3({
-    doGenerate: async () => ({
-      content: [{ type: "text", text: JSON.stringify({ results: [{ item: 0, verdicts: [{ index: 0, holds: true, reason: "ok" }, { index: 1, holds: false, reason: "missing" }] }] }) }],
-      finishReason: { unified: "stop" }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } }, warnings: [],
-    }),
+    doGenerate: async () => generated(JSON.stringify({ results: [{ item: 0, verdicts: [{ index: 0, holds: true, reason: "ok" }, { index: 1, holds: false, reason: "missing" }] }] }), 1),
   });
   const rows = [
     { captured: ["Lettuce, check box"], assertions: [{ text: "a", scored: true, fromAi: null }, { text: "b", scored: true, fromAi: null }] },
     { captured: [], assertions: [{ text: "c", scored: true, fromAi: null }] },
   ];
-  assert.equal(await judgeWithAi(rows, { model, minIntervalMs: 0 }, "nvda"), 0);
+  assert.equal(await judgeWithAi(rows as unknown as AccuracyRow[], { model, label: "Mock", minIntervalMs: 0, concurrency: 1 }, "nvda"), 0);
   assert.deepEqual(rows.flatMap((row) => row.assertions.map(({ fromAi }) => fromAi)), [true, false, null]);
 });
 
 test("auto picks the first installed CLI, then a running Ollama, and says what to do when there is none", async () => {
-  const only = (name) => async (command: string) => command === name;
-  assert.equal((await resolveAi({ A11Y_AI_PROVIDER: "auto" }, { exists: only("codex"), reachable: async () => true })).model.tool, "codex");
-  assert.equal((await resolveAi({ A11Y_AI_PROVIDER: "auto" }, { exists: only("claude") })).model.tool, "claude");
-  assert.match((await resolveAi({ A11Y_AI_PROVIDER: "auto" }, { exists: async () => false, reachable: async () => true })).label, /^Ollama/);
-  assert.match((await resolveAi({}, { exists: async () => false, reachable: async () => false, autoByDefault: true })).reason, /No AI tool was found/);
+  const only = (name: string) => async (command: string) => command === name;
+  assert.equal(cliOf(await resolveAi({ A11Y_AI_PROVIDER: "auto" }, { exists: only("codex"), reachable: async () => true })).tool, "codex");
+  assert.equal(cliOf(await resolveAi({ A11Y_AI_PROVIDER: "auto" }, { exists: only("claude") })).tool, "claude");
+  assert.match(labelOf(await resolveAi({ A11Y_AI_PROVIDER: "auto" }, { exists: async () => false, reachable: async () => true })), /^Ollama/);
+  assert.match(reasonOf(await resolveAi({}, { exists: async () => false, reachable: async () => false, autoByDefault: true })), /No AI tool was found/);
 });
 
 test("answers are cached by their input, and a malformed answer gets one more try", async () => {
@@ -109,7 +112,7 @@ test("answers are cached by their input, and a malformed answer gets one more tr
   const model = new MockLanguageModelV3({
     doGenerate: async () => {
       calls++;
-      return { content: [{ type: "text", text: calls === 1 ? "not json" : JSON.stringify({ ok: true }) }], finishReason: { unified: "stop" }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } }, warnings: [] };
+      return generated(calls === 1 ? "not json" : JSON.stringify({ ok: true }), 1);
     },
   });
   try {

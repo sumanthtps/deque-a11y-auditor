@@ -31,3 +31,16 @@ export const textOf = (result: unknown) => (result as { content: { type: string;
 
 // The port a test server listens on.
 export const portOf = (server: { address(): unknown }) => (server.address() as import("node:net").AddressInfo).port;
+
+// A whole answer from a fake AI model, with the usage fields the SDK expects, for MockLanguageModelV3's doGenerate.
+type Generated = Extract<NonNullable<ConstructorParameters<typeof import("ai/test").MockLanguageModelV3>[0]>["doGenerate"], (...args: never[]) => unknown>;
+export type GeneratedResult = Awaited<ReturnType<Generated>>;
+export const generated = (text: string, tokens = 10): GeneratedResult => ({
+  content: [{ type: "text", text }],
+  finishReason: { unified: "stop", raw: undefined },
+  usage: {
+    inputTokens: { total: tokens, noCache: undefined, cacheRead: undefined, cacheWrite: undefined },
+    outputTokens: { total: tokens, text: undefined, reasoning: undefined },
+  },
+  warnings: [],
+});

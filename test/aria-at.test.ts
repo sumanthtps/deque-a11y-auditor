@@ -11,7 +11,13 @@ import {
 } from "../src/aria-at.ts";
 import { containsPhrase } from "../src/checkpoints.ts";
 import { splitBatches } from "../src/screen-readers.ts";
-import type { Browser } from "playwright";
+import type { AccuracyRow, ApiReport, HumanResult } from "../src/aria-at.ts";
+import type { AiModel } from "../src/ai-models.ts";
+import { asRun, generated } from "./helpers.ts";
+
+// Fixtures hold only the fields a test reads.
+const asRows = (value: unknown) => value as AccuracyRow[];
+const asHuman = (value: unknown) => value as HumanResult;
 
 test("a Guidepup batch keeps its parts and the whole, so a two-sentence message can still match", () => {
   const phrases = splitBatches(["Report saved. Undo available.", "Save, button"]);
@@ -46,7 +52,7 @@ test("the plan loader finds Tab scenarios and the page that runs their setup", a
   }
 });
 
-const report = (id: string, browser: Browser, outputs) => ({
+const report = (id: string, browser: string, outputs: [string, string, boolean?][]): ApiReport => ({
   id, browser: { key: browser }, testPlanVersion: { testPlan: { directory: "apg/checkbox" } },
   finalizedTestResults: [{
     test: { title: "Navigate forwards to a checkbox" }, atVersion: { name: "2025.2" }, browserVersion: { name: "140" },
@@ -68,9 +74,9 @@ test("an assertion that ARIA-AT makes optional or excludes for one key is not sc
   assert.deepEqual(priorities, { "role heading is conveyed": 3, "name about is conveyed": 1, "list boundary is conveyed": 0 });
   const scenario = { priorities };
   assert.deepEqual(["Role 'heading' is conveyed", "Name 'About' is conveyed", "List boundary is conveyed", "Something new"].map((text) => scored(scenario, text)), [false, true, false, true]);
-  const summary = summarizeAccuracy([{ human: { output: "About" }, captured: ["About"], recall: 1, assertions: [
+  const summary = summarizeAccuracy(asRows([{ human: { output: "About" }, captured: ["About"], recall: 1, assertions: [
     { scored: true, human: true, fromHumanOutput: true, fromCapture: true }, { scored: false, human: true, fromHumanOutput: false, fromCapture: false },
-  ] }]);
+  ] }]));
   assert.equal(summary.ruleAgreementOnCapture, 1);
   assert.equal(summary.notScored, 1);
 });
@@ -82,9 +88,9 @@ test("human results come from the Chrome report and only from Tab or Shift+Tab",
   ]);
   const key = scenarioKey("apg/checkbox", { title: "Navigate forwards to a checkbox", key: "Tab" });
   assert.equal(results.size, 1);
-  assert.equal(results.get(key).output, "Lettuce check box not checked");
-  assert.equal(results.get(key).reportId, "3");
-  assert.deepEqual(results.get(key).assertions, [{ text: "Role 'checkbox' is conveyed", priority: "MUST", passed: true }]);
+  assert.equal(results.get(key)!.output, "Lettuce check box not checked");
+  assert.equal(results.get(key)!.reportId, "3");
+  assert.deepEqual(results.get(key)!.assertions, [{ text: "Role 'checkbox' is conveyed", priority: "MUST", passed: true }]);
 });
 
 test("recall counts the words a person heard that the capture also holds", () => {
@@ -134,7 +140,7 @@ test("the summary separates capture errors from judging errors", () => {
       assertions: [{ human: true, fromHumanOutput: true, fromCapture: false, fromAi: null }] },
     { directory: "apg/checkbox", title: "C", key: "Tab", human: null, captured: [], recall: null, assertions: [] },
   ];
-  const summary = summarizeAccuracy(rows);
+  const summary = summarizeAccuracy(asRows(rows));
   assert.equal(summary.withHumanResult, 2);
   assert.equal(summary.captureRate, 0.5);
   assert.equal(summary.meanRecall, 0.5);
@@ -145,7 +151,7 @@ test("the summary separates capture errors from judging errors", () => {
   assert.equal(summary.aiJudged, 0);
   assert.equal(summary.disagreementsFromCapture, 2);
   assert.equal(summary.disagreementsOnOwnOutput, 0);
-  const markdown = markdownReport({ at: "nvda", summary, rows, meta: { reports: 1, source: "test", browser: "Chromium" } });
+  const markdown = markdownReport({ at: "nvda", summary, rows: asRows(rows), meta: { setup: null, reports: 1, source: "test", browser: "Chromium" } });
   assert.match(markdown, /Speech captured \| 50% \(1\)/);
   assert.match(markdown, /AI checks .* \| not run/);
 });
@@ -153,9 +159,9 @@ test("the summary separates capture errors from judging errors", () => {
 test("reports are listed, one per plan is chosen, and each is read on its own; errors are reported", async () => {
   const fetcher = async () => new Response(JSON.stringify({ errors: [{ message: "Cannot query field" }] }), { status: 400 });
   await assert.rejects(fetchReports("nvda", { fetcher }), /HTTP 400.*Cannot query field/);
-  const asked = [];
-  const ok = async (_url, request) => {
-    const { query, variables } = JSON.parse(request.body);
+  const asked: Record<string, string>[] = [];
+  const ok = async (_url: unknown, request?: RequestInit) => {
+    const { query, variables } = JSON.parse(String(request!.body)) as { query: string; variables: Record<string, string> };
     asked.push(variables);
     if (query.includes("AccuracyReportList")) {
       return new Response(JSON.stringify({ data: { testPlanReports: [
@@ -185,14 +191,9 @@ test("the test page server stays inside its folder", async () => {
   }
 });
 
-function mocked(output: string) {
+function mocked(output: unknown) {
   return new MockLanguageModelV3({
-    doGenerate: async () => ({
-      content: [{ type: "text", text: JSON.stringify(output) }],
-      finishReason: { unified: "stop" },
-      usage: { inputTokens: { total: 10 }, outputTokens: { total: 10 } },
-      warnings: [],
-    }),
+    doGenerate: async () => generated(JSON.stringify(output)),
   });
 }
 
@@ -206,23 +207,20 @@ test("the AI judge returns one verdict per assertion, in order, and marks gaps",
 test("the AI review adds a second opinion and never changes a result", async () => {
   let call = 0;
   const model = new MockLanguageModelV3({
-    doGenerate: async () => ({
-      content: [{ type: "text", text: JSON.stringify(call++ === 0
-        ? { verdicts: [{ index: 0, holds: true, reason: "ok" }, { index: 1, holds: false, reason: "Only 'clickable' was said." }] }
-        : { meaningful: false, problems: ["The role is missing."], suggestion: "Save, button" }) }],
-      finishReason: { unified: "stop" }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } }, warnings: [],
-    }),
+    doGenerate: async () => generated(JSON.stringify(call++ === 0
+      ? { verdicts: [{ index: 0, holds: true, reason: "ok" }, { index: 1, holds: false, reason: "Only 'clickable' was said." }] }
+      : { meaningful: false, problems: ["The role is missing."], suggestion: "Save, button" }), 1),
   });
   assert.deepEqual(controlAssertions({ name: ["Save"], role: ["button"], reject: ["dimmed"] }), ["Name 'Save' is conveyed", "Role 'button' is conveyed", "'dimmed' is not conveyed"]);
-  const audit = { screenReader: "nvda", checks: [
+  const audit = asRun({ screenReader: "nvda", checks: [
     { id: "4.1.2.a", step: 1, result: "inconclusive", expected: { name: ["Save"], role: ["button"] }, announcements: ["Save clickable"] },
     { id: "2.4.3.a", step: 1, result: "pass" },
-  ] };
+  ] });
   assert.equal(await reviewReport(audit, { model }), 1);
-  assert.equal(audit.checks[0].result, "inconclusive");
-  assert.equal(audit.checks[0].aiReview.assertions[1].conveyed, false);
-  assert.equal(audit.checks[0].aiReview.announcement.suggestion, "Save, button");
-  assert.equal(audit.checks[1].aiReview, undefined);
+  assert.equal(audit.checks![0].result, "inconclusive");
+  assert.equal(audit.checks![0].aiReview?.assertions?.[1].conveyed, false);
+  assert.equal(audit.checks![0].aiReview?.announcement?.suggestion, "Save, button");
+  assert.equal(audit.checks![1].aiReview, undefined);
 });
 
 test("a full accuracy run below a threshold fails the gate", async () => {
@@ -233,18 +231,18 @@ test("a full accuracy run below a threshold fails the gate", async () => {
 });
 
 test("the checks on heard speech are measured on ARIA-AT's correct examples, from what the person confirmed", () => {
-  const human = (output: string, assertions) => ({ output, assertions: assertions.map(([text, passed = true]) => ({ text, passed })) });
+  const human = (output: string, assertions: [string, boolean?][]) => asHuman({ output, assertions: assertions.map(([text, passed = true]) => ({ text, passed })) });
   const checkbox = human("Lettuce, check box, not checked", [["Role 'checkbox' is conveyed"], ["Name 'Lettuce' is conveyed"], ["State of the checkbox, 'not checked', is conveyed"]]);
   assert.deepEqual(heardStep(checkbox), { name: "Lettuce", role: "checkbox", popup: false, states: { checked: false } });
   // A fact the person did not confirm is left out, so it cannot raise a finding.
   assert.deepEqual(heardStep(human("Lettuce", [["Role 'checkbox' is conveyed", false], ["Name 'Lettuce' is conveyed"]])), { name: "Lettuce", role: null, popup: false, states: {} });
-  assert.deepEqual(heardStep(human("Actions, menu button", [["Role 'menu button' is conveyed"], ["Name 'Actions' is conveyed"]])).popup, true);
+  assert.deepEqual(heardStep(human("Actions, menu button", [["Role 'menu button' is conveyed"], ["Name 'Actions' is conveyed"]]))!.popup, true);
   const rows = [
     { human: checkbox, captured: ["Lettuce check box not checked"] },
     { human: human("Close button button", [["Role 'button' is conveyed"], ["Name 'Close' is conveyed"]]), captured: ["Close button"] },
     { human: null, captured: [] },
   ];
-  const summary = heardCheckSummary(rows);
+  const summary = heardCheckSummary(asRows(rows));
   assert.equal(summary.checked, 2);
   assert.deepEqual([summary.onHuman, summary.onCapture], [1, 0]);
   assert.deepEqual(summary.onHumanByRule, { "sr-said-twice": 1 });
