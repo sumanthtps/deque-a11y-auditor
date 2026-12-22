@@ -613,6 +613,7 @@ async function main() {
         await safari.start();
         browserName = `Safari ${safari.version}`;
         await verifySafariCapture(safari, reader, server.url);
+        console.log(`VoiceOver speech capture: ${reader.captureDiagnostics?.().mode ?? reader.captureKind}.`);
         // VoiceOver speaks a group or table name as a separate, later phrase, so it waits longer for quiet.
         const safariTiming = { ...timing, quietMs: Math.max(timing.quietMs, 1800), maxMs: Math.max(timing.maxMs, 8000) };
         await runAll((address, scenario) => runSafariScenario(safari, reader, address, scenario, safariTiming));
@@ -627,6 +628,7 @@ async function main() {
         const { browser, reader } = await session.open();
         browserName = `Chromium ${browser.version()}`;
         await verifyCapture(browser, reader, { speechMs: 6000 });
+        console.log(`Speech capture: ${reader.captureDiagnostics?.().mode ?? reader.captureKind}.`);
         const context = await browser.newContext({ locale: "en-US" });
         const page = await context.newPage();
         // VoiceOver speaks a group, table or landmark name as a separate, later phrase, in Chromium as in Safari.

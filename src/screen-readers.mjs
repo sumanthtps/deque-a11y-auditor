@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -75,11 +75,79 @@ end timeout`], { timeout: 7000 });
   return stdout.replace(/\n$/, "");
 }
 
+// One long-lived osascript reads VoiceOver's last phrase every 40 ms and prints each change. Starting
+// osascript for every sample takes long enough that VoiceOver can replace a short phrase, such as
+// "Entering table", before it is read. AppleScript compares text without case unless told to, so the
+// loop considers case, and each phrase is put on one line so that a line is a phrase.
+const streamScript = `on run
+log "READY"
+set previousPhrase to ""
+repeat
+  set currentPhrase to previousPhrase
+  try
+    with timeout of 3 seconds
+      tell application "VoiceOver" to set currentPhrase to content of last phrase
+    end timeout
+  end try
+  if currentPhrase is missing value then set currentPhrase to ""
+  considering case
+    set changed to currentPhrase is not previousPhrase
+  end considering
+  if changed then
+    set previousPhrase to currentPhrase
+    set AppleScript's text item delimiters to {return, linefeed}
+    set parts to text items of currentPhrase
+    set AppleScript's text item delimiters to " "
+    log "PHRASE:" & (parts as text)
+    set AppleScript's text item delimiters to ""
+  end if
+  delay 0.04
+end repeat
+end run`;
+
+// Starts the stream and waits for it to answer. Returns null when it does not, so sampling takes over.
+export async function startPhraseStream({ run = () => spawn("/usr/bin/osascript", ["-e", streamScript], { stdio: ["ignore", "ignore", "pipe"] }), waitMs = 4000 } = {}) {
+  const child = run();
+  const lines = [];
+  let buffer = "";
+  let ready = false;
+  let alive = true;
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
+    buffer += chunk;
+    for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
+      const line = buffer.slice(0, end);
+      buffer = buffer.slice(end + 1);
+      if (line === "READY") ready = true;
+      else if (line.startsWith("PHRASE:")) lines.push(line.slice(7).trim());
+    }
+  });
+  child.on("exit", () => { alive = false; });
+  child.on("error", () => { alive = false; });
+  const deadline = Date.now() + waitMs;
+  while (!ready && alive && Date.now() < deadline) await delay(50);
+  const stream = { lines, get alive() { return alive; }, stop() { if (alive) child.kill("SIGTERM"); } };
+  if (!ready) {
+    stream.stop();
+    return null;
+  }
+  return stream;
+}
+
+// The phrases since a mark, with the empty phrase and repeats next to each other left out.
+export function phrasesSince(lines, mark) {
+  return lines.slice(mark).filter((phrase, index, list) => phrase && phrase !== list[index - 1]);
+}
+
 function appleScriptVoiceOver() {
   let ownedPids = new Set();
   let previousPhrase = "";
   let phrases = [];
   let equalSamplesBeforeChange = 0;
+  // A11Y_VO_SAMPLER=spawn keeps the older sampling, one osascript per sample.
+  let stream = null;
+  let mark = 0;
+  const streaming = () => stream?.alive;
   return {
     name: "voiceover",
     driver: "AppleScript",
@@ -96,6 +164,7 @@ function appleScriptVoiceOver() {
           if (!wasRunning) ownedPids = pids;
           try {
             await lastVoiceOverPhrase();
+            if (process.env.A11Y_VO_SAMPLER !== "spawn") stream = await startPhraseStream();
             return;
           } catch (error) {
             readinessError = error;
@@ -107,6 +176,8 @@ function appleScriptVoiceOver() {
       throw new Error("VoiceOver did not become ready in the visible macOS desktop session.", { cause: readinessError });
     },
     async stop() {
+      stream?.stop();
+      stream = null;
       const running = await runningVoiceOver();
       for (const pid of ownedPids) {
         if (running.has(pid)) await exec("/bin/kill", ["-TERM", pid], { timeout: 2000 });
@@ -117,11 +188,16 @@ function appleScriptVoiceOver() {
       ownedPids = new Set();
     },
     async clearSpokenPhraseLog() {
+      if (streaming()) {
+        mark = stream.lines.length;
+        return;
+      }
       previousPhrase = await currentVoiceOverPhrase();
       phrases = [];
       equalSamplesBeforeChange = 0;
     },
     async spokenPhraseLog() {
+      if (streaming()) return phrasesSince(stream.lines, mark);
       const phrase = await currentVoiceOverPhrase();
       if (phrase && phrase !== previousPhrase) {
         phrases.push(phrase);
@@ -162,7 +238,7 @@ return theText & (character id 31) & theBounds & (character id 31) & thePhrase &
       await cursorScript(`tell vo cursor to move ${moves[command]}`);
     },
     captureDiagnostics() {
-      return { mode: "last-phrase sampling", unchangedSamplesBeforeFirstChange: equalSamplesBeforeChange };
+      return streaming() ? { mode: "streamed last phrase, every 40 ms" } : { mode: "last-phrase sampling", unchangedSamplesBeforeFirstChange: equalSamplesBeforeChange };
     },
     async press(page, key) {
       // Browser key events move native accessibility focus without mutating the DOM.
