@@ -463,7 +463,8 @@ export async function runScenario(page, reader, address, scenario, timing = {}) 
   if (await setup.count()) await setup.click({ timeout: 5000 });
   await delay(timing.settleMs ?? 600);
   await reader.clearSpokenPhraseLog();
-  await reader.press(page, scenario.key, true);
+  // WebKit on macOS moves to links only with Option+Tab, like Safari with "Press Tab to highlight each item" off.
+  await reader.press(page, timing.optionTab ? `Alt+${scenario.key}` : scenario.key, true);
   return listen(reader, timing);
 }
 
@@ -637,7 +638,8 @@ async function main() {
         await verifyCapture(browser, reader, { speechMs: 6000 });
         const context = await browser.newContext({ locale: "en-US" });
         const page = await context.newPage();
-        await runAll((address, scenario) => runScenario(page, reader, address, scenario, timing));
+        const runTiming = values.browser === "webkit" && process.platform === "darwin" ? { ...timing, optionTab: true } : timing;
+        await runAll((address, scenario) => runScenario(page, reader, address, scenario, runTiming));
         await context.close();
       } finally {
         await session.close().catch((error) => console.error(error.message));
