@@ -1,3 +1,4 @@
+import "./env.mjs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";

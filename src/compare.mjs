@@ -5,6 +5,7 @@
 // and only when it finished on both sides, so a page that failed to load never looks fixed.
 //
 // Usage: npm run compare -- --baseline results/last-week --current results/today [--output results/compare] [--fail-on-new]
+import "./env.mjs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";

@@ -28,3 +28,11 @@ export function screenshotMasks(page) {
 // Hides what is typed without covering a button or icon that sits on top of the field.
 const fields = "input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=image]), textarea";
 export const screenshotStyle = `:is(${fields}) { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; transition: none !important; }`;
+
+// --private-evidence or A11Y_EVIDENCE=private keeps only fingerprints; --masked-evidence or A11Y_EVIDENCE=masked
+// keeps readable evidence with typed text, emails, and tokens hidden. Signed-in runs are private unless told.
+export function evidenceMode(values, signedIn, env = process.env) {
+  const wanted = values["private-evidence"] ? "private" : values["masked-evidence"] ? "masked" : env.A11Y_EVIDENCE || null;
+  if (wanted && !["private", "masked"].includes(wanted)) throw new Error("A11Y_EVIDENCE must be private or masked.");
+  return wanted ?? (signedIn ? "private" : "masked");
+}

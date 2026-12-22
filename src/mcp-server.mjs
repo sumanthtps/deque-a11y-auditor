@@ -2,6 +2,7 @@
 // MCP server: lets an AI assistant (Claude Code, Claude Desktop, Cursor, Codex and others) run the auditor.
 // Every audit runs in its own child process with the same scripts as the command line, so results match.
 // The verdicts still come from the scripted checks; the assistant only starts runs and reads results.
+import "./env.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { mkdir, readFile, readdir } from "node:fs/promises";

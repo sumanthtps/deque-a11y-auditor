@@ -1,3 +1,4 @@
+import "./env.mjs";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -14,7 +15,7 @@ import { judge, judgmentFindings, judgmentItems } from "./ai-judgment.mjs";
 import { loadAgreement } from "./coverage-map.mjs";
 import { resolveAi } from "./ai-models.mjs";
 import { finishVideo, startVideo, videoSettings } from "./video.mjs";
-import { redactEvidence } from "./evidence.mjs";
+import { evidenceMode, redactEvidence } from "./evidence.mjs";
 import { readJson, targetUrl, writeJson } from "./files.mjs";
 import { sessionForRole } from "./sign-in.mjs";
 import { keyboardMarkup, keyboardPass, reflowPass, skipLinkCheck, startAtTop } from "./keyboard.mjs";
@@ -95,10 +96,22 @@ async function recordAxe(page, run, output, violations, state) {
     const bestPractice = tags.includes("best-practice");
     for (const node of finding.nodes) {
       const severity = node.impact ?? impact;
+      const locator = node.target.every((part) => typeof part === "string")
+        ? node.target.slice(0, -1).reduce((scope, frame) => scope.frameLocator(frame), page).locator(node.target.at(-1)).first() : null;
+      // The role and name the browser hands a screen reader, as the report shows them.
+      const computed = locator ? await locator.evaluate((element) => {
+        try {
+          window.axe.setup(document);
+          return { name: window.axe.commons.text.accessibleText(element), role: window.axe.commons.aria.getRole(element) };
+        } catch {
+          return undefined;
+        } finally {
+          window.axe.teardown();
+        }
+      }, undefined, { timeout: 1000 }).catch(() => undefined) : undefined;
       await recordFinding(page, run, output, {
         id, state, key: `Scan ${id}`, result: bestPractice ? "advisory" : "fail", foundBy: "axe-core", selector: JSON.stringify(node.target),
-        locator: node.target.every((part) => typeof part === "string")
-          ? node.target.slice(0, -1).reduce((scope, frame) => scope.frameLocator(frame), page).locator(node.target.at(-1)).first() : null,
+        locator, computed,
         checkpoint: checkpointForAxeRule(id),
         issueType: bestPractice ? "Best Practice" : "Violation",
         summary: node.failureSummary ?? help, sourceCode: node.html?.slice(0, 1500),
@@ -220,7 +233,7 @@ const discoveryPlan = z.array(z.strictObject({
 // A click in a signed-in session can change real data, so the person must name the site as a test site.
 export function requireTestSite(session, testSite, address) {
   if (!session || (testSite && address && testSite === new URL(address).host)) return;
-  throw new Error("With a signed-in session, pressing controls can change real data. Use a test account on a test site, and name that site with --test-site, for example --test-site staging.example.com.");
+  throw new Error(`With a signed-in session, pressing controls can change real data. Use a test account on a test site, and name that site with --test-site, or once in .env as A11Y_TEST_SITE=${address ? new URL(address).host : "staging.example.com"}.`);
 }
 
 // Scans one page in one state. The caller saves the result.
@@ -245,6 +258,15 @@ export async function scanState(browser, state, { url, target, source, browserNa
     const accepts = live && !keepCookies;
     let notice = accepts ? await passCookieNotice(page) : null;
     if (ready) await page.locator(ready).first().waitFor({ state: "visible", timeout: 15000 });
+    // With no ready selector, a signed-in scan at least checks that it was not sent to a sign-in form. A page
+    // that shows a password field where it was asked for (a change-password page) is not a sign-in form.
+    else if (session) {
+      await page.waitForLoadState("load", { timeout: 15000 }).catch(() => {});
+      const moved = new URL(page.url()).pathname !== url.pathname;
+      if (moved && await page.locator("input[type=password]").filter({ visible: true }).count()) {
+        throw new Error("The page sent the scan to a sign-in form, so the saved session did not sign in. Sign in again (delete the saved session in .auth/), or set --landing-ready to an element that only signed-in users see.");
+      }
+    }
     if (state.actions.length) await startStatusRecording(page);
     for (const action of state.actions) {
       if (!await trace(page, run, source, tabLimit, action)) throw new Error(`Could not reach "${action.name}" with Tab.`);
@@ -305,7 +327,8 @@ export async function scanState(browser, state, { url, target, source, browserNa
         record: (probe, finding) => recordSpeech(probe, run, source, finding),
       });
       for (const names of tried.openers) for (const check of run.checks) if (check.state === names[0]) check.states = names;
-      run.coverage += ` The interaction check opened ${tried.menus} menus, activated ${tried.controls} controls, and submitted ${tried.forms} empty forms.${openStates ? ` It scanned ${tried.opened} opened parts of the page.` : ""} It blocked ${tried.blocked} outgoing requests.`;
+      run.interaction = { controls: tried.controls, opened: tried.opened, inside: tried.inner, alike: tried.alike, untried: tried.untried, blocked: tried.blocked };
+      run.coverage += ` The interaction check opened ${tried.menus} menus, activated ${tried.controls} controls${tried.inner ? ` (${tried.inner} of them inside menus, dialogs, and panels that others opened)` : ""}, and submitted ${tried.forms} empty forms.${openStates ? ` It scanned ${tried.opened} opened parts of the page.` : ""}${tried.alike ? ` It skipped ${tried.alike} controls that look like one it pressed, such as the same button on every row.` : ""} It blocked ${tried.blocked} outgoing requests.`;
       if (tried.untried || tried.failed) run.review.push({ id: "interaction-check", help: "Some controls could not be activated or exceeded the limit. They are untested.", count: tried.untried + tried.failed });
     }
     // AI checks for judgment checkpoints: advisory AI findings with evidence and confidence.
@@ -393,9 +416,10 @@ async function main() {
     throw new Error("--storage-state and --sign-in need --url, --role, and a --landing-ready selector that exists only when signed in.");
   }
   if (values["submit-empty-forms"] && !values.interact) throw new Error("--submit-empty-forms needs --interact.");
+  values["test-site"] ??= process.env.A11Y_TEST_SITE || undefined;
   if (values.interact) requireTestSite(session, values["test-site"], values.url);
   // Signed-in pages can show personal data, so readable evidence is an explicit choice.
-  const restricted = Boolean(values["private-evidence"] || (session && !values["masked-evidence"]));
+  const restricted = evidenceMode(values, Boolean(session)) === "private";
   const role = values.role ?? "signed out";
   const url = values.url ? targetUrl(values.url) : new URL("../fixtures/candidates.html?fault=axe", import.meta.url);
   const target = values.url ? url.origin + url.pathname : "bundled fixture";

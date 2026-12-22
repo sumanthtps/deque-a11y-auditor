@@ -1,3 +1,4 @@
+import "./env.mjs";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -5,7 +6,7 @@ import axe from "axe-core";
 import { chromium } from "playwright";
 import { bannerNote, grantPermissions, mediaArguments, passCookieNotice } from "./consent.mjs";
 import { recordSpeech, runRecord } from "./discover.mjs";
-import { redactEvidence } from "./evidence.mjs";
+import { evidenceMode, redactEvidence } from "./evidence.mjs";
 import { targetUrl, writeJson } from "./files.mjs";
 import { sessionForRole } from "./sign-in.mjs";
 import { findJumps } from "./order.mjs";
@@ -336,7 +337,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     const { findings, jumps } = await readingFindings(page, items, end, { readerName: label, positions: reader.positions !== false });
     const jumped = new Set(jumps.map(({ item }) => item));
     run.heard = items.filter(({ text }) => text).map((item) => ({ text: item.text.slice(0, 200), jump: jumped.has(item) }));
-    for (const finding of findings) await recordSpeech(page, run, source, finding);
+    for (const finding of findings) await recordSpeech(page, run, source, { ...finding, foundBy: finding.foundBy ?? label });
     const stopped = { limit: `the ${limit}-item limit, so the rest of the page is untested`, silent: "a point where it stopped speaking, so the rest of the page may be untested", "end-of-page": "the end of the page" }[end];
     run.coverage = `${label} read ${items.length} items and stopped at ${stopped}. ${reader.positions === false ? `${label} gives no positions, so the reading order was not compared with the layout.` : `It found ${jumps.length} backward jumps.`} A person must decide whether the spoken order keeps the meaning.`;
     run.checkpoints = speechLedger(run.checks);
@@ -370,7 +371,7 @@ async function main() {
   const session = values["storage-state"];
   if (session && (!values["landing-ready"] || !values.role)) throw new Error("--storage-state and --sign-in need --role and a --landing-ready selector that exists only when signed in.");
   const source = resolve(values.report);
-  const restricted = Boolean(values["private-evidence"] || (session && !values["masked-evidence"]));
+  const restricted = evidenceMode(values, Boolean(session)) === "private";
   const run = await readThrough({
     url, target: url.origin + url.pathname, source, limit, session, restricted, ready: values["landing-ready"], role: values.role,
     keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"],

@@ -1,5 +1,6 @@
 // Adds AI second opinions to the speech checks of saved audit reports.
 // npm run ai-review -- results/nvda.json [more.json ...]
+import "./env.mjs";
 import { parseArgs } from "node:util";
 import { readJson, writeJson } from "./files.mjs";
 import { reviewReport } from "./ai-recipes.mjs";

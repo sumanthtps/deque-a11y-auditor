@@ -2,6 +2,7 @@
 // the screen reader output that people recorded for the W3C ARIA-AT project (https://aria-at.w3.org).
 // Each scenario opens an ARIA-AT test page, runs its setup, presses Tab or Shift+Tab through the real
 // screen reader, and compares what was captured with what the human tester heard and judged.
+import "./env.mjs";
 import { readdir, readFile, writeFile, appendFile, mkdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";

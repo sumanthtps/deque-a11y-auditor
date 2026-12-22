@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,7 +57,8 @@ async function auto(folder, ...options) {
 }
 const run = (folder, number) => readJson(join(temporary, folder, `page-${number}.json`));
 try {
-  const scan = ["--url", base, "--per-section", "2", "--keep-cookies"];
+  // No screen reader, so the test does not start VoiceOver or NVDA on a developer's Mac or PC.
+  const scan = ["--url", base, "--per-section", "2", "--keep-cookies", "--no-screen-reader"];
   assert.equal(await auto("site", "--approve"), 2, "Nothing can be approved before a run");
   assert.equal(await auto("site", ...scan), 1);
   const first = await run("site", 1);
@@ -73,18 +74,22 @@ try {
   assert.deepEqual(first.checks.filter(({ id, selector }) => id === "select-name" && /choice/.test(selector)).map(({ states, state }) => states ?? state), [["Edit name", "Edit photo"]],
     "One dialog opened by two buttons is one problem");
   assert.ok(first.navigation.every(({ screenshot }) => !screenshot), "Only element images are kept, so the report stays small");
+  const details = await readFile(join(temporary, "site", "details.html"), "utf8");
+  for (const text of ["4 pages tested", "Similar to other pages in /items/*", "HTTP 404", "The link could sign out", "Shown after pressing", "Found on 4 pages"]) assert.ok(details.includes(text), text);
+  // The first report lists each issue once: the unnamed bell button in the header of all four pages is one place.
   const html = await readFile(join(temporary, "site", "index.html"), "utf8");
-  for (const text of ["4 pages tested", "Similar to other pages in /items/*", "HTTP 404", "The link could sign out", "Shown after pressing", "Found on 4 pages"]) assert.ok(html.includes(text), text);
+  for (const text of ["Accessibility issues", "Issues, worst first", "Buttons must have discernible text", "on every page tested", "Similar to other pages in /items/*", 'href="details.html#run-']) assert.ok(html.includes(text), text);
   assert.deepEqual(requests.filter((entry) => /logout|delete|pdf|items\/3/.test(entry)), [], "Unsafe links and controls are never used");
 
   assert.equal(await auto("site", "--approve"), 0);
   assert.equal(await auto("site", ...scan), 1);
-  assert.ok(!(await readFile(join(temporary, "site", "index.html"), "utf8")).includes("Changes since you approved"), "An unchanged site reports no changes");
+  assert.ok(!(await readFile(join(temporary, "site", "details.html"), "utf8")).includes("Changes since you approved"), "An unchanged site reports no changes");
   assert.ok(!(await run("site", 1)).checks.some(({ change }) => change), "Nothing is new on an unchanged site");
 
   version = 2;
   await auto("site", ...scan);
-  const changed = await readFile(join(temporary, "site", "index.html"), "utf8");
+  const changed = await readFile(join(temporary, "site", "details.html"), "utf8");
+  assert.match(await readFile(join(temporary, "site", "index.html"), "utf8"), /Tab order has a different order/, "The first report shows changed behavior too");
   assert.match(changed, /\/: Tab order has a different order\. Position \d+ was &quot;First, submit&quot; and is now &quot;Second, submit&quot;/);
   assert.ok(!(await run("site", 1)).checks.some(({ id }) => id === "image-alt"));
   assert.match(changed, /<td>0<\/td><td>1<\/td><\/tr>/, "A fixed problem counts as no longer found");
@@ -95,11 +100,57 @@ try {
   assert.equal(await auto("denied", ...signedIn), 2);
   assert.equal(requests.length, before, "Without a named test site, a signed-in run does not start");
   await auto("private", ...signedIn, "--test-site", new URL(base).host);
-  for (const file of ["index.html", "observed.json", "page-1.json"]) {
+  for (const file of ["index.html", "details.html", "observed.json", "page-1.json"]) {
     assert.ok(!/Settings|secret-field|127\.0\.0\.1/.test(await readFile(join(temporary, "private", file), "utf8")), `${file} must not hold page content`);
   }
   await access(join(temporary, "site", "violations.xlsx"));
-  console.log("Verified the automatic mode: pages, opened content, repeats, changes, approval, and private runs.");
+
+  // A signed-in web app page whose problems show only after pressing things, run as a person would: settings in
+  // a .env file in the folder the command runs from, and only the page on the command line.
+  const app = [];
+  const practice = createServer(async (request, response) => {
+    const path = request.url.split("?")[0];
+    app.push(`${request.method} ${path}`);
+    const file = path.match(/^\/hackerrank-practice\/([\w-]+\.html)$/)?.[1];
+    if (request.method !== "GET" || !file) return response.writeHead(404).end();
+    return response.writeHead(200, { "Content-Type": "text/html" }).end(await readFile(new URL(`../fixtures/hackerrank-practice/${file}`, import.meta.url)));
+  });
+  await once(practice.listen(0, "127.0.0.1"), "listening");
+  try {
+    const host = `127.0.0.1:${practice.address().port}`;
+    const folder = join(temporary, "app-cwd");
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, ".env"), [
+      `BASE_URL=http://${host}/hackerrank-practice/`, "HR_LOGIN_URL=login.html", "HR_INTERVIEWER_EMAIL=practice.interviewer@example.com",
+      "HR_INTERVIEWER_PASSWORD=practice-password-not-real", `HR_INTERVIEWER_SESSION=${join(folder, "interviewer.json")}`, `A11Y_TEST_SITE=${host}`, "A11Y_EVIDENCE=masked", ""].join("\n"));
+    const child = spawn(process.execPath, [new URL("../src/auto.mjs", import.meta.url).pathname, "interviews.html", "--output", join(temporary, "app"), "--max-pages", "1", "--keep-cookies", "--no-screen-reader"],
+      { cwd: folder, stdio: "inherit", env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:HR_|A11Y_|BASE_URL)/.test(name))) });
+    const [code] = await once(child, "close");
+    assert.equal(code, 1, "The practice app has failures");
+    const result = await readJson(join(temporary, "app", "page-1.json"));
+    const has = (id, test = () => true) => result.checks.some((check) => check.id === id && test(check));
+    assert.equal(result.role, "interviewer", "The interviewer was signed in from .env");
+    assert.ok(has("image-alt", ({ state }) => state === "Past"), "The chart behind the Past tab, a div with a click handler, was found");
+    assert.ok(has("sr-state-not-updated", ({ selector }) => /record/.test(selector)), "The switch inside the dialog was pressed");
+    assert.ok(has("sr-message-silent") || has("sr-silent-status"), "Copy link, inside a row's menu, was pressed and its message checked");
+    for (const target of ["status-filter", "settings-head"]) assert.ok(has("sr-opened-silently", ({ selector }) => selector.includes(target)), `${target} opens content without aria-expanded`);
+    assert.ok(has("kb-focus-escapes"), "The modal was checked");
+    assert.ok(result.interaction.alike >= 11, "The menu button on each row was pressed once, not 12 times");
+    assert.deepEqual(app.filter((entry) => !entry.startsWith("GET ")), [], "Nothing but page loads reached the site");
+    assert.ok(!app.some((entry) => /delete|login\.html.*sign-out/.test(entry)), "Delete was never pressed");
+    const issues = await readFile(join(temporary, "app", "index.html"), "utf8");
+    // Kept for the report accessibility check (verify-report-a11y.mjs). Its images are inside the file.
+    await mkdir("results/auto-practice", { recursive: true });
+    await writeFile("results/auto-practice/index.html", issues);
+    assert.equal(issues.match(/<h3[^>]*>Buttons must have discernible text<\/h3>/g)?.length, 1, "Twelve unnamed row buttons are one issue");
+    assert.match(issues, /12 places/);
+    assert.match(issues, /12 places use the same markup/);
+    assert.ok(!issues.includes("practice-password-not-real") && !issues.includes("practice.interviewer@example.com"), "No credential reaches the report");
+  } finally {
+    practice.closeAllConnections();
+    practice.close();
+  }
+  console.log("Verified the automatic mode: pages, opened content, pressing inside a web app, issues listed once, changes, approval, private runs, and settings from .env.");
 } finally {
   server.closeAllConnections();
   server.close();

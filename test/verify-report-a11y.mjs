@@ -8,7 +8,7 @@ import axe from "axe-core";
 import { chromium } from "playwright";
 import { keyboardPass } from "../src/keyboard.mjs";
 
-const reports = ["results/sequence-control.html", "results/browser-verification.html", "results/discovery-fixture.html", "results/video-browser-all.html", "results/compare-fixture/guided/compare.html"];
+const reports = ["results/sequence-control.html", "results/browser-verification.html", "results/discovery-fixture.html", "results/video-browser-all.html", "results/compare-fixture/guided/compare.html", "results/auto-practice/index.html"];
 // The slide decks in docs/slides are checked with axe-core too; their keyboard use is the deck's own buttons.
 const decks = ["docs/slides/demo.html", "docs/slides/deep-dive.html"];
 const browser = await chromium.launch();

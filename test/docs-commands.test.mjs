@@ -35,7 +35,11 @@ export function optionsOf(script) {
   if (optionCache.has(script)) return optionCache.get(script);
   const source = read(join("src", script));
   const options = new Set();
-  for (const [, name] of source.matchAll(/["']?([a-z][a-z0-9-]*)["']?\s*:\s*\{\s*type:\s*["'](?:string|boolean)["']/g)) options.add(name);
+  for (const [, name, type] of source.matchAll(/["']?([a-z][a-z0-9-]*)["']?\s*:\s*\{\s*type:\s*["'](string|boolean)["']/g)) {
+    options.add(name);
+    // With allowNegative, a boolean option can also be turned off with --no-<name>.
+    if (type === "boolean" && /allowNegative:\s*true/.test(source)) options.add(`no-${name}`);
+  }
   // audit.mjs lists its options as arrays mapped to a type.
   for (const [, list] of source.matchAll(/\[\s*((?:["'][a-z0-9-]+["']\s*,?\s*)+)\]\.map\(\(key\) => \[key, \{ type/g)) {
     for (const [, name] of list.matchAll(/["']([a-z0-9-]+)["']/g)) options.add(name);
@@ -114,6 +118,7 @@ test("the option reader finds the options of the scripts it checks", () => {
   assert.ok(optionsOf("discover.mjs").has("max-tabs"));
   assert.ok(optionsOf("suite.mjs").has("shard"));
   assert.equal(optionsOf("discover.mjs").has("no-such-option"), false);
+  assert.ok(optionsOf("auto.mjs").has("no-screen-reader"));
   assert.deepEqual(parseCommand("npm run audit -- --case x.json --browser-only"), { kind: "npm", name: "audit", script: "audit.mjs", args: "--case x.json --browser-only" });
   assert.equal(parseCommand("npx --yes github:sumanthtps/deque-a11y-auditor discover --url https://example.com").script, "discover.mjs");
 });

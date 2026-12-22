@@ -1,3 +1,4 @@
+import "./env.mjs";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
