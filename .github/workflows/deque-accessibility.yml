@@ -109,14 +109,14 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch -q origin "$BASE_REF"
-            node src/changed-cases.mjs --base "origin/$BASE_REF" >> "$GITHUB_OUTPUT"
-            count=$(node src/changed-cases.mjs --base "origin/$BASE_REF" | sed -n 's/^count=//p')
+            node src/changed-cases.ts --base "origin/$BASE_REF" >> "$GITHUB_OUTPUT"
+            count=$(node src/changed-cases.ts --base "origin/$BASE_REF" | sed -n 's/^count=//p')
           else
             echo "cases=all" >> "$GITHUB_OUTPUT"
             count=$(node -e 'console.log(require("./cases/suite.json").cases.length)')
             echo "count=$count" >> "$GITHUB_OUTPUT"
           fi
-          node src/shard.mjs matrix --cases "$(( count > 0 ? count : 1 ))" >> "$GITHUB_OUTPUT"
+          node src/shard.ts matrix --cases "$(( count > 0 ? count : 1 ))" >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
   native:
@@ -267,18 +267,18 @@ jobs:
         run: |
           for reader in voiceover nvda virtual browseronly; do
             files=$(ls shards/deque-$reader-reports-*/native-suite/suite.json 2>/dev/null || true)
-            if [ -n "$files" ]; then node src/merge-reports.mjs --name "Audit with $reader" --output "results/merged-$reader" --history "history/$reader.json" $files; fi
+            if [ -n "$files" ]; then node src/merge-reports.ts --name "Audit with $reader" --output "results/merged-$reader" --history "history/$reader.json" $files; fi
           done
       - name: Compare NVDA with VoiceOver
         run: |
           if [ -f results/merged-voiceover/suite.json ] && [ -f results/merged-nvda/suite.json ]; then
-            node src/compare-readers.mjs results/merged-voiceover/suite.json results/merged-nvda/suite.json --output results/compare
+            node src/compare-readers.ts results/merged-voiceover/suite.json results/merged-nvda/suite.json --output results/compare
           fi
       - name: Compare the virtual reader with the real ones
         run: |
           for reader in voiceover nvda; do
             if [ -f results/merged-virtual/suite.json ] && [ -f "results/merged-$reader/suite.json" ]; then
-              node src/compare-readers.mjs results/merged-virtual/suite.json "results/merged-$reader/suite.json" --output "results/compare-virtual-$reader"
+              node src/compare-readers.ts results/merged-virtual/suite.json "results/merged-$reader/suite.json" --output "results/compare-virtual-$reader"
             fi
           done
       # The focus order baselines: last saved set, with this run's files on top, saved once for every machine.

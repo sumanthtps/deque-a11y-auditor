@@ -64,6 +64,7 @@ runs:
     - name: Install the auditor
       shell: bash
       working-directory: ${{ github.action_path }}
+      # npm ci also builds dist/ (the prepare script), which the steps below run.
       run: npm ci --no-audit --no-fund
 
     - name: Install the browser
@@ -91,7 +92,7 @@ runs:
       id: run
       shell: bash
       env:
-        AUDITOR: ${{ github.action_path }}/src/cli.mjs
+        AUDITOR: ${{ github.action_path }}/dist/cli.js
         COMMAND: ${{ inputs.command }}
         PAGE_URL: ${{ inputs.url }}
         CASE_FILE: ${{ inputs.case }}

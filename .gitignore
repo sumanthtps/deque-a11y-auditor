@@ -17,3 +17,4 @@ docs/private/
 .mcp-test-*/
 .mcp-auth-*/
 *.tgz
+dist/

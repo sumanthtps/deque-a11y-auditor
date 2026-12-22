@@ -64,7 +64,7 @@ export function parseCommand(line: string) {
   match = line.match(/(?:^|\s)node src\/([a-z-]+\.ts)(?:\s+(.*))?$/);
   if (match && match[1] !== "cli.ts") return { kind: "node", name: match[1], script: match[1], args: match[2] ?? "" };
   match = line.match(/(?:npx (?:--yes )?(?:github:sumanthtps\/)?deque-a11y-auditor|npx a11y-auditor|node src\/cli\.ts)\s+([a-z-]+)(?:\s+(.*))?$/);
-  if (match) return { kind: "cli", name: match[1], script: commands[match[1]]?.script ?? null, args: match[2] ?? "" };
+  if (match) return { kind: "cli", name: match[1], script: commands[match[1]] ? `${commands[match[1]].script}.ts` : null, args: match[2] ?? "" };
   return null;
 }
 

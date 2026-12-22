@@ -33,12 +33,16 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: npm ci
       - run: if [ "$RUNNER_OS" = "Linux" ]; then npx playwright install --with-deps chromium; else npx playwright install chromium; fi
-      - name: The command line tool
+      - name: The types
+        run: npm run typecheck
+      - name: The command line tool, from the source and from the build
         run: |
-          node src/cli.mjs --help
-          node src/cli.mjs doctor
-          set +e; node src/cli.mjs no-such-command; code=$?; set -e
+          node src/cli.ts --help
+          node src/cli.ts doctor
+          set +e; node src/cli.ts no-such-command; code=$?; set -e
           test "$code" = 2
+          node dist/cli.js --help
+          node dist/cli.js doctor
       - name: Installed from a package, as npx runs it
         run: |
           npm pack --silent
@@ -48,8 +52,17 @@ jobs:
           npm install --no-audit --no-fund "$GITHUB_WORKSPACE"/deque-a11y-auditor-*.tgz
           npx deque-a11y-auditor --version
           npx a11y-auditor --help | head -3
+      - name: Installed from Git, as npx github:sumanthtps/deque-a11y-auditor runs it
+        run: |
+          commit=$(git rev-parse HEAD)
+          # A file URL: /home/runner/... on Linux and macOS, /D:/a/... on Windows.
+          if [ "$RUNNER_OS" = "Windows" ]; then repo="/$(pwd -W)"; else repo="$(pwd)"; fi
+          dir=$(mktemp -d)
+          cd "$dir"
+          # npm builds dist/ from the TypeScript source while it installs a Git package.
+          npx --yes "git+file://$repo#$commit" --version
       - name: The MCP server, as an assistant uses it
-        run: node test/verify-mcp.mjs
+        run: node test/verify-mcp.ts
 
   # The MCP server driving the real screen reader on each system.
   mcp-native:
@@ -78,7 +91,7 @@ jobs:
         run: for try in 1 2 3; do npx guidepup setup --ci && exit 0; echo "guidepup setup failed (try $try), retrying"; sleep 20; done; exit 1
       - if: runner.os == 'Windows'
         run: npx guidepup install nvda
-      - run: node test/verify-mcp.mjs --native
+      - run: node test/verify-mcp.ts --native
 
   # The reusable Action, used the way another repository would use it.
   action:
@@ -93,7 +106,7 @@ jobs:
       - name: Serve the bundled pages
         shell: bash
         run: |
-          node test/serve-fixtures.mjs 8731 > serve.log 2>&1 &
+          node test/serve-fixtures.ts 8731 > serve.log 2>&1 &
           for i in $(seq 1 30); do grep -q Serving serve.log && break; sleep 1; done
           cat serve.log
       - name: Self-test
@@ -153,7 +166,7 @@ jobs:
       - name: Serve the bundled pages
         shell: bash
         run: |
-          node test/serve-fixtures.mjs 8731 > serve.log 2>&1 &
+          node test/serve-fixtures.ts 8731 > serve.log 2>&1 &
           for i in $(seq 1 30); do grep -q Serving serve.log && break; sleep 1; done
           cat serve.log
       - name: Run a test case with the screen reader

@@ -121,7 +121,7 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: node src/act-gate.mjs --act act-rules/content-assets/wcag-act-rules --thresholds act-thresholds.json --output results/act
+      - run: node src/act-gate.ts --act act-rules/content-assets/wcag-act-rules --thresholds act-thresholds.json --output results/act
       - uses: actions/upload-artifact@v4
         if: always()
         with:

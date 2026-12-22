@@ -54,4 +54,4 @@ jobs:
           BASE_REF: ${{ github.event.pull_request.base.ref || 'main' }}
         run: |
           git fetch origin "$BASE_REF"
-          node src/pr-review.mjs --base "origin/$BASE_REF" ${PR_NUMBER:+--post}
+          node src/pr-review.ts --base "origin/$BASE_REF" ${PR_NUMBER:+--post}
