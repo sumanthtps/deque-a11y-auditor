@@ -6,8 +6,10 @@ import { test } from "node:test";
 import { appendHistory, scoreOf, trendChart } from "../src/history.ts";
 import { compareRuns } from "../src/compare-readers.ts";
 import { writeHtmlReport } from "../src/reporting.ts";
+import type { HistoryEntry } from "../src/history.ts";
+import { asCheck, asRun } from "./helpers.ts";
 
-const run = (passes, findings, at) => ({
+const run = (passes: number, findings: number, at: string) => asRun({
   case: "List", screenReader: "nvda", result: "pass", finishedAt: at,
   checkpoints: [{ id: "2.4.3.a", result: passes > 0 ? "pass" : "fail" }, { id: "4.1.2.a", result: passes > 1 ? "pass" : "fail" }],
   checks: Array.from({ length: findings }, (_, index) => ({ id: `r${index}`, rule: {}, result: "needs-review", checkpoint: "1.3.1.a" })),
@@ -35,15 +37,15 @@ test("each run's scores are kept and drawn as a trend with its numbers in a tabl
 });
 
 test("a step where one reader conveys the role and the other does not is reported", () => {
-  const check = (announcements: string[]) => ({ id: "4.1.2.a", step: 3, key: "Tab", expected: { name: ["Shortlisted only"], role: ["checkbox", "check box"] }, announcements });
+  const check = (announcements: string[]) => asCheck({ id: "4.1.2.a", step: 3, key: "Tab", expected: { name: ["Shortlisted only"], role: ["checkbox", "check box"] }, announcements });
   const findings = compareRuns(
-    { screenReader: "voiceover", checks: [check(["Shortlisted only, unchecked, check box"])] },
-    { screenReader: "nvda", checks: [check(["Shortlisted only  clickable"])] },
+    asRun({ screenReader: "voiceover", checks: [check(["Shortlisted only, unchecked, check box"])] }),
+    asRun({ screenReader: "nvda", checks: [check(["Shortlisted only  clickable"])] }),
   );
   assert.equal(findings.length, 1);
   assert.deepEqual(findings[0].parts, ["role"]);
   assert.match(findings[0].summary, /NVDA did not convey the role/);
-  assert.deepEqual(compareRuns({ checks: [check(["Shortlisted only check box"])] }, { checks: [check(["check box Shortlisted only"])] }), []);
+  assert.deepEqual(compareRuns(asRun({ checks: [check(["Shortlisted only check box"])] }), asRun({ checks: [check(["check box Shortlisted only"])] })), []);
 });
 
 test("two suite cases that share a plan keep separate trends", async () => {
@@ -52,6 +54,6 @@ test("two suite cases that share a plan keep separate trends", async () => {
     { case: "Candidates", role: "interviewer", reader: "nvda", at: "1" },
     { case: "Candidates", role: "candidate", reader: "nvda", at: "2" },
     { case: "Candidates", role: "candidate", reader: "voiceover", at: "3" },
-  ];
-  assert.deepEqual(historyFor(history, { case: "Candidates", role: "candidate", screenReader: "nvda" }).map(({ at }) => at), ["2"]);
+  ] as HistoryEntry[];
+  assert.deepEqual(historyFor(history, asRun({ case: "Candidates", role: "candidate", screenReader: "nvda" })).map(({ at }) => at), ["2"]);
 });

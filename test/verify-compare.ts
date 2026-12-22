@@ -12,7 +12,7 @@ import { promisify } from "node:util";
 import { chromium } from "playwright";
 import { serveFolder } from "../src/aria-at.ts";
 import type { Check, Run } from "../src/types.ts";
-import { codeOf } from "../src/files.ts";
+import type { Comparison } from "../src/compare.ts";
 
 // The fixture server runs in this process, so each command runs without blocking it.
 const runFile = promisify(execFile);
@@ -21,8 +21,10 @@ const node = async (args: string[]) => {
     const { stdout } = await runFile(process.execPath, args, { maxBuffer: 20 * 1024 * 1024 });
     return { code: 0, stdout };
   } catch (error) {
-    if (typeof codeOf(error) !== "number") throw error;
-    return { code: codeOf(error), stdout: error.stdout ?? "", stderr: error.stderr ?? "" };
+    // A script that exits with a code rejects with that code and what it printed.
+    const failed = error as { code?: unknown; stdout?: string; stderr?: string };
+    if (typeof failed.code !== "number") throw error;
+    return { code: failed.code, stdout: failed.stdout ?? "", stderr: failed.stderr ?? "" };
   }
 };
 
@@ -30,11 +32,11 @@ const folder = resolve("results/compare-fixture");
 await rm(folder, { recursive: true, force: true });
 await mkdir(folder, { recursive: true });
 const server = await serveFolder("fixtures");
-const page = (path) => new URL(path, server.url).href;
-const json = async (file: string) => JSON.parse(await readFile(file, "utf8"));
+const page = (path: string) => new URL(path, server.url).href;
+const json = async <T>(file: string) => JSON.parse(await readFile(file, "utf8")) as T;
 
 try {
-  const scan = async (url: string | URL, name) => {
+  const scan = async (url: string, name: string) => {
     const result = await node(["src/discover.ts", "--url", url, "--max-tabs", "40", "--report", join(folder, `${name}.json`)]);
     assert.notEqual(result.code, 2, `the scan of ${url} finished: ${result.stderr ?? ""}`);
     return join(folder, `${name}.json`);
@@ -47,12 +49,12 @@ try {
   const forward = await node(["src/compare.ts", "--baseline", clean, "--current", faulty, "--output", join(folder, "new"), "--fail-on-new"]);
   assert.equal(forward.code, 1, `a new failure fails the comparison with --fail-on-new: ${forward.stdout}`);
   assert.match(forward.stdout, /Compared with the baseline: \d+ new/);
-  const added = await json(join(folder, "new", "compare.json"));
+  const added = await json<Comparison>(join(folder, "new", "compare.json"));
   assert.ok(added.journeys[0].new.some(({ id }) => id === "button-name"), "the planted button is new");
   assert.ok(added.counts.newFailures >= 1);
   const back = await node(["src/compare.ts", "--baseline", faulty, "--current", clean, "--output", join(folder, "fixed"), "--fail-on-new"]);
   assert.equal(back.code, 0, `nothing new fails, so the comparison passes: ${back.stdout}`);
-  const fixed = await json(join(folder, "fixed", "compare.json"));
+  const fixed = await json<Comparison>(join(folder, "fixed", "compare.json"));
   assert.ok(fixed.journeys[0].fixed.some(({ id }) => id === "button-name"), "the planted button is fixed");
   const newHtml = await readFile(join(folder, "new", "compare.html"), "utf8");
   assert.match(newHtml, /<span class="badge new">New<\/span>/, "the report marks the new finding");
@@ -70,23 +72,23 @@ try {
     const count = await sets.count();
     assert.ok(count >= 1, "the vague links get a guided check");
     const first = sets.first();
-    const question = (await first.locator("legend").textContent()).replace(/^Guided check: /, "");
+    const question = (await first.locator("legend").textContent() ?? "").replace(/^Guided check: /, "");
     assert.match(question, /\?$/);
     await first.getByRole("radio", { name: "No", exact: true }).check();
     await first.getByRole("textbox", { name: "Note (optional)" }).fill("Three links say Read more");
     await first.getByRole("textbox", { name: "Note (optional)" }).press("Tab");
-    assert.match(await tab.locator("#guided-total").textContent(), new RegExp(`^1 of ${count} answered`));
-    assert.match(await first.locator(".answer").textContent(), /^Answered No on \d{4}-\d{2}-\d{2}: /);
+    assert.match(await tab.locator("#guided-total").textContent() ?? "", new RegExp(`^1 of ${count} answered`));
+    assert.match(await first.locator(".answer").textContent() ?? "", /^Answered No on \d{4}-\d{2}-\d{2}: /);
 
     const [download] = await Promise.all([tab.waitForEvent("download"), tab.locator("#export-json").click()]);
     const saved = join(folder, "answered.json");
     await download.saveAs(saved);
-    const runs = await json(saved);
-    const answered = runs.flatMap((run: Run) => run.checks).filter((check: Check) => check.guided);
+    const runs = await json<Run[]>(saved);
+    const answered = runs.flatMap((run) => run.checks).filter((check) => check.guided);
     assert.equal(answered.length, 1);
-    assert.equal(answered[0].guided.answer, "no");
-    assert.equal(answered[0].guided.note, "Three links say Read more");
-    assert.equal(answered[0].guided.question, question);
+    assert.equal(answered[0].guided!.answer, "no");
+    assert.equal(answered[0].guided!.note, "Three links say Read more");
+    assert.equal(answered[0].guided!.question, question);
 
     await tab.reload();
     assert.equal(await tab.locator("fieldset.guided").first().getByRole("radio", { name: "No", exact: true }).isChecked(), true, "the answer is kept in this browser");

@@ -9,7 +9,6 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { commands, doctor, run, usage, version } from "../src/cli.ts";
 import { checkUrl, createServer, exclusive, explain, findingsOf, hideSecrets, insideFolder, missingFor, privateHost, runFolder, runScript, settings, signInStatus, summaryOf } from "../src/mcp-server.ts";
-import { codeOf } from "../src/files.ts";
 import { asRun, asRuns, fakeChild, fakeSpawn, textOf } from "./helpers.ts";
 import type { SpawnCall } from "./helpers.ts";
 import type { Run } from "../src/types.ts";
@@ -184,7 +183,7 @@ test("runScript kills a child that ignores the stop, and the call still ends", a
   const child = stubborn();
   const started = Date.now();
   const result = await runScript("discover", [], { timeoutMs: 30, graceMs: 30, spawnFn: fakeSpawn(() => child), platform: "linux" });
-  assert.equal(codeOf(result), 2);
+  assert.equal(result.code, 2);
   assert.match(result.output, /Stopped after/);
   assert.deepEqual(child.signals, ["SIGTERM", "SIGKILL"]);
   assert.ok(Date.now() - started < 5_000);
@@ -197,12 +196,12 @@ test("runScript stops the child when the assistant cancels, and skips a run canc
   controller.abort();
   setImmediate(() => child.emit("close", null, "SIGTERM"));
   const result = await pending;
-  assert.equal(codeOf(result), 2);
+  assert.equal(result.code, 2);
   assert.match(result.output, /Cancelled by the assistant/);
   let spawned = false;
   const skipped = await runScript("discover", [], { timeoutMs: 60_000, spawnFn: fakeSpawn(() => { spawned = true; return stubborn(); }), signal: AbortSignal.abort() });
   assert.equal(spawned, false);
-  assert.equal(codeOf(skipped), 2);
+  assert.equal(skipped.code, 2);
 });
 
 test("runScript ends a Windows run with taskkill, which stops the whole process tree", async () => {
