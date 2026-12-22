@@ -10,7 +10,7 @@ function clock() {
 
 test("listening stops once speech has started and gone quiet, instead of waiting out the timeout", async () => {
   const { now, wait } = clock();
-  const log = [[], [], ["Menu, button"], ["Menu, button"], ["Menu, button"]];
+  const log: string[][] = [[], [], ["Menu, button"], ["Menu, button"], ["Menu, button"]];
   let reads = 0;
   const result = await observe(() => log[Math.min(reads++, log.length - 1)], (phrases: string[]) => phrases.includes("Save, button"), 6000, { quietMs: 1500, now, wait });
   assert.equal(result.matches, false);
@@ -20,7 +20,7 @@ test("listening stops once speech has started and gone quiet, instead of waiting
 
 test("silence before any speech does not end listening early, and a match ends it at once", async () => {
   const { now, wait } = clock();
-  const silent = await observe(() => [], () => false, 3000, { quietMs: 500, now, wait });
+  const silent = await observe((): string[] => [], () => false, 3000, { quietMs: 500, now, wait });
   assert.equal(silent.settledEarly, false);
   assert.ok(now() >= 3000);
   const second = clock();

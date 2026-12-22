@@ -34,7 +34,7 @@ test("status speech must contain the relevant message", () => {
 test("an unresolved check prevents an aggregate pass", () => {
   const checks = [{ id: "2.4.3.a", result: "pass" }, { id: "2.4.3.a", result: "blocked" }];
   const coverage = summarize(checks);
-  assert.equal(coverage.find(({ id }) => id === "2.4.3.a").result, "blocked");
+  assert.equal(coverage.find(({ id }) => id === "2.4.3.a")!.result, "blocked");
   assert.equal(auditResult({ errors: [], checkpoints: summarize([
     { id: "2.4.3.a", result: "pass" }, { id: "4.1.2.a", result: "pass" },
   ]) }, defaultCoverage, false), "incomplete");

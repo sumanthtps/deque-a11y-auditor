@@ -118,7 +118,7 @@ function readTiming(values: AuditOptions) {
 // that long: the reader has finished, so waiting out the rest of the timeout would only cost time.
 // ready, when given, must say yes before a quiet stop: a status step stops early only once the message is
 // on the page, because the reader can speak something else (an echo, "Saving") long before the message.
-export async function observe<T>(read: () => Promise<T>, matches: (value: T) => boolean, timeout = defaultTiming.speechMs, { quietMs = 0, now = Date.now, wait = delay, ready = null }: { quietMs?: number; now?: () => number; wait?: (ms: number) => Promise<unknown>; ready?: (() => Promise<boolean>) | null } = {}): Promise<Observed<T>> {
+export async function observe<T>(read: () => T | Promise<T>, matches: (value: T) => boolean, timeout = defaultTiming.speechMs, { quietMs = 0, now = Date.now, wait = delay, ready = null }: { quietMs?: number; now?: () => number; wait?: (ms: number) => Promise<unknown>; ready?: (() => Promise<boolean>) | null } = {}): Promise<Observed<T>> {
   const deadline = now() + timeout;
   let actual = await read();
   let last = JSON.stringify(actual);

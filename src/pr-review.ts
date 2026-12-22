@@ -157,7 +157,7 @@ const judgeSpecs = () => (process.env.A11Y_REVIEW_MODELS || "ollama:qwen2.5-code
 
 // The judges' own test: seeded diffs with one known bug each. A judge catches a bug when it reports a
 // finding in that file within four lines of it. Prints each judge's catch rate and fails below --min-catch.
-export function calibrationScore(bugs: SeededBug[], byModel: { model: string; findings: ReviewFinding[] }[], near = 4) {
+export function calibrationScore(bugs: Pick<SeededBug, "diff" | "file" | "line">[], byModel: { model: string; findings: Pick<ReviewFinding, "diff" | "file" | "line">[] }[], near = 4) {
   const caughtBy = bugs.map((bug) => byModel.filter(({ findings }) => findings.some((finding) => finding.diff === bug.diff && finding.file === bug.file && Math.abs(finding.line - bug.line) <= near)).map(({ model }) => model));
   const perModel = Object.fromEntries(byModel.map(({ model }) => [model, caughtBy.filter((models) => models.includes(model)).length / bugs.length]));
   return { bugs: bugs.length, anyJudge: caughtBy.filter((models) => models.length).length / bugs.length, twoOrMore: caughtBy.filter((models) => models.length >= 2).length / bugs.length, perModel, caughtBy };

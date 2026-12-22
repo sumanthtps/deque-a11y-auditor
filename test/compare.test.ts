@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compareJourney, compareRuns, findingKey, loadRuns, sentence, writeComparison } from "../src/compare.ts";
 import { settingSummary } from "../src/screen-readers.ts";
-import type { Check } from "../src/types.ts";
+import { asRun } from "./helpers.ts";
 
 const finding = (id: string, selector: string, result = "fail", extra = {}) => ({ id, result, selector: JSON.stringify([selector]), checkpoint: "4.1.2.a", rule: { id, help: `${id} help` }, step: 1, ...extra });
-const run = (checks: Check[], extra = {}) => ({ case: "Home page", result: "fail", screenReader: "browser-only", checks, ...extra });
+const run = (checks: object[], extra = {}) => asRun({ case: "Home page", result: "fail", screenReader: "browser-only", checks, ...extra });
 
 test("a finding is the same when its rule and element match, even if generated ids change", () => {
   assert.equal(findingKey(finding("label", "#field-12345")), findingKey(finding("label", "#field-67890")));
@@ -53,7 +53,7 @@ test("compareRuns compares each journey with itself, and never calls an unfinish
   assert.equal(byPage["Home page browser-only"].status, "compared");
   assert.deepEqual(byPage["Home page browser-only"].new.map(({ id }) => id), ["button-name"]);
   assert.equal(byPage["Search page browser-only"].status, "not-comparable");
-  assert.match(byPage["Search page browser-only"].why, /current run did not finish \(blocked\)/);
+  assert.match(byPage["Search page browser-only"].why ?? "", /current run did not finish \(blocked\)/);
   assert.equal(byPage["New page browser-only"].status, "only-current");
   assert.equal(byPage["Old page browser-only"].status, "only-baseline");
   assert.equal(byPage["Home page nvda"].fixed.length, 1);
@@ -64,7 +64,7 @@ test("compareRuns compares each journey with itself, and never calls an unfinish
 });
 
 test("a run on another screen reader version or with other settings says so beside its findings", () => {
-  const setup = (version, rate) => ({ reader: "NVDA", readerVersion: version, os: "Windows 10.0.26100", settings: settingSummary({ speech: { rate, symbolLevel: 100 } }, /^speech\./) });
+  const setup = (version: string, rate: number) => ({ reader: "NVDA", readerVersion: version, os: "Windows 10.0.26100", settings: settingSummary({ speech: { rate, symbolLevel: 100 } }, /^speech\./) });
   const before = [run([finding("label", "#a")], { screenReader: "nvda", readerSetup: setup("2026.3.2", 50) })];
   const after = [run([finding("label", "#a")], { screenReader: "nvda", readerSetup: setup("2026.4.1", 70) })];
   const result = compareRuns(before, after);

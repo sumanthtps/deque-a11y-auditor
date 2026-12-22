@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { pickKey, seeded } from "../src/explorer.ts";
 
 test("the same seed replays the same keys, and another seed does not", () => {
-  const keys = (seed) => { const random = seeded(seed); return Array.from({ length: 30 }, () => pickKey(random)); };
+  const keys = (seed: number) => { const random = seeded(seed); return Array.from({ length: 30 }, () => pickKey(random)); };
   assert.deepEqual(keys(7), keys(7));
   assert.notDeepEqual(keys(7), keys(8));
   const all = new Set(keys(3).concat(keys(4), keys(5)));

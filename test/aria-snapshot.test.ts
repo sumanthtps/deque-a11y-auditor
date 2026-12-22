@@ -16,7 +16,7 @@ test("the tree diff shows lines removed and added, in order", () => {
 
 test("a saved tree checked out with Windows line endings still matches", async () => {
   const tree = '- main:\n  - heading "Account" [level=1]\n  - button "Save"';
-  const page = { locator: () => ({ ariaSnapshot: async () => tree }) };
+  const page = { locator: () => ({ ariaSnapshot: async () => tree }) } as unknown as import("playwright").Page;
   const file = join(await mkdtemp(join(tmpdir(), "aria-")), "page.yml");
   await writeFile(file, `${tree.replace(/\n/g, "\r\n")}\r\n`);
   assert.deepEqual((await checkAriaSnapshot(page, file)).changes, []);
