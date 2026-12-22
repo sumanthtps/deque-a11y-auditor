@@ -20,6 +20,27 @@ const exec = promisify(execFile);
 const reviewSystem = `You review one part of a pull request to a Node.js accessibility testing tool. Report only real problems a careful senior engineer would block or fix: bugs, wrong logic, unhandled errors that break a run, security problems (secrets, command injection, unsafe paths), races, and tests that do not test what they claim. Do not report style, naming, formatting, or missing comments. Do not invent problems; an empty list is a good answer.
 Each finding gives the file, the line number in the new file (from the line numbers shown), a severity (high, medium, low), the problem in one sentence, and a fix in one sentence.`;
 
+// A part of the diff: one file's lines, each with its new line number. A calibration chunk names its seeded diff.
+export interface DiffChunk {
+  file: string;
+  lines: string[];
+  diff?: string;
+}
+
+export type ReviewFinding = z.infer<typeof findingSchema>["findings"][number] & { diff?: string };
+
+export interface MergedFinding extends ReviewFinding {
+  models: string[];
+  notes: string[];
+}
+
+interface SeededBug {
+  diff: string;
+  file: string;
+  line: number;
+  bug: string;
+}
+
 const findingSchema = z.strictObject({
   findings: z.array(z.strictObject({
     file: z.string(), line: z.number().int(), severity: z.enum(["high", "medium", "low"]), problem: z.string(), fix: z.string(),
@@ -27,12 +48,12 @@ const findingSchema = z.strictObject({
 });
 
 // Splits a unified diff into chunks of added and context lines, each shown with its new-file line number.
-export function diffChunks(diff, { maxLines = 160, include = /^(src|test|\.github)\//, } = {}) {
-  const chunks = [];
-  const commentable = new Map();
-  let file = null;
+export function diffChunks(diff: string, { maxLines = 160, include = /^(src|test|\.github)\//, } = {}) {
+  const chunks: DiffChunk[] = [];
+  const commentable = new Map<string, Set<number>>();
+  let file: string | null = null;
   let line = 0;
-  let current = null;
+  let current: DiffChunk | null = null;
   const flush = () => {
     if (current?.lines.length) chunks.push(current);
     current = null;
@@ -51,7 +72,7 @@ export function diffChunks(diff, { maxLines = 160, include = /^(src|test|\.githu
       continue;
     } else if (text.startsWith("@@")) {
       inHunk = true;
-      line = Number(/\+(\d+)/.exec(text)[1]);
+      line = Number(/\+(\d+)/.exec(text)?.[1]);
       if (current && current.lines.length > maxLines * 0.8) flush();
     } else if (file && text !== "" && !text.startsWith("\\") && !text.startsWith("-")) {
       if (!current || current.file !== file || current.lines.length >= maxLines) {
@@ -60,7 +81,7 @@ export function diffChunks(diff, { maxLines = 160, include = /^(src|test|\.githu
       }
       const added = text.startsWith("+");
       current.lines.push(`${String(line).padStart(5)}${added ? " +" : "  "} ${text.slice(1)}`);
-      commentable.get(file).add(line);
+      commentable.get(file)!.add(line);
       line++;
     }
   }
@@ -69,8 +90,8 @@ export function diffChunks(diff, { maxLines = 160, include = /^(src|test|\.githu
 }
 
 // Findings from different models about the same file within a few lines count as one.
-export function mergeFindings(byModel, near = 4) {
-  const merged = [];
+export function mergeFindings(byModel: { model: string; findings: ReviewFinding[] }[], near = 4) {
+  const merged: MergedFinding[] = [];
   for (const { model, findings } of byModel) {
     for (const finding of findings) {
       const same = merged.find((entry) => entry.file === finding.file && Math.abs(entry.line - finding.line) <= near && !entry.models.includes(model));
@@ -83,14 +104,14 @@ export function mergeFindings(byModel, near = 4) {
       }
     }
   }
-  const order = { high: 0, medium: 1, low: 2 };
+  const order: Record<string, number> = { high: 0, medium: 1, low: 2 };
   return merged.sort((a, b) => b.models.length - a.models.length || order[a.severity] - order[b.severity]);
 }
 
-export function reviewMarkdown(merged, judges, skipped) {
-  const agreed = merged.filter((entry: string) => entry.models.length > 1);
-  const single = merged.filter((entry: string) => entry.models.length === 1);
-  const line = (entry: string) => `- **${entry.file}:${entry.line}** (${entry.severity}, ${entry.models.join(", ")}): ${entry.problem} Fix: ${entry.fix}`;
+export function reviewMarkdown(merged: MergedFinding[], judges: string[], skipped: string[]) {
+  const agreed = merged.filter((entry) => entry.models.length > 1);
+  const single = merged.filter((entry) => entry.models.length === 1);
+  const line = (entry: MergedFinding) => `- **${entry.file}:${entry.line}** (${entry.severity}, ${entry.models.join(", ")}): ${entry.problem} Fix: ${entry.fix}`;
   return [
     `## Multi-model review`,
     `Judges: ${judges.join(", ") || "none"}.${skipped.length ? ` Skipped: ${skipped.join("; ")}.` : ""}`,
@@ -101,10 +122,10 @@ export function reviewMarkdown(merged, judges, skipped) {
 }
 
 // Runs every judge over the chunks. Returns the judges that ran, the ones skipped, and each one's findings.
-async function runJudges(specs, chunks, log = console.log) {
-  const judges = [];
-  const skipped = [];
-  const byModel = [];
+async function runJudges(specs: string[], chunks: DiffChunk[], log: (line: string) => void = console.log) {
+  const judges: string[] = [];
+  const skipped: string[] = [];
+  const byModel: { model: string; findings: ReviewFinding[] }[] = [];
   for (const spec of specs) {
     const [provider, ...rest] = spec.startsWith("cli:") ? [spec] : spec.split(":");
     const ai = await resolveAi({ ...process.env, A11Y_AI_PROVIDER: provider, A11Y_AI_MODEL: rest.join(":") });
@@ -115,7 +136,7 @@ async function runJudges(specs, chunks, log = console.log) {
     judges.push(ai.label);
     const started = Date.now();
     let failed = 0;
-    const answers = await mapLimit(chunks, ai.concurrency ?? 1, async (chunk) => {
+    const answers = await mapLimit(chunks, ai.concurrency ?? 1, async (chunk): Promise<ReviewFinding[]> => {
       try {
         const { findings } = await generateJson({ model: ai.model, system: reviewSystem, prompt: `File: ${chunk.file}\n${chunk.lines.join("\n")}`, schema: findingSchema, timeoutMs: 600_000, maxOutputTokens: 1500 });
         // Each finding keeps the seeded diff of the chunk it came from, if any.
@@ -136,15 +157,15 @@ const judgeSpecs = () => (process.env.A11Y_REVIEW_MODELS || "ollama:qwen2.5-code
 
 // The judges' own test: seeded diffs with one known bug each. A judge catches a bug when it reports a
 // finding in that file within four lines of it. Prints each judge's catch rate and fails below --min-catch.
-export function calibrationScore(bugs, byModel, near = 4) {
+export function calibrationScore(bugs: SeededBug[], byModel: { model: string; findings: ReviewFinding[] }[], near = 4) {
   const caughtBy = bugs.map((bug) => byModel.filter(({ findings }) => findings.some((finding) => finding.diff === bug.diff && finding.file === bug.file && Math.abs(finding.line - bug.line) <= near)).map(({ model }) => model));
   const perModel = Object.fromEntries(byModel.map(({ model }) => [model, caughtBy.filter((models) => models.includes(model)).length / bugs.length]));
   return { bugs: bugs.length, anyJudge: caughtBy.filter((models) => models.length).length / bugs.length, twoOrMore: caughtBy.filter((models) => models.length >= 2).length / bugs.length, perModel, caughtBy };
 }
 
-async function calibrate(folder: string, minimum) {
-  const { bugs } = JSON.parse(await readFile(join(folder, "expected.json"), "utf8"));
-  const chunks = [];
+async function calibrate(folder: string, minimum: number) {
+  const { bugs }: { bugs: SeededBug[] } = JSON.parse(await readFile(join(folder, "expected.json"), "utf8"));
+  const chunks: DiffChunk[] = [];
   for (const bug of bugs) {
     const { chunks: parts } = diffChunks(await readFile(join(folder, bug.diff), "utf8"), { include: /^src\// });
     chunks.push(...parts.map((part) => ({ ...part, diff: bug.diff })));
@@ -178,7 +199,7 @@ async function main() {
   const { stdout: diff } = await exec("git", ["diff", "--unified=3", `${values.base}...HEAD`], { maxBuffer: 64 * 1024 * 1024 });
   const { chunks, commentable } = diffChunks(diff);
   // Open models on a CI machine read slowly, so the parts with the most new code go first.
-  const added = (chunk) => chunk.lines.filter((line: string) => line.slice(5, 7) === " +").length;
+  const added = (chunk: DiffChunk) => chunk.lines.filter((line: string) => line.slice(5, 7) === " +").length;
   const limited = [...chunks].sort((a, b) => added(b) - added(a)).slice(0, Number(values["max-chunks"]));
   const { judges, skipped, byModel } = await runJudges(judgeSpecs(), limited);
   const merged = mergeFindings(byModel);
@@ -189,15 +210,15 @@ async function main() {
 }
 
 // One review on the pull request. Findings on lines in the diff become line comments; the rest stay in the body.
-async function postReview(merged, commentable, markdown: string) {
+async function postReview(merged: MergedFinding[], commentable: Map<string, Set<number>>, markdown: string) {
   const { GITHUB_REPOSITORY: repo, PR_NUMBER: number, GITHUB_TOKEN: token, HEAD_SHA: sha } = process.env;
   if (!repo || !number || !token) throw new Error("Posting needs GITHUB_REPOSITORY, PR_NUMBER, and GITHUB_TOKEN.");
   const footer = "\n\n---\n_Multi-model AI review. A second opinion: check it against the code._";
-  const comments = merged.filter((entry: string) => commentable.get(entry.file)?.has(entry.line)).slice(0, 30).map((entry: string) => ({
+  const comments = merged.filter((entry) => commentable.get(entry.file)?.has(entry.line)).slice(0, 30).map((entry) => ({
     path: entry.file, line: entry.line, side: "RIGHT",
     body: `**${entry.severity}** (${entry.models.join(", ")}): ${entry.problem}\n\nSuggested fix: ${entry.fix}${entry.notes.length > 1 ? `\n\n${entry.notes.map((note) => `- ${note}`).join("\n")}` : ""}${footer}`,
   }));
-  const post = (payload) => fetch(`https://api.github.com/repos/${repo}/pulls/${number}/reviews`, {
+  const post = (payload: { body: string; comments?: unknown[] }) => fetch(`https://api.github.com/repos/${repo}/pulls/${number}/reviews`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "content-type": "application/json" },
     body: JSON.stringify({ commit_id: sha, event: "COMMENT", ...payload }),
