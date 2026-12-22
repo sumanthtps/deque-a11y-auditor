@@ -17,10 +17,32 @@ import { sentence, writeComparison } from "./compare.ts";
 import { guidedQuestion, guidedSummary } from "./guided.ts";
 import { checkpointForAxeRule, speechCheckpoints, speechRules } from "./speech-rules.ts";
 import { scriptPath, version } from "./cli.ts";
+import type { ChildProcess } from "node:child_process";
+import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
+import type { CallToolResult, ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { Check, Run } from "./types.ts";
 
+type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
+
+// What a run's child process left: its exit code and the end of its output.
+export interface RunResult {
+  code: number;
+  output: string;
+}
+
+export interface RunOptions {
+  timeoutMs: number;
+  cwd?: string;
+  spawnFn?: typeof spawn;
+  signal?: AbortSignal | null;
+  graceMs?: number;
+  onTick?: ((seconds: number) => unknown) | null;
+  tickMs?: number;
+  platform?: NodeJS.Platform;
+}
+
 const findingResults = new Set(["fail", "needs-review", "advisory", "inconclusive", "blocked"]);
-const readersHere = { darwin: ["voiceover"], win32: ["nvda"] };
+const readersHere: Partial<Record<NodeJS.Platform, string[]>> = { darwin: ["voiceover"], win32: ["nvda"] };
 
 // The working folder is where case files are read from. A server started from the root or the home folder,
 // as some assistants do, gets no working folder unless A11Y_MCP_WORKSPACE names one, so it cannot read the whole disk.
@@ -28,7 +50,7 @@ export function settings(env = process.env, cwd = process.cwd(), { home = homedi
   const timeoutMs = Number(env.A11Y_MCP_TIMEOUT_MS ?? 15 * 60_000);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 10_000 || timeoutMs > 4 * 60 * 60_000) throw new Error("A11Y_MCP_TIMEOUT_MS must be 10000 to 14400000 ms.");
   const tooWide = (folder: string) => folder === parse(folder).root || folder === resolve(home);
-  let workspace = null;
+  let workspace: string | null = null;
   if (env.A11Y_MCP_WORKSPACE) {
     workspace = resolve(cwd, env.A11Y_MCP_WORKSPACE);
     if (tooWide(workspace)) throw new Error("A11Y_MCP_WORKSPACE must be a project folder, not the root or the home folder.");
@@ -40,7 +62,7 @@ export function settings(env = process.env, cwd = process.cwd(), { home = homedi
 }
 
 // An IPv4 address as four numbers, from dotted text or from the last 32 bits of an IPv6 address.
-function ipv4Parts(host) {
+function ipv4Parts(host: string) {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return host.split(".").map(Number);
   // The URL parser writes [::ffff:127.0.0.1] as ::ffff:7f00:1 and [::127.0.0.1] as ::7f00:1.
   const tail = host.match(/^::(?:ffff:(?:0:)?)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
@@ -49,7 +71,7 @@ function ipv4Parts(host) {
   return [high >> 8, high & 255, low >> 8, low & 255];
 }
 
-export function privateHost(hostname) {
+export function privateHost(hostname: string) {
   const host = hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.+$/, "");
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".home.arpa")) return true;
   const v4 = ipv4Parts(host);
@@ -68,13 +90,13 @@ export function privateHost(hostname) {
 
 // Only http and https pages; local and private addresses need A11Y_MCP_ALLOW_LOCAL=1, because an assistant can be steered by what it reads.
 // A public name that resolves to a private address is not caught here. With BASE_URL set, a path such as /work/dashboard is enough.
-export function checkUrl(value, { allowLocal = false, env = process.env } = {}) {
+export function checkUrl(value: string, { allowLocal = false, env = process.env }: { allowLocal?: boolean; env?: NodeJS.ProcessEnv } = {}) {
   const url = targetUrl(value, env);
   if (privateHost(url.hostname) && !allowLocal) throw new Error(`${url.host} is a local or private address. Set A11Y_MCP_ALLOW_LOCAL=1 for the MCP server to audit it.`);
   return url;
 }
 
-const real = (path) => {
+const real = (path: string) => {
   try {
     return realpathSync.native(path);
   } catch {
@@ -83,14 +105,14 @@ const real = (path) => {
 };
 
 // A path the assistant names must stay inside the allowed folders after links are followed.
-export function insideFolder(file: string, folders, base = folders.at(-1) ?? process.cwd()) {
-  let full;
+export function insideFolder(file: string, folders: (string | null | undefined)[], base = folders.at(-1) ?? process.cwd()) {
+  let full: string;
   try {
     full = realpathSync.native(resolve(base, file));
   } catch {
     throw new Error(`${file} was not found.`);
   }
-  const ok = folders.filter(Boolean).some((folder: string) => {
+  const ok = folders.filter((folder): folder is string => Boolean(folder)).some((folder) => {
     const rest = relative(real(folder), full);
     return rest && !rest.startsWith(`..${sep}`) && rest !== ".." && !isAbsolute(rest);
   });
@@ -101,7 +123,7 @@ export function insideFolder(file: string, folders, base = folders.at(-1) ?? pro
 // Signing in through MCP uses the same environment variables as the command line, and only those: no tool
 // takes a credential, and nothing the server returns holds one.
 export const signInRoles = ["interviewer", "candidate"];
-const needs = {
+const needs: Record<string, string[]> = {
   interviewer: ["HR_INTERVIEWER_EMAIL", "HR_INTERVIEWER_PASSWORD"],
   candidate: ["HR_CANDIDATE_NAME", "HR_CANDIDATE_EMAIL"],
 };
@@ -114,7 +136,7 @@ export function missingFor(role: string, env = process.env) {
 // What is set for each role, by name only. Values are never read out, apart from the two addresses, which are not secret.
 export function signInStatus(env = process.env, cwd = process.cwd()) {
   const session = resolve(cwd, env.HR_INTERVIEWER_SESSION || ".auth/interviewer.json");
-  const set = (names) => Object.fromEntries(names.map((name) => [name, Boolean(env[name])]));
+  const set = (names: string[]) => Object.fromEntries(names.map((name) => [name, Boolean(env[name])]));
   const interviewerMissing = missingFor("interviewer", env);
   const candidateMissing = missingFor("candidate", env);
   return {
@@ -138,46 +160,46 @@ export function hideSecrets(text: string, env = process.env) {
   return out;
 }
 
-export function runFolder(root, tool, now = new Date()) {
+export function runFolder(root: string, tool: string, now = new Date()) {
   return join(root, `${now.toISOString().replace(/[:.]/g, "-")}-${tool}`);
 }
 
 // One child at a time: two screen reader runs at once would mix their speech.
-let queue = Promise.resolve();
-export function exclusive(task) {
+let queue: Promise<unknown> = Promise.resolve();
+export function exclusive<T>(task: () => T | Promise<T>): Promise<T> {
   const next = queue.then(task, task);
   queue = next.catch(() => {});
   return next;
 }
 
 // Stops a child and everything it started; on Windows that takes taskkill, which also ends the browser and NVDA's helper.
-export function stopTree(child, { platform = process.platform, run = spawnSync } = {}) {
+export function stopTree(child: ChildProcess, { platform = process.platform, run = spawnSync }: { platform?: NodeJS.Platform; run?: typeof spawnSync } = {}) {
   if (child.exitCode !== null || child.signalCode !== null) return;
   if (platform === "win32" && child.pid) run("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
   else child.kill("SIGTERM");
 }
 
-export function runScript(name, args: string[], { timeoutMs, cwd = process.cwd(), spawnFn = spawn, signal = null, graceMs = 10_000, onTick = null, tickMs = 20_000, platform = process.platform } = {}) {
+export function runScript(name: string, args: string[], { timeoutMs, cwd = process.cwd(), spawnFn = spawn, signal = null, graceMs = 10_000, onTick = null, tickMs = 20_000, platform = process.platform }: RunOptions): Promise<RunResult> {
   return new Promise((resolvePromise) => {
     if (signal?.aborted) return resolvePromise({ code: 2, output: "Cancelled before it started." });
     // The child's output goes to us, never to stdout: stdout carries the MCP messages.
     const child = spawnFn(process.execPath, [scriptPath(name), ...args], { cwd, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     let settled = false;
-    const keep = (chunk) => { output = (output + chunk).slice(-20_000); };
+    const keep = (chunk: unknown) => { output = (output + chunk).slice(-20_000); };
     child.stdout?.on("data", keep);
     child.stderr?.on("data", keep);
-    const timers = [];
-    const finish = (code) => {
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const finish = (code: number) => {
       if (settled) return;
       settled = true;
       for (const timer of timers) clearTimeout(timer);
-      clearInterval(ticker);
+      if (ticker) clearInterval(ticker);
       signal?.removeEventListener("abort", cancel);
       resolvePromise({ code, output });
     };
     // A child that ignores the first stop is killed, and the call ends either way, so later runs never wait on it.
-    const stop = (why) => {
+    const stop = (why: string) => {
       keep(`\n${why}`);
       stopTree(child, { platform });
       timers.push(setTimeout(() => {
@@ -195,11 +217,11 @@ export function runScript(name, args: string[], { timeoutMs, cwd = process.cwd()
   });
 }
 
-const shorten = (text: string, size = 400) => (text && text.length > size ? `${text.slice(0, size - 1)}…` : text ?? null);
+const shorten = (text: string | null | undefined, size = 400) => (text && text.length > size ? `${text.slice(0, size - 1)}…` : text ?? null);
 
-export function findingsOf(json, { results = [...findingResults], limit = 50 } = {}) {
+export function findingsOf(json: Run | Run[], { results = [...findingResults], limit = 50 }: { results?: string[]; limit?: number } = {}) {
   const runs = Array.isArray(json) ? json : [json];
-  const wanted = new Set(results);
+  const wanted = new Set<string>(results);
   const all = runs.flatMap((run) => (run.checks ?? []).filter((check: Check) => wanted.has(check.result)).map((check: Check) => ({
     page: run.case ?? null,
     id: check.id ?? check.rule?.id ?? null,
@@ -208,16 +230,16 @@ export function findingsOf(json, { results = [...findingResults], limit = 50 } =
     checkpoint: check.checkpoint ?? null,
     selector: shorten(check.selector, 200),
     summary: shorten(check.reason ?? check.summary ?? check.rule?.help),
-    fix: check.suggestedFix ? { explanation: check.suggestedFix.explanation, after: shorten(check.suggestedFix.after, 600), verified: check.suggestedFix.verified ?? null } : null,
+    fix: check.suggestedFix ? { explanation: check.suggestedFix.explanation, after: shorten(check.suggestedFix.after as string | null | undefined, 600), verified: check.suggestedFix.verified ?? null } : null,
     step: check.step ?? null,
-    ...(guidedQuestion(check) && { guided: { question: guidedQuestion(check).question, answer: check.guided?.answer ?? null, note: check.guided?.note ?? null } }),
+    ...(guidedQuestion(check) ? { guided: { question: guidedQuestion(check)!.question, answer: check.guided?.answer ?? null, note: check.guided?.note ?? null } } : {}),
   })));
   return { total: all.length, shown: Math.min(all.length, limit), findings: all.slice(0, limit) };
 }
 
-export function summaryOf(json) {
+export function summaryOf(json: Run | Run[]) {
   const runs = Array.isArray(json) ? json : [json];
-  const count = (result) => runs.reduce((sum, run) => sum + (run.checks ?? []).filter((check: Check) => check.result === result).length, 0);
+  const count = (result: string) => runs.reduce((sum, run) => sum + (run.checks ?? []).filter((check: Check) => check.result === result).length, 0);
   return {
     pages: runs.map((run) => ({ page: run.case, result: run.result, errors: (run.errors ?? []).slice(0, 5) })),
     counts: { fail: count("fail"), needsReview: count("needs-review"), advisory: count("advisory"), inconclusive: count("inconclusive"), pass: count("pass") },
@@ -226,10 +248,10 @@ export function summaryOf(json) {
   };
 }
 
-let axeRules = null;
+let axeRules: ReturnType<typeof import("axe-core").getRules> | null = null;
 async function axeRule(id: string) {
   axeRules ??= (await import("axe-core")).default.getRules();
-  return axeRules.find((rule: string) => rule.ruleId === id);
+  return axeRules.find((rule) => rule.ruleId === id);
 }
 
 export async function explain(id: string) {
@@ -248,15 +270,15 @@ export async function explain(id: string) {
   return null;
 }
 
-const text = (value) => ({ content: [{ type: "text", text: hideSecrets(typeof value === "string" ? value : JSON.stringify(value, null, 2)) }] });
-const failure = (message: string) => ({ isError: true, content: [{ type: "text", text: hideSecrets(message) }] });
+const text = (value: unknown): CallToolResult => ({ content: [{ type: "text", text: hideSecrets(typeof value === "string" ? value : JSON.stringify(value, null, 2)) }] });
+const failure = (message: string): CallToolResult => ({ isError: true, content: [{ type: "text", text: hideSecrets(message) }] });
 
-async function readReport(file: string) {
+async function readReport(file: string): Promise<Run | Run[]> {
   return JSON.parse(await readFile(file, "utf8"));
 }
 
-async function finished(tool, folder: string, report: Run, { code, output }) {
-  let json = null;
+async function finished(tool: string, folder: string, report: string, { code, output }: RunResult) {
+  let json: Run | Run[];
   try {
     json = await readReport(report);
   } catch {
@@ -285,13 +307,13 @@ export function createServer(options = settings()) {
   const folders = [options.root, options.workspace].filter(Boolean);
   const base = options.workspace ?? options.root;
   // Assistants that asked for progress hear about long runs, so they do not give up on them.
-  const progress = (extra, label: string) => {
+  const progress = (extra: Extra | undefined, label: string) => {
     const token = extra?._meta?.progressToken;
     if (token === undefined) return null;
     let count = 0;
-    return (seconds: number) => extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: ++count, message: `${label}: ${seconds} seconds so far` } }).catch(() => {});
+    return (seconds: number) => extra!.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: ++count, message: `${label}: ${seconds} seconds so far` } }).catch(() => {});
   };
-  const runFor = (extra, label: string, name, args: string[]) => exclusive(() => runScript(name, args, {
+  const runFor = (extra: Extra | undefined, label: string, name: string, args: string[]) => exclusive(() => runScript(name, args, {
     timeoutMs: options.timeoutMs, cwd: base, signal: extra?.signal, onTick: progress(extra, label),
   }));
 
@@ -299,7 +321,7 @@ export function createServer(options = settings()) {
   const roleInput = z.enum(["interviewer", "candidate"]).optional().describe("Sign in first as this role, with the credentials in the server's environment variables (see sign_in_status). For candidate, the page is the interview link.");
   const landingReady = z.string().min(1).max(300).optional().describe("With role: a CSS selector that exists only when signed in, so a run on an ended session is reported as blocked, not as results.");
   const maskedEvidence = z.boolean().optional().describe("With role: keep screenshots, selectors and page text in the report, with typed values masked. Only for a test account (default: restricted evidence).");
-  const signInArgs = (role: string, ready, masked) => {
+  const signInArgs = (role: string | undefined, ready: string | undefined, masked: boolean | undefined): { args: string[]; error?: undefined } | { args?: undefined; error: string } => {
     if (!role) return { args: [] };
     const missing = missingFor(role);
     if (missing.length) return { error: `Signing in as the ${role} needs ${missing.join(" and ")} in the environment the MCP server starts with. Set them in the assistant's MCP settings for this server, not in a tool call.` };
@@ -323,10 +345,10 @@ export function createServer(options = settings()) {
     },
     annotations: runTool,
   }, async ({ url, button, max_tabs: maxTabs, explore, role, landing_ready: ready, masked_evidence: masked }, extra) => {
-    let address;
+    let address: URL;
     try { address = checkUrl(url, options); } catch (error) { return failure(messageOf(error)); }
     const signIn = signInArgs(role, ready, masked);
-    if (signIn.error) return failure(signIn.error);
+    if (signIn.error !== undefined) return failure(signIn.error);
     const folder = runFolder(options.root, "audit-page");
     await mkdir(folder, { recursive: true });
     const report = join(folder, "discovery.json");
@@ -348,13 +370,13 @@ export function createServer(options = settings()) {
     },
     annotations: runTool,
   }, async ({ case_file: caseFile, reader, url, video, role, ready }, extra) => {
-    let file;
-    let address;
+    let file: string;
+    let address: URL | undefined;
     try {
       if (!options.workspace) throw new Error("This server has no working folder, so it reads no case files. Start it from the project folder, or set A11Y_MCP_WORKSPACE.");
       file = insideFolder(caseFile, folders, base);
       if (!/\.json$/i.test(file)) throw new Error("The case file must be a .json file.");
-      let plan = null;
+      let plan: { roles?: Record<string, { signIn?: string } | null> } | null = null;
       try { plan = JSON.parse(await readFile(file, "utf8")); } catch { throw new Error("The case file is not valid JSON."); }
       if (plan?.roles) {
         if (role) throw new Error("This case has a roles list, which signs each role in by itself; leave out role.");
@@ -369,7 +391,7 @@ export function createServer(options = settings()) {
       }
       if (url) address = checkUrl(url, options);
       if (["voiceover", "nvda"].includes(reader) && !(readersHere[process.platform] ?? []).includes(reader)) {
-        throw new Error(`${reader === "voiceover" ? "VoiceOver needs macOS" : "NVDA needs Windows"}. On this computer use browser-only or virtual${readersHere[process.platform] ? `, or ${readersHere[process.platform][0]}` : ""}.`);
+        throw new Error(`${reader === "voiceover" ? "VoiceOver needs macOS" : "NVDA needs Windows"}. On this computer use browser-only or virtual${readersHere[process.platform] ? `, or ${readersHere[process.platform]![0]}` : ""}.`);
       }
     } catch (error) {
       return failure(messageOf(error));
@@ -397,10 +419,10 @@ export function createServer(options = settings()) {
     annotations: runTool,
   }, async ({ url, items, role, landing_ready: ready, masked_evidence: masked }, extra) => {
     if (!readersHere[process.platform]) return failure("The read-through needs VoiceOver on macOS or NVDA on Windows. Use audit_page here instead.");
-    let address;
+    let address: URL;
     try { address = checkUrl(url, options); } catch (error) { return failure(messageOf(error)); }
     const signIn = signInArgs(role, ready, masked);
-    if (signIn.error) return failure(signIn.error);
+    if (signIn.error !== undefined) return failure(signIn.error);
     const folder = runFolder(options.root, "reading-order");
     await mkdir(folder, { recursive: true });
     const report = join(folder, "reading-order.json");
@@ -442,10 +464,10 @@ export function createServer(options = settings()) {
     inputSchema: { limit: z.number().int().min(1).max(100).optional() },
     annotations: { readOnlyHint: true },
   }, async ({ limit = 20 }) => {
-    const names = await readdir(options.root).catch(() => []);
-    const runs = [];
+    const names = await readdir(options.root).catch(() => [] as string[]);
+    const runs: { folder: string; evidence: string[] }[] = [];
     for (const name of names.sort().reverse().slice(0, limit)) {
-      const files = await readdir(join(options.root, name)).catch(() => []);
+      const files = await readdir(join(options.root, name)).catch(() => [] as string[]);
       runs.push({ folder: join(options.root, name), evidence: files.filter((file) => /^[a-z-]+\.json$/.test(file)).map((file) => join(options.root, name, file)) });
     }
     return text({ root: options.root, runs });
@@ -465,12 +487,12 @@ export function createServer(options = settings()) {
       const [before, after] = [insideFolder(baseline, folders, base), insideFolder(current, folders, base)];
       const folder = runFolder(options.root, "compare");
       const { comparison, json, html } = await writeComparison({ baseline: before, current: after, output: folder });
-      const all = (name) => comparison.journeys.flatMap((journey) => journey[name]);
+      const all = (name: "new" | "fixed") => comparison.journeys.flatMap((journey) => journey[name]);
       return text({
         meaning: sentence(comparison),
         counts: comparison.counts,
         report: html, evidence: json, folder,
-        journeys: comparison.journeys.map(({ page, role, reader, status, why, new: added, fixed, open }) => ({ page, role, reader, status, ...(why && { why }), new: added.length, fixed: fixed.length, open: open.length })).slice(0, 50),
+        journeys: comparison.journeys.map(({ page, role, reader, status, why, new: added, fixed, open }) => ({ page, role, reader, status, ...(why ? { why } : {}), new: added.length, fixed: fixed.length, open: open.length })).slice(0, 50),
         new: all("new").slice(0, limit),
         fixed: all("fixed").slice(0, limit),
       });
