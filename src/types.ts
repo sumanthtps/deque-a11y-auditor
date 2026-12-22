@@ -56,8 +56,8 @@ export interface Check {
   cases?: string[];
   count?: number;
   foundBy?: string;
-  confirmedBy?: string[];
-  clearedBy?: string[];
+  confirmedBy?: string;
+  clearedBy?: string;
   change?: string | null;
   component?: string | null;
   pressedTarget?: string | null;

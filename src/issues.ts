@@ -1,4 +1,36 @@
-import type { Check, NavStep, Step } from "./types.ts";
+import type { Check, NavStep, RunEntry } from "./types.ts";
+
+// One finding where it was found: the check, its run, and the pages it covers.
+export interface Place {
+  check: Check;
+  runIndex: number;
+  source: string;
+  step: NavStep | undefined;
+  pages: string[];
+  markup?: string | null;
+  also: { id: string; foundBy?: string; result: string; summary?: string | null; ai?: unknown }[];
+  states: string[];
+}
+
+// One problem: every place that breaks one rule.
+export interface Issue {
+  id: string;
+  rule: Check["rule"];
+  checkpoint: Check["checkpoint"];
+  fix: Check["fix"];
+  verify: Check["verify"];
+  places: Place[];
+  pages: string[];
+  foundBy: string[];
+  result: string;
+  severity: string | null;
+  count: number;
+  groups: { places: Place[]; count: number }[];
+  suggestedFix: Check["suggestedFix"];
+  ai: unknown;
+  aiReview: Check["aiReview"];
+  lead: Place;
+}
 // Turns the findings of every page and reader run into issues: each problem once, with every place it was found.
 //   1. One element found by several checks (axe-core, the screen reader scan, VoiceOver or NVDA, an AI check) for
 //      the same checkpoint is one place. The other checks' words stay with it as "Also found".
@@ -7,19 +39,19 @@ import type { Check, NavStep, Step } from "./types.ts";
 //   3. Places that break the same rule are one issue. Places whose markup is the same apart from ids, numbers,
 //      and text (one icon button on each of 12 rows) are counted together, because one fix covers them.
 
-const steady = (value) => String(value ?? "").replace(/\d{3,}/g, "#");
+const steady = (value: unknown) => String(value ?? "").replace(/\d{3,}/g, "#");
 const results = ["fail", "needs-review", "advisory", "waived"];
 const severities = ["Critical", "Serious", "Moderate", "Minor"];
-const rank = (list, value) => {
-  const at = list.indexOf(value);
+const rank = (list: string[], value: string | null | undefined) => {
+  const at = list.indexOf(value ?? "");
   return at < 0 ? list.length : at;
 };
-const tools = { "axe-core": 0, "Screen reader scan": 1, "Keyboard check": 2 };
-const hidden = (value) => value == null || value === "Restricted evidence";
+const tools: Record<string, number> = { "axe-core": 0, "Screen reader scan": 1, "Keyboard check": 2 };
+const hidden = (value: unknown) => value == null || value === "Restricted evidence";
 
 // Markup with the parts that differ between copies of one component taken out: ids and references, addresses,
 // data attributes, inline styles, numbers, and text.
-export function markupPattern(html: string) {
+export function markupPattern(html: string | null | undefined) {
   if (hidden(html)) return "";
   return String(html)
     .replace(/\s(?:id|for|href|src|srcset|style|name|value|title|alt|placeholder|aria-(?:labelledby|describedby|controls|owns|activedescendant|label)|data-[\w-]+)="[^"]*"/gi, "")
@@ -32,25 +64,25 @@ export function markupPattern(html: string) {
 // The places a finding covers: a grouped finding (12 SVG elements) counts each element.
 const placesIn = (check: Check) => Math.max(1, Number(check.count) || 1);
 
-function better(a, b) {
+function better(a: { check: Check }, b: { check: Check }) {
   return rank(results, a.check.result) - rank(results, b.check.result)
-    || (tools[a.check.foundBy] ?? 3) - (tools[b.check.foundBy] ?? 3)
+    || (tools[a.check.foundBy ?? ""] ?? 3) - (tools[b.check.foundBy ?? ""] ?? 3)
     || rank(severities, a.check.rule?.severity) - rank(severities, b.check.rule?.severity);
 }
 
 // entries: [{ run, source }] as the HTML report takes them. A reader run names its page in run.page.
-export function issueList(entries) {
-  const found = [];
+export function issueList(entries: RunEntry[]): Issue[] {
+  const found: Omit<Place, "also" | "states">[] = [];
   for (const [runIndex, { run, source }] of entries.entries()) {
-    const steps = new Map((run.navigation ?? []).map((step: NavStep) => [step.number, step]));
+    const steps = new Map((run.navigation ?? []).map((step: NavStep) => [Number(step.number), step]));
     const page = run.page ?? run.case;
     for (const check of run.checks ?? []) {
       if (!check.rule) continue;
-      found.push({ check, runIndex, source, step: steps.get(check.step), pages: check.pages?.length ? check.pages : [page] });
+      found.push({ check, runIndex, source, step: steps.get(Number(check.step)), pages: check.pages?.length ? check.pages : [page ?? ""] });
     }
   }
   // 1 and 2: one element, one checkpoint.
-  const elements = new Map();
+  const elements = new Map<string, Place>();
   for (const item of found) {
     const { check } = item;
     // On one page, one selector is one element, whatever each check copied of its markup. Across pages, the
@@ -69,14 +101,14 @@ export function issueList(entries) {
     for (const state of check.states ?? (check.state ? [check.state] : [])) if (!place.states.includes(state)) place.states.push(state);
     // The best check leads; the other one's words stay with the place.
     const leads = better(item, place) < 0;
-    const other = leads ? { check: place.check } : item;
+    const other: { check: Check } = leads ? { check: place.check } : item;
     if (leads) Object.assign(place, { check: item.check, runIndex: item.runIndex, source: item.source, step: item.step });
     if (other.check.id !== place.check.id && !place.also.some((known) => known.id === other.check.id)) {
       place.also.push({ id: other.check.id, foundBy: other.check.foundBy, result: other.check.result, summary: other.check.summary, ai: other.check.ai });
     }
   }
   // 2: the same element, by selector and markup, on other pages.
-  const shared = new Map();
+  const shared = new Map<string, Place>();
   for (const place of [...elements.values()]) {
     if (!place.markup) continue;
     const key = `${place.check.checkpoint ?? place.check.id}|${steady(place.check.selector)}|${place.check.frame ?? ""}|${place.markup}`;
@@ -94,10 +126,11 @@ export function issueList(entries) {
     for (const [key2, value] of elements) if (value === place) elements.delete(key2);
   }
   // 3: one rule, one issue.
-  const issues = new Map();
+  type Gathering = Pick<Issue, "id" | "rule" | "checkpoint" | "fix" | "verify" | "places" | "pages" | "foundBy"> & { patterns: Map<string, Place[]> };
+  const issues = new Map<string, Gathering>();
   for (const place of elements.values()) {
     const { check } = place;
-    const issue = issues.get(check.id) ?? {
+    const issue: Gathering = issues.get(check.id) ?? {
       id: check.id, rule: check.rule, checkpoint: check.checkpoint, fix: check.fix, verify: check.verify, places: [], pages: [], foundBy: [], patterns: new Map(),
     };
     issues.set(check.id, issue);
@@ -111,7 +144,7 @@ export function issueList(entries) {
     issue.places.sort(better);
     const [lead] = issue.places;
     const result = lead.check.result;
-    const severity = issue.places.map(({ check }) => check.rule?.severity).filter(Boolean).sort((a, b) => rank(severities, a) - rank(severities, b))[0] ?? null;
+    const severity = issue.places.map(({ check }) => check.rule?.severity).filter((value): value is string => Boolean(value)).sort((a, b) => rank(severities, a) - rank(severities, b))[0] ?? null;
     const count = issue.places.reduce((total, { check }) => total + placesIn(check), 0);
     // Groups of places that look alike, biggest first.
     const groups = [...issue.patterns.values()].map((places) => ({ places, count: places.reduce((total, { check }) => total + placesIn(check), 0) })).sort((a, b) => b.count - a.count);
@@ -124,8 +157,8 @@ export function issueList(entries) {
 }
 
 // Totals for the summary at the top of the report.
-export function issueTotals(issues) {
-  const by = (key: string, values) => Object.fromEntries(values.map((value) => [value, issues.filter((issue) => issue[key] === value).length]));
+export function issueTotals(issues: Issue[]) {
+  const by = (key: "result" | "severity", values: string[]) => Object.fromEntries(values.map((value) => [value, issues.filter((issue) => issue[key] === value).length]));
   return {
     issues: issues.length,
     places: issues.reduce((total, issue) => total + issue.count, 0),

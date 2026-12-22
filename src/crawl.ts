@@ -8,8 +8,8 @@ const unsafe = /(?:^|[^a-z])(?:(?:log|sign)(?:[\s_-]|%20)?(?:out|off)|delete|rem
 const files = /\.(?:pdf|zip|gz|dmg|exe|msi|docx?|xlsx?|pptx?|csv|png|jpe?g|gif|svg|webp|ico|mp[34]|mov|webm|wav|xml|json|rss|atom|txt|css|js|mjs|ics)$/i;
 const tracking = /^(?:utm_.*|gclid|fbclid|mc_[a-z]+|ref|source)$/i;
 
-export function pageAddress(href, origin) {
-  let url;
+export function pageAddress(href: string, origin: string) {
+  let url: URL;
   try {
     url = new URL(href);
   } catch {
@@ -24,27 +24,46 @@ export function pageAddress(href, origin) {
 }
 
 // Pages in one section usually share a layout, such as /items/1 and /items/2.
-export function sectionOf(address) {
+export function sectionOf(address: string) {
   const url = new URL(address);
   const parts = url.pathname.split("/").filter(Boolean);
   const query = [...url.searchParams.keys()].sort().join("&");
   return `${parts.length > 1 ? `/${parts.slice(0, -1).join("/")}/*` : `/${parts.join("/")}`}${query ? `?${query}` : ""}`;
 }
 
-export const isUnsafeLink = (address, text: string) => unsafe.test(new URL(address).pathname + new URL(address).search) || unsafe.test(text);
+export const isUnsafeLink = (address: string, text: string) => unsafe.test(new URL(address).pathname + new URL(address).search) || unsafe.test(text);
 
 // Finds pages by following links in the order they appear, so the same site gives the same list.
-export async function findPages(context: BrowserContext, { url, limit, perSection, ready, keepCookies }) {
+export interface FoundPage {
+  url: string;
+  title: string;
+}
+
+export interface UntestedPage {
+  url: string;
+  reason: string;
+}
+
+export interface FindOptions {
+  url: string;
+  limit: number;
+  perSection: number;
+  ready?: string;
+  keepCookies?: boolean;
+}
+
+export async function findPages(context: BrowserContext, { url, limit, perSection, ready, keepCookies }: FindOptions) {
   const first = pageAddress(url, new URL(url).origin);
+  if (!first) throw new Error(`${url} is not an http or https address.`);
   const queue = [first];
   const known = new Set(queue);
-  const pages = [];
-  const untested = [];
-  const sections = new Map();
+  const pages: FoundPage[] = [];
+  const untested: UntestedPage[] = [];
+  const sections = new Map<string, number>();
   const page = await context.newPage();
   try {
     while (queue.length) {
-      const address = queue.shift();
+      const address = queue.shift()!;
       if (pages.length >= limit) {
         untested.push({ url: address, reason: "Page limit reached" });
         continue;
@@ -54,7 +73,7 @@ export async function findPages(context: BrowserContext, { url, limit, perSectio
         untested.push({ url: address, reason: `Similar to other pages in ${section}` });
         continue;
       }
-      let links;
+      let links: { href: string; text: string }[];
       try {
         const response = await page.goto(address, { waitUntil: "domcontentloaded", timeout: 20000 });
         if (response && response.status() >= 400) throw new Error(`HTTP ${response.status()}`);
@@ -66,8 +85,9 @@ export async function findPages(context: BrowserContext, { url, limit, perSectio
         if (!reached) throw new Error("Leads to another site");
         if (reached !== address && known.has(reached)) throw new Error("Leads to a page that is already listed");
         known.add(reached);
-        links = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("a[href]")].filter((link) => !link.hasAttribute("download"))
-          .map((link) => ({ href: String(link.href?.baseVal ?? link.href), text: (link.innerText || link.getAttribute("aria-label") || "").trim().slice(0, 80) })));
+        // An SVG link's href is an object whose baseVal holds the address.
+        links = await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].filter((link) => !link.hasAttribute("download"))
+          .map((link) => ({ href: String((link.href as unknown as SVGAnimatedString)?.baseVal ?? link.href), text: (link.innerText || link.getAttribute("aria-label") || "").trim().slice(0, 80) })));
       } catch (error) {
         // Without its first page there is nothing to test.
         if (!pages.length) throw new Error(`The first page could not be opened. ${messageOf(error).split("\n")[0]}`);
