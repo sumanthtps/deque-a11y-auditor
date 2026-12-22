@@ -275,7 +275,7 @@ const discoveryPlan = z.array(z.strictObject({
 })).min(1).max(25);
 
 // A click in a signed-in session can change real data, so the person must name the site as a test site.
-export function requireTestSite(session: string | undefined, testSite: string | undefined, address: string | undefined) {
+export function requireTestSite(session: string | boolean | undefined, testSite: string | undefined, address: string | undefined) {
   if (!session || (testSite && address && testSite === new URL(address).host)) return;
   throw new Error(`With a signed-in session, pressing controls can change real data. Use a test account on a test site, and name that site with --test-site, or once in .env as A11Y_TEST_SITE=${address ? new URL(address).host : "staging.example.com"}.`);
 }

@@ -398,7 +398,7 @@ export interface ReadThroughOptions {
   keepCookies?: boolean;
   denyPermissions?: boolean;
   tabStops?: number;
-  presses?: (PageFinding & { pressedTarget: string; label?: string; ref?: unknown })[];
+  presses?: { rule: string; pressedTarget: string; messageText?: string | null; label?: string; ref?: unknown }[];
   stateLimit?: number;
 }
 
@@ -407,7 +407,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
   const reader = await createReader(process.platform, "applescript");
   const label = readerLabel();
   const browser = await chromium.launch({ headless: false, args: denyPermissions ? [] : mediaArguments("chromium") });
-  const run: Run & { checkpoints: unknown[]; review: (ReviewNote | string)[]; heard: { text: string; jump: boolean }[] } = {
+  const run: Run & { checkpoints: unknown[]; review: ReviewNote[] } = {
     ...runRecord(`${label} read-through`, target, browser, "chromium", restricted, role), review: [], screenReader: reader.name, driver: reader.driver, heard: [], readerSetup: await readerSetup(reader.name),
   };
   try {

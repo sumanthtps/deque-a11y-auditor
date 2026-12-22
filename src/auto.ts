@@ -19,27 +19,49 @@ import { issueList } from "./issues.ts";
 import { writeIssueReport } from "./issue-report.ts";
 import { writeViolations } from "./violations.ts";
 import { loadWaivers } from "./verdicts.ts";
-import type { Check, Run } from "./types.ts";
+import type { FoundPage, UntestedPage } from "./crawl.ts";
+import type { PageFinding } from "./discover.ts";
+import type { OverviewPage } from "./reporting.ts";
+import type { Check, Run, RunEntry } from "./types.ts";
+
+type Values = Record<string, string | boolean | undefined>;
+
+// What one run recorded of each page, to tell later runs what changed.
+interface ObservedPage {
+  usable: boolean;
+  findings: string[];
+  tabStops: string[] | null;
+  heard: string[] | null;
+}
+
+interface Observed {
+  schemaVersion: number;
+  at: string;
+  site: string;
+  role: string;
+  pages: Record<string, ObservedPage>;
+  approvedAt?: string;
+}
 
 // One tree baseline file per page. Pages can differ only by query string, and /a/b and /a_b read the same
 // once cleaned, so a short hash of the whole path and query keeps every name apart.
-export function baselineName(address) {
+export function baselineName(address: URL) {
   const readable = (address.pathname.replace(/^\/|\/$/g, "") || "home").replace(/[^\w.-]+/g, "_").slice(0, 80);
   return `${readable}-${createHash("sha256").update(address.pathname + address.search).digest("hex").slice(0, 8)}.yml`;
 }
 
 const workers = 3;
-const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 // Generated numbers in ids change on every load and must not look like a new problem.
-const steady = (value) => String(value ?? "").replace(/\d{3,}/g, "#");
+const steady = (value: unknown) => String(value ?? "").replace(/\d{3,}/g, "#");
 export const findingKey = (check: Check) => [check.id, steady(check.selector), steady(check.state)].join("|");
 
 // A header problem appears on every page, and a dialog problem after every button that opens it. Show each once.
 export function mergeRepeated(runs: Run[]) {
-  const seen = new Map();
+  const seen = new Map<string, { check: Check; run: Run }>();
   for (const run of runs) {
-    const repeated = new Set();
+    const repeated = new Set<unknown>();
     run.checks = run.checks.filter((check: Check) => {
       if (!check.rule) return true;
       // The shortest selector differs from page to page, so compare the position and the markup.
@@ -48,14 +70,15 @@ export function mergeRepeated(runs: Run[]) {
       if (!first) seen.set(key, { check, run });
       // Several buttons can open the same kind of dialog.
       else if (first.run === run && check.state && check.state !== first.check.state) {
-        first.check.states = [...new Set([...first.check.states ?? [first.check.state], ...check.states ?? [check.state]])];
+        first.check.states = [...new Set([...first.check.states ?? [first.check.state], ...check.states ?? [check.state]])] as string[];
         if (check.change) first.check.change = check.change;
         repeated.add(check.step);
         return false;
       }
       else if (first.run !== run) {
-        first.check.pages ??= [first.run.case];
-        if (!first.check.pages.includes(run.case)) first.check.pages.push(run.case);
+        // Every scanned page has a name, so case is set.
+        const pages = (first.check.pages ??= [first.run.case as string]);
+        if (!pages.includes(run.case as string)) pages.push(run.case as string);
         repeated.add(check.step);
         return false;
       }
@@ -67,13 +90,13 @@ export function mergeRepeated(runs: Run[]) {
 }
 
 // Describes how two recorded lists differ, in words a person can check.
-export function describeChange(label: string, before, after) {
+export function describeChange(label: string, before: string[] | null | undefined, after: string[] | null | undefined) {
   if (!before || !after || before.join("\n") === after.join("\n")) return [];
-  const count = (list) => list.reduce((totals, item) => totals.set(item, (totals.get(item) ?? 0) + 1), new Map());
+  const count = (list: string[]) => list.reduce((totals, item) => totals.set(item, (totals.get(item) ?? 0) + 1), new Map<string, number>());
   const [old, current] = [count(before), count(after)];
-  const extra = (one, other) => [...one].filter(([item, total]) => total > (other.get(item) ?? 0)).map(([item]) => `"${item}"`);
+  const extra = (one: Map<string, number>, other: Map<string, number>) => [...one].filter(([item, total]) => total > (other.get(item) ?? 0)).map(([item]) => `"${item}"`);
   const [added, removed] = [extra(current, old), extra(old, current)];
-  const brief = (list) => `${list.slice(0, 5).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`;
+  const brief = (list: string[]) => `${list.slice(0, 5).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`;
   if (!added.length && !removed.length) {
     const at = before.findIndex((item, index: number) => item !== after[index]);
     return [`${label} has a different order. Position ${at + 1} was "${before[at]}" and is now "${after[at]}".`];
@@ -83,14 +106,14 @@ export function describeChange(label: string, before, after) {
 
 const load = async (file: string) => {
   try {
-    return await readJson(file);
+    return await readJson<Observed>(file);
   } catch (error) {
     if (codeOf(error) === "ENOENT") return null;
     throw error;
   }
 };
 
-function wholeNumber(values, name, most) {
+function wholeNumber(values: Values, name: string, most: number) {
   const number = Number(values[name]);
   if (!Number.isInteger(number) || number < 1 || number > most) throw new Error(`--${name} must be 1–${most}.`);
   return number;
@@ -101,9 +124,9 @@ function wholeNumber(values, name, most) {
 // Who to sign in as when the command does not say: A11Y_ROLE, or the interviewer when the interviewer's
 // email and password are set. Only for a page on the BASE_URL site, and never for a saved session, which
 // must say whose it is. A candidate needs an interview link, so it is never chosen by itself.
-export function defaultRole(values, env = process.env, url = null) {
+export function defaultRole(values: Values, env: NodeJS.ProcessEnv = process.env, url: URL | null = null): string | null {
   if (values["signed-out"]) return null;
-  if (values.role) return values.role;
+  if (values.role) return String(values.role);
   if (values["storage-state"]) return null;
   if (url && env.BASE_URL && new URL(env.BASE_URL).host !== url.host) return null;
   if (env.A11Y_ROLE) return env.A11Y_ROLE;
@@ -111,15 +134,15 @@ export function defaultRole(values, env = process.env, url = null) {
 }
 
 // The screen reader to listen with: VoiceOver on a Mac and NVDA on Windows unless --no-screen-reader.
-export function chosenReader(values, platform = process.platform) {
+export function chosenReader(values: Values, platform: NodeJS.Platform = process.platform) {
   if (values.voiceover && platform !== "darwin") throw new Error("--voiceover needs a Mac.");
   if (values.nvda && platform !== "win32") throw new Error("--nvda needs Windows with NVDA installed.");
   if (values["screen-reader"] === false) return null;
-  return { darwin: "VoiceOver", win32: "NVDA" }[platform] ?? null;
+  return ({ darwin: "VoiceOver", win32: "NVDA" } as Partial<Record<NodeJS.Platform, string>>)[platform] ?? null;
 }
 
 // A count option that may be 0, to turn a pass off.
-function countOrZero(values, name, most) {
+function countOrZero(values: Values, name: string, most: number) {
   const value = Number(values[name]);
   if (!Number.isInteger(value) || value < 0 || value > most) throw new Error(`--${name} must be 0–${most}.`);
   return value;
@@ -127,16 +150,18 @@ function countOrZero(values, name, most) {
 
 // The scan's findings that the screen reader can confirm by pressing the control again: each one names
 // the control it pressed. Their place in the list lets the verdict find them again.
+const nameOf = (check: Check) => (check.computed as { name?: string } | null | undefined)?.name;
+
 export function pressable(run: Run, most = 10) {
   return (run?.checks ?? []).flatMap((check: Check, ref) => (check.pressedTarget && pressRules[check.id]
-    ? [{ rule: check.id, pressedTarget: check.pressedTarget, messageText: check.messageText ?? null, ref,
-      label: check.pressedTarget === JSON.parse(check.selector ?? "[]")[0] && check.computed?.name ? `"${check.computed.name.slice(0, 60)}"` : `the control at ${check.pressedTarget}` }] : [])).slice(0, most);
+    ? [{ rule: check.id, pressedTarget: check.pressedTarget, messageText: (check.messageText as string | null | undefined) ?? null, ref,
+      label: check.pressedTarget === JSON.parse(check.selector ?? "[]")[0] && nameOf(check) ? `"${nameOf(check)!.slice(0, 60)}"` : `the control at ${check.pressedTarget}` }] : [])).slice(0, most);
 }
 
 // What the reader heard decides the scan's guess: a finding it announced is dropped, and one it stayed
 // silent on is confirmed as a failure with what it said.
-export function applyPressVerdicts(scan, spoken, readerName) {
-  const dropped = [];
+export function applyPressVerdicts(scan: Run, spoken: Run | null | undefined, readerName: string) {
+  const dropped: Check[] = [];
   for (const heard of spoken?.pressHeard ?? []) {
     const check = typeof heard.ref === "number" ? scan.checks[heard.ref] : null;
     if (!check || check.id !== heard.rule || !heard.verdict) continue;
@@ -153,7 +178,7 @@ export function applyPressVerdicts(scan, spoken, readerName) {
   }
   if (!dropped.length) return 0;
   scan.checks = scan.checks.filter((check: Check) => !check.clearedBy);
-  scan.review.push(`${readerName} announced ${dropped.length === 1 ? "a change" : `${dropped.length} changes`} that the scan expected to be silent, so ${dropped.length === 1 ? "that finding was" : "those findings were"} dropped: ${dropped.map((check) => check.id).join(", ")}.`);
+  (scan.review ??= []).push({ id: "heard-announced", help: `${readerName} announced ${dropped.length === 1 ? "a change" : `${dropped.length} changes`} that the scan expected to be silent, so ${dropped.length === 1 ? "that finding was" : "those findings were"} dropped: ${dropped.map((check) => check.id).join(", ")}.`, count: dropped.length });
   return dropped.length;
 }
 
@@ -193,7 +218,7 @@ async function main() {
   const [tabStops, pressToggles] = [countOrZero(values, "tab-stops", 300), countOrZero(values, "press-toggles", 50)];
   if (values["sign-in"] && values["storage-state"]) throw new Error("Use --sign-in or --storage-state, not both.");
   if (values["signed-out"] && (values.role || values["sign-in"] || values["storage-state"])) throw new Error("--signed-out cannot be used with --role, --sign-in, or --storage-state.");
-  values.role = defaultRole(values, process.env, url);
+  values.role = defaultRole(values, process.env, url) ?? undefined;
   if (values["sign-in"] && !values.role) throw new Error("--sign-in needs --role interviewer or --role candidate, or A11Y_ROLE in .env.");
   const signsIn = Boolean(values["storage-state"] || values.role);
   if (values["storage-state"] && !values.role) throw new Error("--storage-state needs --role, to name who the saved session belongs to.");
@@ -219,8 +244,8 @@ async function main() {
   if (listen) console.log(`${readerName} will read ${readPages === 1 ? "the first page" : `up to ${readPages} pages`} after the scan. Add --no-screen-reader to skip it.`);
 
   const browser = await chromium.launch({ args: values["deny-permissions"] ? [] : mediaArguments("chromium") });
-  let found;
-  const runs = [];
+  let found: { pages: FoundPage[]; untested: UntestedPage[] } | undefined;
+  const runs: Awaited<ReturnType<typeof scanState>>[] = [];
   try {
     const context = await browser.newContext({ locale: "en-US", storageState: session, acceptDownloads: false });
     if (!values["deny-permissions"]) await grantPermissions(context, url.href);
@@ -229,10 +254,11 @@ async function main() {
     console.log(`Found ${found.pages.length} pages to test and ${found.untested.length} to list as untested.`);
     let next = 0;
     // Each page has its own browser context, so pages do not affect each other.
-    await Promise.all(Array.from({ length: Math.min(workers, found.pages.length) }, async () => {
-      while (next < found.pages.length) {
+    const { pages: toScan } = found;
+    await Promise.all(Array.from({ length: Math.min(workers, toScan.length) }, async () => {
+      while (next < toScan.length) {
         const index = next++;
-        const address = new URL(found.pages[index].url);
+        const address = new URL(toScan[index].url);
         const name = restricted ? `Page ${index + 1}` : address.pathname + address.search;
         runs[index] = await scanState(browser, { name, actions: [] }, {
           ...common, url: address, target: address.origin + address.pathname, source: join(folder, `page-${index + 1}.json`),
@@ -250,8 +276,8 @@ async function main() {
 
   // A screen reader follows one window, so these run one at a time after everything else. Reading takes a
   // minute or more a page, so only the first pages found (the start page first) are read.
-  const spoken = [];
-  let readerProblem = null;
+  const spoken: Awaited<ReturnType<typeof readThrough>>[] = [];
+  let readerProblem: string | null = null;
   let [heardDropped, heardConfirmed] = [0, 0];
   if (listen) {
     for (const [index, page] of found.pages.slice(0, readPages).entries()) {
@@ -260,7 +286,7 @@ async function main() {
       const presses = pressable(runs[index]);
       const run = await readThrough({ ...common, url: address, target: address.origin + address.pathname, source: join(folder, `spoken-${index + 1}.json`), limit: items,
         tabStops, presses, stateLimit: interact ? pressToggles : 0 });
-      heardDropped += applyPressVerdicts(runs[index], run, readerName);
+      heardDropped += applyPressVerdicts(runs[index], run, readerName!);
       heardConfirmed += runs[index].checks.filter((check: Check) => check.confirmedBy).length;
       run.case = `${runs[index].case} read by ${readerName}`;
       run.page = runs[index].case;
@@ -280,21 +306,21 @@ async function main() {
   addSiteFindings(runs, siteFindings(usable.map((run) => ({ ...pageSite(run), case: run.case }))));
 
   const [previous, approved] = [await load(observedFile), await load(approvedFile)];
-  const observed = { schemaVersion: 1, at: new Date().toISOString(), site: kept(url.origin), role, pages: {} };
-  const pages = runs.map((run, index) => {
+  const observed: Observed = { schemaVersion: 1, at: new Date().toISOString(), site: kept(url.origin), role, pages: {} };
+  const pages = runs.map((run, index): OverviewPage & { behavior: string[] } => {
     const key = kept(`${role} ${found.pages[index].url}`);
     const findings = run.checks.filter((check: Check) => check.rule);
     const usable = run.result !== "blocked";
     const before = usable && previous?.pages[key]?.usable ? new Set(previous.pages[key].findings) : null;
     const keys = [...new Set(findings.map((check: Check) => kept(findingKey(check))))];
     if (before) for (const check of findings) if (!before.has(kept(findingKey(check)))) check.change = "new";
-    const heard = spoken[index]?.heard?.length ? spoken[index].heard.map(({ text }) => kept(text)) : null;
+    const heard = spoken[index]?.heard?.length ? spoken[index].heard!.map(({ text }) => kept(text)) : null;
     // Only a complete pass can be compared, because a partial one always looks different.
-    const tabStops = ["end-of-page", "cycle"].includes(run.tabEnd) ? run.tabStops.map(kept) : null;
+    const tabStops = ["end-of-page", "cycle"].includes(run.tabEnd ?? "") ? (run.tabStops ?? []).map(kept) : null;
     observed.pages[key] = { usable, findings: keys, tabStops, heard: heard ?? previous?.pages[key]?.heard ?? null };
     const accepted = approved?.pages[key];
     return {
-      name: run.case, title: restricted ? "" : found.pages[index].title, result: run.result,
+      name: run.case ?? "", title: restricted ? "" : found.pages[index].title, result: run.result,
       failed: findings.filter(({ result }) => result === "fail").length, review: findings.filter(({ result }) => result === "needs-review").length,
       ...(before ? { added: keys.filter((item) => !before.has(item)).length, gone: [...before].filter((item) => !keys.includes(item)).length } : {}),
       behavior: accepted && usable ? [...describeChange("Tab order", accepted.tabStops, tabStops), ...describeChange(`What ${readerName ?? "the screen reader"} says`, accepted.heard, heard)] : [],
@@ -302,9 +328,9 @@ async function main() {
   });
   mergeRepeated(runs);
 
-  const entries = [];
+  const entries: RunEntry[] = [];
   const read = spoken.filter(Boolean);
-  for (const [run, source] of [...runs.map((run, index) => [run, join(folder, `page-${index + 1}.json`)]), ...spoken.flatMap((run, index) => (run ? [[run, join(folder, `spoken-${index + 1}.json`)]] : []))]) {
+  for (const [run, source] of [...runs.map((run, index): [Run, string] => [run, join(folder, `page-${index + 1}.json`)]), ...spoken.flatMap((run, index): [Run, string][] => (run ? [[run, join(folder, `spoken-${index + 1}.json`)]] : []))]) {
     const saved = redactEvidence(run, restricted);
     if (run.page) saved.page = run.page;
     entries.push({ run: saved, source });
@@ -334,8 +360,8 @@ async function main() {
   });
   // Saved last, so an interrupted run does not replace the earlier record.
   await writeJson(observedFile, observed);
-  const total = (name) => pages.reduce((sum, page) => sum + (page[name] ?? 0), 0);
-  const count = (result) => issues.filter((issue) => issue.result === result).length;
+  const total = (name: "failed" | "review" | "added" | "gone") => pages.reduce((sum, page) => sum + (page[name] ?? 0), 0);
+  const count = (result: string) => issues.filter((issue) => issue.result === result).length;
   console.log(`${plural(pages.length, "page")}. ${plural(count("fail"), "issue")} to fix and ${count("needs-review")} to check by hand, from ${total("failed") + total("review")} findings before merging repeats.${previous ? ` ${total("added")} new and ${total("gone")} no longer found.` : ""}`);
   const changes = pages.reduce((sum, page) => sum + page.behavior.length, 0);
   if (changes) console.log(`${changes} changes since the approved behavior.`);

@@ -4,32 +4,34 @@
 import { readScreenshot } from "./screenshot.ts";
 import { writeText } from "./files.ts";
 import { issueTotals } from "./issues.ts";
-import type { Page } from "playwright";
-import type { Check, Step } from "./types.ts";
+import type { Issue, Place } from "./issues.ts";
+import type { Overview } from "./reporting.ts";
+import type { Check, RunEntry } from "./types.ts";
 
-const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
-const hidden = (value) => value == null || value === "" || value === "Restricted evidence";
-const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const htmlEntities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const escape = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => htmlEntities[char]);
+const hidden = (value: unknown) => value == null || value === "" || value === "Restricted evidence";
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-export const resultWords = { fail: "Must fix", "needs-review": "Check by hand", advisory: "Best practice", waived: "Waived" };
-const resultHelp = {
+export const resultWords: Record<string, string> = { fail: "Must fix", "needs-review": "Check by hand", advisory: "Best practice", waived: "Waived" };
+const resultHelp: Record<string, string> = {
   fail: "A rule failed. Fix these first.",
   "needs-review": "The auditor found a likely problem that a person must confirm, usually with a screen reader.",
   advisory: "Not a WCAG failure, but worth fixing.",
   waived: "Accepted for now in the waiver file.",
 };
 
-function selector(value) {
+function selector(value: string | null | undefined) {
   if (hidden(value)) return "";
   try {
-    const parsed = JSON.parse(value);
-    return (Array.isArray(parsed) ? parsed : [parsed]).map((entry) => (Array.isArray(entry) ? entry.join(" >>> ") : String(entry))).join(", ");
+    const parsed: unknown = JSON.parse(value!);
+    return (Array.isArray(parsed) ? parsed : [parsed]).map((entry: unknown) => (Array.isArray(entry) ? entry.join(" >>> ") : String(entry))).join(", ");
   } catch {
     return String(value);
   }
 }
 
-async function image(place, alt) {
+async function image(place: Place, alt: string) {
   const path = place.step?.elementScreenshot;
   if (!path) return "";
   try {
@@ -42,26 +44,26 @@ async function image(place, alt) {
 
 // What the browser hands a screen reader for the element: its role and name.
 function exposed(check: Check) {
-  const { name, role } = check.computed ?? {};
+  const { name, role } = (check.computed ?? {}) as { name?: string; role?: string };
   if (hidden(role) || !role) return "";
   return name ? `${role}, "${name}"` : `${role}, with no name`;
 }
 
 // axe-core lists every way a rule could pass ("Fix any of the following: ..."); the first says enough.
-const firstLine = (text: string) => {
+const firstLine = (text: string | null | undefined) => {
   if (hidden(text)) return "";
   const lines = String(text).split("\n").map((line) => line.trim()).filter(Boolean);
   return /^Fix (?:any|all) of the following:?$/i.test(lines[0] ?? "") ? `${lines[1] ?? ""}${lines.length > 2 ? "." : ""}`.replace(/\.\.$/, ".") : lines.join(" ");
 };
 
-function placeRow(place, index: number) {
+function placeRow(place: Place, index: number) {
   const { check } = place;
   const where = selector(check.selector);
   return `<tr><td>${index + 1}</td><td>${where ? `<code>${escape(where)}</code>` : "—"}${check.component && !hidden(check.component) ? `<br><span class="quiet">in ${escape(check.component)}</span>` : ""}</td>
     <td>${place.pages.map(escape).join("<br>")}</td><td>${place.states.length ? place.states.map(escape).join("<br>") : "—"}</td></tr>`;
 }
 
-async function issueCard(issue, index: number, { pages, details, restricted }) {
+async function issueCard(issue: Issue, index: number, { pages, details, restricted }: { pages: number; details: string | null; restricted: boolean }) {
   const { lead } = issue;
   const { check } = lead;
   const title = issue.rule?.help ?? issue.id;
@@ -71,7 +73,8 @@ async function issueCard(issue, index: number, { pages, details, restricted }) {
   const also = lead.also.filter((other) => !hidden(other.summary));
   const pageWords = issue.pages.length === pages ? (pages > 1 ? "on every page tested" : "") : `on ${plural(issue.pages.length, "page")}`;
   const looksAlike = issue.groups.filter((group) => group.count > 1);
-  const ai = issue.ai ? `${issue.ai.problem === false ? "No problem" : "Problem"}${Number.isFinite(issue.ai.confidence) ? `, ${Math.round(issue.ai.confidence * 100)}% sure` : ""}${issue.ai.evidence ? `: ${issue.ai.evidence}` : ""}` : "";
+  const aiOpinion = issue.ai as { problem?: boolean; confidence?: number; evidence?: string } | null;
+  const ai = aiOpinion ? `${aiOpinion.problem === false ? "No problem" : "Problem"}${Number.isFinite(aiOpinion.confidence) ? `, ${Math.round(aiOpinion.confidence! * 100)}% sure` : ""}${aiOpinion.evidence ? `: ${aiOpinion.evidence}` : ""}` : "";
   const review = issue.aiReview?.assertions?.length ? issue.aiReview.assertions.map(({ text, conveyed, reason }) => `${conveyed === false ? "Not conveyed" : "Conveyed"}: ${text}${reason ? ` (${reason})` : ""}`).join(" ") : "";
   const fixCode = issue.suggestedFix;
   const run = lead.runIndex + 1;
@@ -92,7 +95,7 @@ async function issueCard(issue, index: number, { pages, details, restricted }) {
       ${ai ? `<p><span class="label">AI check</span> ${escape(ai)}</p>` : ""}
       ${review ? `<p><span class="label">AI second opinion</span> ${escape(review)}</p>` : ""}
       <p class="quiet">Found by ${escape(issue.foundBy.join(", ") || "the scan")}.${issue.rule?.url ? ` <a href="${escape(issue.rule.url)}">About this rule<span class="sr-only">: ${escape(title)}</span></a>.` : ""}${details ? ` <a href="${escape(details)}#run-${run}">Evidence<span class="sr-only"> for ${escape(title)}</span></a>.` : ""}</p>
-      ${issue.fix?.length ? `<details class="fix"><summary>How to fix</summary><ol>${issue.fix.map((step: Step) => `<li>${escape(step)}</li>`).join("")}</ol>${issue.verify?.length ? `<p class="label">Then check with a screen reader</p><ul>${issue.verify.map((step: Step) => `<li>${escape(step)}</li>`).join("")}</ul>` : ""}</details>` : ""}
+      ${issue.fix?.length ? `<details class="fix"><summary>How to fix</summary><ol>${issue.fix.map((step) => `<li>${escape(step)}</li>`).join("")}</ol>${issue.verify?.length ? `<p class="label">Then check with a screen reader</p><ul>${issue.verify.map((step) => `<li>${escape(step)}</li>`).join("")}</ul>` : ""}</details>` : ""}
       ${fixCode && !restricted ? `<details class="fix"><summary>Suggested code change${fixCode.verified === true ? " (checked: the rule passes with it)" : ""}</summary><p>${escape(fixCode.explanation)}</p>${fixCode.before ? `<p class="label">Now</p><pre tabindex="0">${escape(fixCode.before)}</pre>` : ""}<p class="label">Change to</p><pre tabindex="0">${escape(fixCode.after)}</pre></details>` : ""}
     </div>
   </div>
@@ -164,18 +167,30 @@ search.addEventListener('input', apply);
 `;
 
 // entries: the runs as the detailed report takes them. issues: issueList(entries). overview: the pages table.
-export async function writeIssueReport(output: string, { title, issues, entries, overview = null, details = null, workbook = null, ran = "", meta = "", restricted = false }) {
+export interface IssueReportOptions {
+  title: string;
+  issues: Issue[];
+  entries: RunEntry[];
+  overview?: Overview | null;
+  details?: string | null;
+  workbook?: string | null;
+  ran?: string;
+  meta?: string;
+  restricted?: boolean;
+}
+
+export async function writeIssueReport(output: string, { title, issues, entries, overview = null, details = null, workbook = null, ran = "", meta = "", restricted = false }: IssueReportOptions) {
   const totals = issueTotals(issues);
   const raw = entries.reduce((total, { run }) => total + (run.checks ?? []).filter((check: Check) => check.rule).length, 0);
   const pages = overview?.pages?.length ?? new Set(entries.map(({ run }) => run.page ?? run.case)).size;
-  const cards = [];
+  const cards: string[] = [];
   for (const [index, issue] of issues.entries()) cards.push(await issueCard(issue, index, { pages, details, restricted }));
   const kinds = ["fail", "needs-review", "advisory", "waived"].filter((kind) => totals.results[kind]);
   const blocked = entries.filter(({ run }) => run.result === "blocked");
-  const onPage = (name, result) => issues.filter((issue) => issue.result === result && issue.pages.includes(name)).length;
+  const onPage = (name: string, result: string) => issues.filter((issue) => issue.result === result && issue.pages.includes(name)).length;
   const pagesTable = overview?.pages?.length ? `<section aria-labelledby="pages-title"><h2 id="pages-title">Pages</h2>
     <table><thead><tr><th scope="col">Page</th><th scope="col">Must fix</th><th scope="col">Check by hand</th>${overview.compared ? '<th scope="col">New</th><th scope="col">No longer found</th>' : ""}<th scope="col">Notes</th></tr></thead>
-    <tbody>${overview.pages.map((page: Page) => `<tr><th scope="row">${escape(page.name)}${page.title ? `<br><span class="quiet">${escape(page.title)}</span>` : ""}</th><td>${onPage(page.name, "fail")}</td><td>${onPage(page.name, "needs-review")}</td>${overview.compared ? `<td>${page.added ?? "—"}</td><td>${page.gone ?? "—"}</td>` : ""}<td>${page.result === "blocked" ? "Could not be fully tested. See the evidence." : escape([...(page.behavior ?? [])].join(" ")) || "—"}</td></tr>`).join("")}</tbody></table>
+    <tbody>${overview.pages.map((page) => `<tr><th scope="row">${escape(page.name)}${page.title ? `<br><span class="quiet">${escape(page.title)}</span>` : ""}</th><td>${onPage(page.name, "fail")}</td><td>${onPage(page.name, "needs-review")}</td>${overview.compared ? `<td>${page.added ?? "—"}</td><td>${page.gone ?? "—"}</td>` : ""}<td>${page.result === "blocked" ? "Could not be fully tested. See the evidence." : escape([...(page.behavior ?? [])].join(" ")) || "—"}</td></tr>`).join("")}</tbody></table>
     ${overview.untested?.length ? `<details><summary>${plural(overview.untested.length, "page")} found but not tested</summary><ul>${overview.untested.map(({ url, reason }) => `<li>${escape(url)}: ${escape(reason)}</li>`).join("")}</ul></details>` : ""}</section>` : "";
   await writeText(output, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

@@ -163,6 +163,15 @@ export interface Run {
   video?: VideoInfo;
   videoPhases?: { at: number; name: string }[];
   focusMap?: FocusMapSegment[];
+  // The keyboard pass (discover.ts): each Tab stop's words and role, and how the pass ended.
+  tabStops?: string[];
+  tabEnd?: string;
+  // The press pass (interact.ts): what was pressed, opened, and blocked.
+  interaction?: { controls: number; opened: number; inside: number; alike: number; untried: number; blocked: number };
+  // A screen reader read-through (reading-order.ts): what it read, heard at Tab stops, and heard after presses.
+  heard?: { text: string; jump: boolean }[];
+  tabHeard?: { target: string; role?: string | null; name: string; speech: string; retried?: boolean }[];
+  pressHeard?: { target: string; label?: string; rule?: string; ref?: unknown; verdict?: string | null; outcome: string; speech: string }[];
   [extra: string]: unknown;
 }
 
