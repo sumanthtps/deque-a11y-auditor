@@ -6,14 +6,14 @@ import { dirname } from "node:path";
 import type { Page } from "playwright";
 
 // Lines removed and added, in order, from a longest-common-subsequence walk.
-export function lineDiff(before, after) {
+export function lineDiff(before: string, after: string) {
   const a = before.split("\n");
   const b = after.split("\n");
   const table = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) {
     table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
   }
-  const lines = [];
+  const lines: string[] = [];
   let i = 0;
   let j = 0;
   while (i < a.length || j < b.length) {

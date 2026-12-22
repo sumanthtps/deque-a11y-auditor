@@ -75,7 +75,7 @@ export interface Check {
   heard?: unknown;
   fix?: string | null;
   verify?: string | null;
-  messageText?: string | null;
+  messageText?: string | string[] | null;
   messageAppeared?: boolean;
   focusStayed?: boolean;
   focusChanges?: string[];
@@ -138,18 +138,23 @@ export interface Run {
   finishedAt?: string;
   required?: string[];
   tags?: string[];
-  impact?: Record<string, string>;
+  impact?: Partial<Record<string, string>>;
   draft?: boolean;
   fault?: string | null;
   shareUrl?: string;
   artifactBaseUrl?: string;
   checks: Check[];
   checkpoints?: Checkpoint[];
-  navigation?: NavStep[];
-  errors?: string[];
-  review?: unknown;
-  coverage?: unknown;
-  vision?: unknown;
+  navigation: NavStep[];
+  errors: string[];
+  review?: ReviewNote[];
+  coverage?: string;
+  vision?: VisionState;
+  roles?: { name: string; signIn: string | null; target: string }[];
+  captures?: { step: number; role?: string; name: string }[];
+  timing?: Timing;
+  baseline?: { file: string; created: boolean; compared: boolean; drifted: number };
+  screenshotsRedacted?: boolean;
   video?: unknown;
   focusMap?: FocusMapSegment[];
   [extra: string]: unknown;
@@ -227,6 +232,22 @@ export interface FocusMapSegment {
 export interface RunEntry {
   run: Run;
   source: string;
+}
+
+// A note for the person reading the report, such as a cookie banner that was dismissed.
+export interface ReviewNote {
+  id: string;
+  help: string;
+  count?: number;
+  [extra: string]: unknown;
+}
+
+// The vision check's state in a run (vision.ts): asked for, skipped and why, or what it found.
+export interface VisionState {
+  enabled: boolean;
+  error?: string;
+  skipped?: string;
+  [extra: string]: unknown;
 }
 
 export interface Checkpoint {

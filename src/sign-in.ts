@@ -15,7 +15,10 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { targetUrl, writeJson } from "./files.ts";
-import type { Browser, BrowserContext, Page } from "playwright";
+import type { Browser, BrowserContext, Locator, Page } from "playwright";
+
+export type SignInSettings = ReturnType<typeof signInSettings>;
+type Log = (message: string) => void;
 
 export const roles = ["interviewer", "candidate"];
 
@@ -30,7 +33,7 @@ const defaults = {
 };
 
 // Everything the sign-in needs, read from the environment. Values are checked only when a role needs them.
-export function signInSettings(env = process.env) {
+export function signInSettings(env: NodeJS.ProcessEnv = process.env) {
   return {
     env,
     loginUrl: env.HR_LOGIN_URL || defaults.loginUrl,
@@ -49,14 +52,14 @@ export function signInSettings(env = process.env) {
   };
 }
 
-function secret(env: NodeJS.ProcessEnv, name) {
+function secret(env: NodeJS.ProcessEnv, name: string) {
   const value = env[name];
   if (!value) throw new Error(`Set ${name} to sign in. Keep it in your shell, a git-ignored .env file, or an Actions secret, never in a file you commit.`);
   return value;
 }
 
 // The first visible element that a selector, then each fallback, finds.
-async function visible(page: Page, selectors: string[], timeout: number) {
+async function visible(page: Page, selectors: (string | Locator)[], timeout: number) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     for (const selector of selectors) {
@@ -73,14 +76,14 @@ async function visible(page: Page, selectors: string[], timeout: number) {
 }
 
 // The submit button of the form that holds the field, or the first visible one on the page.
-async function submitFor(page: Page, field: HTMLElement, selector: string, timeout: number) {
+async function submitFor(page: Page, field: Locator, selector: string, timeout: number) {
   const inForm = field.locator("xpath=ancestor::form[1]").locator(selector);
   return await visible(page, [inForm, selector], timeout);
 }
 
 // True when the interviewer is signed in: the ready selector is visible, or, without one, the email and
 // password fields are gone from the sign-in page.
-async function interviewerSignedIn(page: Page, settings, timeout: number) {
+async function interviewerSignedIn(page: Page, settings: SignInSettings, timeout: number) {
   if (settings.interviewerReady) {
     return Boolean(await visible(page, [settings.interviewerReady], timeout));
   }
@@ -90,12 +93,12 @@ async function interviewerSignedIn(page: Page, settings, timeout: number) {
   return !field;
 }
 
-export async function interviewerSignIn(context: BrowserContext, settings, { timeout = 30_000 } = {}) {
+export async function interviewerSignIn(context: BrowserContext, settings: SignInSettings, { timeout = 30_000 } = {}) {
   const email = secret(settings.env, "HR_INTERVIEWER_EMAIL");
   const password = secret(settings.env, "HR_INTERVIEWER_PASSWORD");
   const page = await context.newPage();
   try {
-    await page.goto(targetUrl(settings.loginUrl, settings.env).href, { waitUntil: "domcontentloaded", timeout });
+    await page.goto(loginAddress(settings), { waitUntil: "domcontentloaded", timeout });
     const emailField = await visible(page, [settings.selectors.emailField], timeout);
     if (!emailField) throw new Error(`The sign-in page has no visible email field (${settings.selectors.emailField}). Check HR_LOGIN_URL and HR_EMAIL_SELECTOR.`);
     await emailField.fill(email);
@@ -120,7 +123,7 @@ export async function interviewerSignIn(context: BrowserContext, settings, { tim
 }
 
 // Fills the candidate's name and email on the interview link's page and submits. Nothing more.
-export async function candidateEntry(page: Page, settings, { timeout = 30_000 } = {}) {
+export async function candidateEntry(page: Page, settings: SignInSettings, { timeout = 30_000 } = {}) {
   const name = secret(settings.env, "HR_CANDIDATE_NAME");
   const email = secret(settings.env, "HR_CANDIDATE_EMAIL");
   const emailField = await visible(page, [settings.selectors.candidateEmail, page.getByLabel(/e-?mail/i)], timeout);
@@ -140,15 +143,17 @@ export async function candidateEntry(page: Page, settings, { timeout = 30_000 } 
 }
 
 const exists = (file: string) => access(file).then(() => true, () => false);
+// HR_LOGIN_URL always has a value (a default path), so the address is never empty.
+const loginAddress = (settings: SignInSettings) => (targetUrl(settings.loginUrl, settings.env) as URL).href;
 
 // A saved interviewer session that still works, or a new one. Returns the session file.
-export async function interviewerSession(browser: Browser, settings, { file = settings.interviewerSessionFile, timeout = 30_000, log = () => {} } = {}) {
+export async function interviewerSession(browser: Browser, settings: SignInSettings, { file = settings.interviewerSessionFile, timeout = 30_000, log = () => {} }: { file?: string; timeout?: number; log?: Log } = {}) {
   const path = resolve(file);
   if (await exists(path)) {
     const context = await browser.newContext({ locale: "en-US", storageState: path });
     try {
       const page = await context.newPage();
-      await page.goto(targetUrl(settings.loginUrl, settings.env).href, { waitUntil: "domcontentloaded", timeout });
+      await page.goto(loginAddress(settings), { waitUntil: "domcontentloaded", timeout });
       if (await interviewerSignedIn(page, settings, Math.min(timeout, 10_000))) {
         log("Interviewer: the saved session still works.");
         return path;
@@ -172,7 +177,7 @@ export async function interviewerSession(browser: Browser, settings, { file = se
 }
 
 // Enters the candidate on the interview link's page and saves that session, for page scans.
-export async function candidateSession(browser: Browser, settings, { url, file = ".auth/candidate.json", timeout = 30_000, log = () => {} } = {}) {
+export async function candidateSession(browser: Browser, settings: SignInSettings, { url, file = ".auth/candidate.json", timeout = 30_000, log = () => {} }: { url?: string; file?: string; timeout?: number; log?: Log } = {}) {
   const address = targetUrl(url ?? settings.candidateUrl, settings.env);
   if (!address) throw new Error("Give the candidate's interview link with --url or CANDIDATE_URL.");
   const path = resolve(file);
@@ -190,7 +195,7 @@ export async function candidateSession(browser: Browser, settings, { url, file =
 }
 
 // For the page scans and single-role audits: --sign-in with --role interviewer or candidate.
-export async function sessionForRole(role: string, { url, env = process.env, headed = false, log = console.log } = {}) {
+export async function sessionForRole(role: string, { url, env = process.env, headed = false, log = console.log }: { url?: string; env?: NodeJS.ProcessEnv; headed?: boolean; log?: Log } = {}) {
   if (!roles.includes(role)) throw new Error(`--sign-in needs --role interviewer or --role candidate.`);
   const settings = signInSettings(env);
   const browser = await chromium.launch({ headless: !headed });
@@ -207,7 +212,7 @@ async function main() {
   const { values } = parseArgs({ options: {
     role: { type: "string" }, output: { type: "string" }, url: { type: "string" }, headed: { type: "boolean" },
   } });
-  if (!roles.includes(values.role)) throw new Error("Pass --role interviewer or --role candidate.");
+  if (!roles.includes(values.role ?? "")) throw new Error("Pass --role interviewer or --role candidate.");
   const settings = signInSettings();
   const browser = await chromium.launch({ headless: !values.headed });
   try {

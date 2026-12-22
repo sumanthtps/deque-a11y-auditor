@@ -7,7 +7,7 @@ export const messageOf = (error: unknown) => (error instanceof Error ? error.mes
 // The error code of a failed system call (ENOENT and so on), if it has one.
 export const codeOf = (error: unknown) => (error instanceof Error && "code" in error ? String(error.code) : undefined);
 
-export async function readJson<T = unknown>(file: string): Promise<T> {
+export async function readJson<T = unknown>(file: string | URL): Promise<T> {
   return JSON.parse(await readFile(file, "utf8"));
 }
 
