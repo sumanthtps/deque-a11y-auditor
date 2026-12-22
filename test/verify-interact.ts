@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright";
+import { captureStep } from "../src/capture.ts";
+import { readJson } from "../src/files.ts";
+import { decodePng } from "../src/png.ts";
+
+const fixture = await readFile(new URL("../fixtures/interact.html", import.meta.url));
+const received = [];
+const server = createServer((request, response) => {
+  if (request.url !== "/favicon.ico") received.push(`${request.method} ${request.url.split("?")[0]}`);
+  response.writeHead(200, { "Content-Type": "text/html" }).end(fixture);
+});
+await once(server.listen(0, "127.0.0.1"), "listening");
+const temporary = await mkdtemp(join(tmpdir(), "deque-interact-"));
+const base = `http://127.0.0.1:${server.address().port}/`;
+
+async function discover(name, query, ...options) {
+  const report = join(temporary, `${name}.json`);
+  const child = spawn(process.execPath, ["src/discover.ts", "--url", base + query, "--report", report, ...options], { stdio: "inherit" });
+  const [code] = await once(child, "close");
+  return { code, run: code === 2 ? null : (await readJson(report))[0] };
+}
+const mine = ({ run }) => run.checks.filter(({ id }) => id.startsWith("sr-"));
+const rules = (result) => mine(result).map(({ id }) => id).sort();
+
+try {
+  const full = ["--interact", "--submit-empty-forms"];
+  const [bad, good, still, native, refused, unpaired] = await Promise.all([
+    discover("bad", "", ...full), discover("good", "?good", ...full), discover("still", ""), discover("native", "?native", ...full),
+    discover("refused", "", "--interact", "--storage-state", "x.json", "--role", "candidate", "--landing-ready", "body"),
+    discover("unpaired", "", "--submit-empty-forms"),
+  ]);
+  const fixed = ["sr-abbreviation", "sr-decorative-alt", "sr-link-as-button"];
+  const interactive = ["sr-dialog-focus", "sr-dialog-role", "sr-error-not-identified", "sr-form-message-silent", "sr-opened-silently"];
+  assert.deepEqual(rules(bad), [...fixed, ...interactive].sort());
+  assert.deepEqual(rules(still), fixed, "Nothing is activated without --interact");
+  assert.deepEqual(mine(good).map(({ id, summary }) => `${id}: ${summary}`), [], "The corrected page must be silent");
+  assert.equal(mine(bad).find(({ id }) => id === "sr-opened-silently").count, 2);
+  assert.equal(mine(bad).find(({ id }) => id === "sr-dialog-focus").checkpoint, "2.4.3.a");
+  assert.ok(native.run.coverage.includes("submitted 1 empty forms"));
+  assert.equal(refused.code, 2);
+  assert.equal(unpaired.code, 2);
+  assert.deepEqual([...new Set(received)], ["GET /"], "No submission, navigation, or other write may reach the server");
+
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<title>Fields</title><style>body{margin:0}input{position:absolute;left:40px;top:40px;width:200px;height:30px;border:0;font:20px monospace;color:#000}
+      button{position:absolute;left:200px;top:42px;width:30px;height:26px;border:0;background:#0a0}</style><input value="private words"><button></button>`);
+    const entry = { number: 1, result: "pass" };
+    await captureStep(page, entry, { locator: page.locator("input"), run: { runId: "mask" }, report: join(temporary, "mask.json") });
+    const { width, height, pixels } = decodePng(await readFile(join(temporary, entry.elementScreenshot)));
+    let dark = 0, icon = 0;
+    for (let index = 0; index < width * height * 3; index += 3) {
+      const [red, green, blue] = pixels.subarray(index, index + 3);
+      if (red < 90 && green < 90 && blue < 90) dark++;
+      if (red === 0 && green === 170 && blue === 0) icon++;
+    }
+    assert.equal(dark, 0, "Typed text must not appear in a screenshot");
+    assert.ok(icon > 500, "A button on top of a field must stay visible");
+    assert.equal(await page.locator("input").evaluate((element) => getComputedStyle(element).color), "rgb(0, 0, 0)", "The page keeps its own style");
+
+    // sr-no-bypass needs a page with several links and no structure.
+    const { scanSpeech } = await import("../src/speech-scan.ts");
+    const links = "<a href='/x'>One</a><a href='/y'>Two</a><a href='/z'>Three</a><a href='/v'>Four</a><a href='/w'>Five</a>";
+    for (const [body, expected] of [[links, 1], [`<a href="#content">Skip</a>${links}`, 0], [`${links}<main>Text</main>`, 0], [`${links}<h1>Title</h1>`, 0]]) {
+      await page.setContent(`<html lang="en"><title>Bypass check</title><body>${body}</body></html>`);
+      assert.equal((await scanSpeech(page)).findings.filter(({ rule }) => rule === "sr-no-bypass").length, expected);
+    }
+  } finally {
+    await browser.close();
+  }
+  console.log("Verified interaction checks, blocked side effects, and private screenshots.");
+} finally {
+  server.closeAllConnections();
+  server.close();
+  await rm(temporary, { recursive: true, force: true });
+}

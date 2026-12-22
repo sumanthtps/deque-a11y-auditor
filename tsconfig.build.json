@@ -1,0 +1,12 @@
+{
+  // npm run build: compiles src/ to dist/, which the CLI, the MCP server and the GitHub Action run.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "rootDir": "src",
+    "outDir": "dist",
+    "newLine": "lf"
+  },
+  "include": ["src/**/*.ts"]
+}
