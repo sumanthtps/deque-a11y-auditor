@@ -11,15 +11,45 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { scanState } from "./discover.ts";
 import { serveFolder } from "./aria-at.ts";
-import type { Page } from "playwright";
 import { messageOf } from "./files.ts";
 
 const folder = fileURLToPath(new URL("../fixtures/practice/", import.meta.url));
 
+// One practice page: a planted bug with the rule groups that must catch it, or a clean page.
+export interface PracticeEntry {
+  page: string;
+  bug?: string;
+  clean?: boolean;
+  expect?: string[][];
+  fix?: string;
+  fixVerified?: boolean;
+  by?: string;
+  explore?: boolean;
+  submit?: boolean;
+}
+
+export interface Manifest {
+  about?: string;
+  pages: PracticeEntry[];
+}
+
+// What the scan found on one page.
+export interface PracticeFinding {
+  id: string;
+  result: string;
+  foundBy?: string;
+  fix?: unknown;
+  verified?: unknown;
+}
+
+export type Found = Record<string, { findings: PracticeFinding[]; error: string | null }>;
+
+export type GradedPage = PracticeEntry & { raised: string[]; ok: boolean; error?: string | null; falsePositives?: string[]; missed?: string[][] };
+
 // A page passes when each expected group has a rule that fired; a clean page passes with no findings.
-export function grade(manifest, found) {
-  const pages = manifest.pages.map((entry: string) => {
-    const rules = found[entry.page] ?? { findings: [], error: "not run" };
+export function grade(manifest: Manifest, found: Found) {
+  const pages = manifest.pages.map((entry): GradedPage => {
+    const rules = found[entry.page] ?? { findings: [] as PracticeFinding[], error: "not run" };
     // Any reported finding counts as a catch, a best-practice one included; clean pages only fail on fail or needs-review.
     // With by, only that tool's findings count for the planted bug.
     const raised = new Set(rules.findings.filter((finding) => entry.clean || !entry.by || finding.foundBy === entry.by).map((finding) => finding.id));
@@ -27,23 +57,23 @@ export function grade(manifest, found) {
       const falsePositives = rules.findings.filter((finding) => ["fail", "needs-review"].includes(finding.result)).map((finding) => finding.id);
       return { ...entry, raised: [...raised], ok: !rules.error && !falsePositives.length, falsePositives, error: rules.error };
     }
-    const missed = entry.expect.filter((group) => !group.some((rule: string) => raised.has(rule)));
+    const missed = (entry.expect ?? []).filter((group) => !group.some((rule: string) => raised.has(rule)));
     // The right fix must be suggested too, and checked on the page where the manifest asks for that.
     const fixed = !entry.fix || rules.findings.some((finding) => finding.fix === entry.fix && (!entry.fixVerified || finding.verified === true));
     if (!fixed) missed.push([`suggested fix ${entry.fix}${entry.fixVerified ? " (checked)" : ""}`]);
     return { ...entry, raised: [...raised], ok: !rules.error && !missed.length, missed, error: rules.error };
   });
-  const planted = pages.filter((page: Page) => !page.clean);
-  const groups = planted.reduce((total, page: Page) => total + page.expect.length, 0);
-  const caught = planted.reduce((total, page: Page) => total + page.expect.length - (page.missed?.filter((group) => !String(group[0]).startsWith("suggested fix")).length ?? page.expect.length), 0);
-  const fixes = planted.filter((page: Page) => page.fix);
-  const fixesRight = fixes.filter((page: Page) => !page.missed?.some((group) => String(group[0]).startsWith("suggested fix"))).length;
-  const falsePositives = pages.filter((page: Page) => page.clean).reduce((total, page: Page) => total + page.falsePositives.length, 0);
-  return { pages, groups, caught, catchRate: groups ? caught / groups : 1, falsePositives, fixes: fixes.length, fixesRight, ok: pages.every((page: Page) => page.ok) };
+  const planted = pages.filter((page) => !page.clean);
+  const groups = planted.reduce((total, page) => total + (page.expect ?? []).length, 0);
+  const caught = planted.reduce((total, page) => total + (page.expect ?? []).length - (page.missed?.filter((group) => !String(group[0]).startsWith("suggested fix")).length ?? (page.expect ?? []).length), 0);
+  const fixes = planted.filter((page) => page.fix);
+  const fixesRight = fixes.filter((page) => !page.missed?.some((group) => String(group[0]).startsWith("suggested fix"))).length;
+  const falsePositives = pages.filter((page) => page.clean).reduce((total, page) => total + (page.falsePositives ?? []).length, 0);
+  return { pages, groups, caught, catchRate: groups ? caught / groups : 1, falsePositives, fixes: fixes.length, fixesRight, ok: pages.every((page) => page.ok) };
 }
 
-export function gradeMarkdown(result, label = process.platform) {
-  const rows = result.pages.map((page: Page) => `| ${page.page} | ${page.clean ? "clean page" : page.bug} | ${page.ok ? "yes" : "no"} | ${page.error ? `error: ${page.error}` : page.clean ? (page.falsePositives.join(", ") || "none") : (page.missed.map((group) => group.join(" or ")).join("; ") || "none")} | ${page.raised.join(", ") || "none"} |`);
+export function gradeMarkdown(result: ReturnType<typeof grade>, label: string = process.platform) {
+  const rows = result.pages.map((page) => `| ${page.page} | ${page.clean ? "clean page" : page.bug} | ${page.ok ? "yes" : "no"} | ${page.error ? `error: ${page.error}` : page.clean ? ((page.falsePositives ?? []).join(", ") || "none") : ((page.missed ?? []).map((group) => group.join(" or ")).join("; ") || "none")} | ${page.raised.join(", ") || "none"} |`);
   return [`## Auditor self-test (${label})`, "",
     `Caught ${result.caught} of ${result.groups} planted bugs (${(result.catchRate * 100).toFixed(0)}%). Right fix suggested for ${result.fixesRight} of ${result.fixes}. False positives on clean pages: ${result.falsePositives}.`, "",
     "| Page | Planted bug | Passed | Missed or false positives | Rules raised |", "|---|---|---|---|---|", ...rows].join("\n");
@@ -51,12 +81,12 @@ export function gradeMarkdown(result, label = process.platform) {
 
 async function main() {
   const { values } = parseArgs({ options: { output: { type: "string", default: "results/selftest" }, page: { type: "string" }, "update-snapshots": { type: "boolean" } } });
-  const manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
+  const manifest: Manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
   const output = resolve(values.output);
   await mkdir(output, { recursive: true });
   const server = await serveFolder(folder);
   const browser = await chromium.launch();
-  const found = {};
+  const found: Found = {};
   const started = Date.now();
   try {
     for (const entry of manifest.pages.filter((item) => !values.page || item.page === values.page)) {
@@ -82,7 +112,7 @@ async function main() {
     await browser.close();
     await server.close();
   }
-  const result = grade(values.page ? { ...manifest, pages: manifest.pages.filter((item) => item.page === values.page) } : manifest, found);
+  const result: ReturnType<typeof grade> & { seconds?: number } = grade(values.page ? { ...manifest, pages: manifest.pages.filter((item) => item.page === values.page) } : manifest, found);
   result.seconds = Math.round((Date.now() - started) / 1000);
   const markdown = gradeMarkdown(result);
   await writeFile(join(output, "summary.json"), JSON.stringify(result, null, 2));

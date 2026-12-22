@@ -166,6 +166,8 @@ export interface Run {
   // The keyboard pass (discover.ts): each Tab stop's words and role, and how the pass ended.
   tabStops?: string[];
   tabEnd?: string;
+  // The accessibility tree compared with its saved baseline (aria-snapshot.ts).
+  ariaTree?: { error?: string; file?: string; created?: boolean; updated?: boolean; changes?: string[] };
   // The press pass (interact.ts): what was pressed, opened, and blocked.
   interaction?: { controls: number; opened: number; inside: number; alike: number; untried: number; blocked: number };
   // A screen reader read-through (reading-order.ts): what it read, heard at Tab stops, and heard after presses.
