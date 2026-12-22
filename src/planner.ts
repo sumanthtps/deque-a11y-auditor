@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { generateJson } from "./ai-models.ts";
+import type { AiModel } from "./ai-models.ts";
 import { z } from "zod";
 import { keys, planSchema } from "./checkpoints.ts";
 
@@ -22,17 +23,17 @@ const draftSchema = z.strictObject({
   })),
 });
 
-export function sourceDigest(description) {
+export function sourceDigest(description: string) {
   return createHash("sha256").update(description).digest("hex");
 }
 
-export function approveDraft(plan, description) {
+export function approveDraft(plan: unknown, description: string) {
   const { draft, ...approved } = planSchema.parse(plan);
   if (!draft || draft.sourceSha256 !== sourceDigest(description)) throw new Error("The QA case does not match the draft's source.");
   return planSchema.parse(approved);
 }
 
-export async function draftPlan({ model, description, catalog }) {
+export async function draftPlan({ model, description, catalog }: { model: AiModel; description: string; catalog: unknown }) {
   const targets = catalogSchema.parse(catalog);
   if (!description.trim() || description.length > 12000) {
     throw new Error("Supply a QA case between 1 and 12,000 characters.");
@@ -61,7 +62,7 @@ export async function draftPlan({ model, description, catalog }) {
   if (output.clarification.length > 0) {
     throw new Error(`Plan needs clarification: ${output.clarification.join("; ")}`);
   }
-  const selector = (name) => {
+  const selector = (name: string) => {
     if (!Object.hasOwn(targets, name)) throw new Error(`Generated plan used unknown target "${name}".`);
     return targets[name].selector;
   };

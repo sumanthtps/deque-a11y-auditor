@@ -11,7 +11,7 @@ import { appendHistory } from "./history.ts";
 
 const order = ["runner-error", "fail", "incomplete", "browser-only", "pass"];
 
-export function mergedResult(results) {
+export function mergedResult(results: string[]) {
   return order.find((result) => results.includes(result)) ?? "pass";
 }
 

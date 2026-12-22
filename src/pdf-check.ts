@@ -6,7 +6,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { ExecFileOptions } from "node:child_process";
 import type { Page } from "playwright";
+import type { Finding } from "./types.ts";
 
 const run = promisify(execFile);
 
@@ -26,7 +28,7 @@ export function commandLine(command: string, args: string[], platform = process.
   return { file: env.ComSpec ?? "cmd.exe", args: ["/d", "/s", "/c", `"${[command, ...args].map((part) => `"${part}"`).join(" ")}"`], options: { windowsVerbatimArguments: true } };
 }
 
-const runVerapdf = (command: string, args: string[], options) => {
+const runVerapdf = (command: string, args: string[], options: ExecFileOptions) => {
   const line = commandLine(command, args);
   return run(line.file, line.args, { ...options, ...line.options });
 };
@@ -42,27 +44,28 @@ export async function verapdfAvailable(env = process.env) {
 }
 
 // veraPDF's JSON report changed shape between versions, so the result is found wherever it sits.
-export function readVerapdf(json) {
-  const report = typeof json === "string" ? JSON.parse(json) : json;
-  let compliant = null;
+export function readVerapdf(json: unknown) {
+  const report: unknown = typeof json === "string" ? JSON.parse(json) : json;
+  let compliant: boolean | null = null;
   let failedRules = 0;
-  const clauses = [];
-  const walk = (value) => {
+  const clauses: string[] = [];
+  const walk = (value: unknown): void => {
     if (Array.isArray(value)) return value.forEach(walk);
     if (!value || typeof value !== "object") return;
-    if (typeof value.compliant === "boolean") compliant = compliant === null ? value.compliant : compliant && value.compliant;
-    if (typeof value.failedRules === "number") failedRules += value.failedRules;
-    if (value.status === "FAILED" && (value.clause || value.specification)) clauses.push(`${value.clause ?? ""} ${value.description ?? ""}`.trim());
-    for (const entry of Object.values(value)) walk(entry);
+    const node = value as Record<string, unknown>;
+    if (typeof node.compliant === "boolean") compliant = compliant === null ? node.compliant : compliant && node.compliant;
+    if (typeof node.failedRules === "number") failedRules += node.failedRules;
+    if (node.status === "FAILED" && (node.clause || node.specification)) clauses.push(`${node.clause ?? ""} ${node.description ?? ""}`.trim());
+    for (const entry of Object.values(node)) walk(entry);
   };
   walk(report);
   return { compliant, failedRules, clauses: [...new Set(clauses)].slice(0, 8) };
 }
 
 export async function pdfLinks(page: Page, limit = 3) {
-  return page.evaluate((most) => [...document.querySelectorAll<HTMLElement>("a[href]")]
-    .filter((link) => link.checkVisibility() && /\.pdf(?:$|[?#])/i.test(link.getAttribute("href")) && new URL(link.href).origin === location.origin)
-    .slice(0, most).map((link) => ({ href: link.href, text: (link.innerText || link.getAttribute("aria-label") || "").trim().slice(0, 80), target: `a[href="${CSS.escape(link.getAttribute("href"))}"]` })), limit);
+  return page.evaluate((most) => [...document.querySelectorAll<HTMLAnchorElement>("a[href]")]
+    .filter((link) => link.checkVisibility() && /\.pdf(?:$|[?#])/i.test(link.getAttribute("href") ?? "") && new URL(link.href).origin === location.origin)
+    .slice(0, most).map((link) => ({ href: link.href, text: (link.innerText || link.getAttribute("aria-label") || "").trim().slice(0, 80), target: `a[href="${CSS.escape(link.getAttribute("href") ?? "")}"]` })), limit);
 }
 
 // Returns findings in the shape the scan records, and a note for the coverage line.
@@ -71,13 +74,13 @@ export async function checkPdfs(page: Page, { env = process.env, limit = 3 } = {
   if (!links.length) return { findings: [], note: "" };
   if (!await verapdfAvailable(env)) return { findings: [], note: ` ${links.length} linked PDF${links.length === 1 ? " was" : "s were"} not checked: veraPDF is not installed.` };
   const folder = await mkdtemp(join(tmpdir(), "a11y-pdf-"));
-  const findings = [];
+  const findings: Finding[] = [];
   let checked = 0;
   try {
     const { command } = verapdfCommand(env);
     for (const [index, link] of links.entries()) {
       // Each file on its own: one that fails to download does not lose what earlier files found.
-      let result;
+      let result: ReturnType<typeof readVerapdf>;
       try {
         // Same site only, so no redirects, and the size is known before the body is read.
         const head = await page.request.head(link.href, { timeout: 20_000, maxRedirects: 0 });
@@ -91,7 +94,7 @@ export async function checkPdfs(page: Page, { env = process.env, limit = 3 } = {
         await writeFile(file, body);
         // veraPDF exits with a non-zero code when the file does not comply, and still prints the report.
         const output = await runVerapdf(command, ["--format", "json", "--flavour", "ua1", file], { timeout: 120_000, maxBuffer: 32 * 1024 * 1024 })
-          .then(({ stdout }) => stdout, (error) => error.stdout ?? "");
+          .then(({ stdout }) => stdout, (error: { stdout?: string }) => error.stdout ?? "");
         result = readVerapdf(output);
       } catch {
         continue;

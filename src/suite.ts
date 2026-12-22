@@ -10,6 +10,7 @@ import { writeViolations } from "./violations.ts";
 import { createAuditSession, runAudit } from "./audit.ts";
 import { inShard } from "./shard.ts";
 import { appendHistory } from "./history.ts";
+import type { Run } from "./types.ts";
 
 const text = z.string().trim().min(1);
 const suiteSchema = z.strictObject({
@@ -58,7 +59,7 @@ try {
     },
   });
   const configPath = resolve(values.config);
-  const relativeToConfig = (path) => resolve(dirname(configPath), path);
+  const relativeToConfig = (path: string) => resolve(dirname(configPath), path);
   const suite = suiteSchema.parse(await readJson(configPath));
   const wanted = values.cases && values.cases !== "all" ? new Set(values.cases.split(",").map((id) => id.trim()).filter(Boolean)) : null;
   const unknown = wanted ? [...wanted].filter((id) => !suite.cases.some((entry) => entry.id === id)) : [];
@@ -79,7 +80,7 @@ try {
   try {
     for (const entry of selected) {
       const source = join(runDirectory, `${entry.id}.json`);
-      let run;
+      let run: Run;
       try {
         const audit = await runAudit({
           ...values, case: relativeToConfig(entry.plan), role: entry.role, report: source,
@@ -93,7 +94,8 @@ try {
         statuses.push(audit.code);
         run = audit.report;
       } catch (error) {
-        run = { case: entry.id, role: entry.role, result: "runner-error", errors: [messageOf(error)] };
+        // A run that could not start: only what the report needs to show it as an error.
+        run = { case: entry.id, role: entry.role, result: "runner-error", errors: [messageOf(error)] } as unknown as Run;
         statuses.push(2);
         await writeJson(source, run);
       }
