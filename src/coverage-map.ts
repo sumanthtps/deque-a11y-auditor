@@ -14,10 +14,15 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { speechRules } from "./speech-rules.ts";
 import { judgmentKinds } from "./ai-judgment.ts";
-import type { Check } from "./types.ts";
+import type { JudgmentKind } from "./ai-judgment.ts";
+
+type Coverage = "full" | "partial" | "judgment";
+type Criterion = [id: string, title: string, level: string, coverage: Coverage, how: string, axe?: string[]];
+export type CoverageEntry = ReturnType<typeof coverageMap>[number];
+export type Agreement = Partial<Record<string, { agreement: number; cases: number }>>;
 
 // [criterion, title, level, status, how it is checked, extra axe-core rules not tied to a Deque checkpoint]
-export const criteria = [
+export const criteria: Criterion[] = [
   ["1.1.1", "Non-text Content", "A", "partial", "Missing, placeholder, and file-name alternatives, alt text that starts with \"image of\" or repeats its caption, and charts whose values are not available as text are found; whether the text fits the image is judged.", ["image-alt", "input-image-alt", "role-img-alt", "svg-img-alt", "object-alt"]],
   ["1.2.1", "Audio-only and Video-only (Prerecorded)", "A", "judgment", "Whether a transcript or alternative matches the media needs a person."],
   ["1.2.2", "Captions (Prerecorded)", "A", "partial", "A video without a captions track, and a captions file that cannot be loaded, is empty, or stops long before the video, are found; whether captions are accurate needs a person.", ["video-caption"]],
@@ -76,36 +81,36 @@ export const criteria = [
 ];
 
 // Which AI judgment check helps with which criterion.
-export const aiChecks = { "1.1.1": ["image"], "2.4.4": ["link"], "2.4.6": ["heading", "label"], "3.3.2": ["label"] };
+export const aiChecks: Record<string, JudgmentKind[]> = { "1.1.1": ["image"], "2.4.4": ["link"], "2.4.6": ["heading", "label"], "3.3.2": ["label"] };
 
-const criterionOf = (checkpoint) => String(checkpoint).replace(/\.[a-z]$/, "");
+const criterionOf = (checkpoint: string) => String(checkpoint).replace(/\.[a-z]$/, "");
 
-export function coverageMap({ agreement = {}, automatedAt = 0.95 } = {}) {
+export function coverageMap({ agreement = {}, automatedAt = 0.95 }: { agreement?: Agreement; automatedAt?: number } = {}) {
   const rules = Object.entries(speechRules).filter(([, rule]) => !rule.ai);
   return criteria.map(([id, title, level, coverage, how, axe = []]) => ({
     id, title, level, coverage, how,
     rules: rules.filter(([, rule]) => criterionOf(rule.checkpoint) === id).map(([name]) => name),
     axe,
-    ai: (aiChecks[id] ?? []).map((kind: string) => ({
+    ai: (aiChecks[id] ?? []).map((kind) => ({
       kind, rule: judgmentKinds[kind].rule,
       agreement: agreement[kind]?.agreement ?? null, cases: agreement[kind]?.cases ?? 0,
       // Worked out from the measured numbers, never read from a stored label.
-      status: agreement[kind]?.agreement >= automatedAt && agreement[kind]?.cases >= 8 ? "automated" : "AI-assisted, needs review",
+      status: (agreement[kind]?.agreement ?? 0) >= automatedAt && (agreement[kind]?.cases ?? 0) >= 8 ? "automated" : "AI-assisted, needs review",
     })),
   }));
 }
 
-export async function loadAgreement() {
-  const read = (name) => readFile(fileURLToPath(new URL(`../${name}`, import.meta.url)), "utf8").then(JSON.parse, () => ({}));
+export async function loadAgreement(): Promise<{ agreement: Agreement; automatedAt: number }> {
+  const read = (name: string) => readFile(fileURLToPath(new URL(`../${name}`, import.meta.url)), "utf8").then(JSON.parse, () => ({}));
   const [stored, thresholds] = await Promise.all([read("ai-agreement.json"), read("judgment-thresholds.json")]);
   return { agreement: stored.agreement ?? {}, automatedAt: thresholds.automatedAt ?? 0.95 };
 }
 
-const names = { full: "Fully automated", partial: "Partly automated", judgment: "Needs judgment" };
+const names: Record<Coverage, string> = { full: "Fully automated", partial: "Partly automated", judgment: "Needs judgment" };
 
-export function coverageMarkdown(map) {
-  const count = (coverage) => map.filter((entry: string) => entry.coverage === coverage).length;
-  const ai = (entry: string) => entry.ai.map((check: Check) => `${check.rule}: ${check.agreement === null ? "not measured yet" : `${Math.round(check.agreement * 100)}% of ${check.cases} cases`}, ${check.status}`).join("; ");
+export function coverageMarkdown(map: CoverageEntry[]) {
+  const count = (coverage: Coverage) => map.filter((entry) => entry.coverage === coverage).length;
+  const ai = (entry: CoverageEntry) => entry.ai.map((check) => `${check.rule}: ${check.agreement === null ? "not measured yet" : `${Math.round(check.agreement * 100)}% of ${check.cases} cases`}, ${check.status}`).join("; ");
   return [
     "# What the auditor covers",
     "",
@@ -119,7 +124,7 @@ export function coverageMarkdown(map) {
     "",
     "| Criterion | Level | Coverage | How | Rules | AI check |",
     "|---|---|---|---|---|---|",
-    ...map.map((entry: string) => `| ${entry.id} ${entry.title} | ${entry.level} | ${names[entry.coverage]} | ${entry.how} | ${[...entry.rules, ...entry.axe].map((rule) => `\`${rule}\``).join(", ") || "none"} | ${ai(entry) || "none"} |`),
+    ...map.map((entry) => `| ${entry.id} ${entry.title} | ${entry.level} | ${names[entry.coverage]} | ${entry.how} | ${[...entry.rules, ...entry.axe].map((rule) => `\`${rule}\``).join(", ") || "none"} | ${ai(entry) || "none"} |`),
     "",
   ].join("\n");
 }

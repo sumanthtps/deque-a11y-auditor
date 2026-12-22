@@ -33,7 +33,7 @@ declare global {
 
   interface SpeechRecorder {
     start(): void;
-    changes(): Element[];
+    changes(): HTMLElement[];
     reset(): void;
     clickable(element: Element): boolean;
     typed(element: Element): boolean;
@@ -67,18 +67,18 @@ declare global {
     __guidepupVirtualStarted?: boolean;
     __virtualFocusMark?: Element | null;
     // interact.ts: what was visible before a press, to find what the press opened.
-    __visibleList: Element[];
+    __visibleList: HTMLElement[];
     __visibleBefore: WeakSet<Element>;
-    __opened: Element[];
-    __tipBefore: Set<Element>;
-    __rowBefore: Set<Element>;
+    __opened: HTMLElement[];
+    __tipBefore: Set<HTMLElement>;
+    __rowBefore: Set<HTMLElement>;
     // explorer.ts: ids for the elements an exploration has seen.
     __explorerIds?: WeakMap<Element, number>;
     __explorerNext?: number;
-    __explorerElements?: Map<number, Element>;
+    __explorerElements?: Map<number, HTMLElement>;
     __explorerSnapshot(): unknown;
     // Test helpers (test/verify-reading-order.ts).
-    __readElements: (Element | null)[];
+    __readElements: (HTMLElement | null)[];
   }
 }
 

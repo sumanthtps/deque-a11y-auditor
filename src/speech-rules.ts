@@ -1,9 +1,31 @@
-import type { Check } from "./types.ts";
+import type { Check, RuleInfo } from "./types.ts";
+
+// A checkpoint of the Deque checklist (page in its guide), or a WCAG criterion outside it (extra).
+export interface SpeechCheckpoint {
+  title: string;
+  slug: string;
+  page?: number;
+  at?: string;
+  extra?: boolean;
+  listed?: boolean;
+  level?: string;
+}
+
+// One of the auditor's own rules: its checkpoint, usual result, and the advice the report shows.
+export interface SpeechRule {
+  checkpoint: string;
+  result: string;
+  severity: string;
+  help: string;
+  fix: string[];
+  verify: string[];
+  ai?: boolean;
+}
 // Page numbers refer to the axe Auditor Checkpoint Guidelines (October 2023).
 const understanding = (slug: string) => `https://www.w3.org/WAI/WCAG22/Understanding/${slug}`;
 
 // `at` says whether the guideline requires a screen reader for the checkpoint.
-export const speechCheckpoints = {
+export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "1.1.1.a": { title: "Alternative Text (Active Images)", page: 6, slug: "non-text-content", at: "optional" },
   "1.1.1.b": { title: "Alternative Text (Informative Images)", page: 9, slug: "non-text-content", at: "optional" },
   "1.1.1.d": { title: "Alternative Text (Decorative Images)", page: 15, slug: "non-text-content", at: "optional" },
@@ -52,7 +74,7 @@ export const speechCheckpoints = {
   "3.3.2.a": { title: "Visible Labels", slug: "labels-or-instructions", extra: true, listed: true, level: "A" },
 };
 
-const axeCheckpoints = {
+const axeCheckpoints: Record<string, string[]> = {
   "1.1.1.b": ["image-alt", "svg-img-alt", "role-img-alt", "object-alt"],
   "1.1.1.f": ["input-image-alt"],
   "1.3.1.b": ["td-headers-attr", "th-has-data-cells", "scope-attr-valid", "td-has-header", "table-fake-caption", "empty-table-header"],
@@ -67,11 +89,11 @@ const axeCheckpoints = {
   "4.1.2.b": ["aria-allowed-attr", "aria-required-attr", "aria-required-children", "aria-required-parent", "aria-roles",
     "aria-valid-attr", "aria-valid-attr-value", "aria-dialog-name", "aria-tooltip-name", "aria-meter-name", "aria-progressbar-name"],
 };
-const byAxeRule = new Map(Object.entries(axeCheckpoints).flatMap(([id, rules]) => rules.map((rule) => [rule, id])));
+const byAxeRule = new Map(Object.entries(axeCheckpoints).flatMap(([id, rules]) => rules.map((rule): [string, string] => [rule, id])));
 export const checkpointForAxeRule = (rule: string) => byAxeRule.get(rule);
 
 // result: "fail" is reserved for a contradiction the page proves by itself.
-export const speechRules = {
+export const speechRules: Record<string, SpeechRule> = {
   "sr-label-in-name": {
     checkpoint: "2.5.3.a", result: "fail", severity: "Serious", help: "The accessible name must contain the visible label.",
     fix: ["Remove the aria-label or aria-labelledby that replaces the visible text.", "If extra context is needed, start the name with the exact visible text and add the context after it."],
@@ -632,7 +654,7 @@ export const speechRules = {
   },
 };
 
-export function speechRule(id: string, checkpoint = speechRules[id].checkpoint) {
+export function speechRule(id: string, checkpoint = speechRules[id].checkpoint): RuleInfo {
   const { help, severity } = speechRules[id];
   const { title, slug, page, level, listed } = speechCheckpoints[checkpoint];
   return {

@@ -12,11 +12,16 @@ import { parseArgs } from "node:util";
 const exec = promisify(execFile);
 
 // files: changed paths from the repository root. suite: the suite config. plans: plan file text by path.
-export function changedCases(files, suite, plans, { configPath = "cases/suite.json" } = {}) {
+// The parts of a suite file (cases/suite.json) that decide which cases a change touches.
+export interface SuiteCases {
+  cases: { id: string; plan: string; url?: string; storageState?: string }[];
+}
+
+export function changedCases(files: string[], suite: SuiteCases, plans: Record<string, string>, { configPath = "cases/suite.json" } = {}): "all" | string[] {
   const all = suite.cases.map(({ id }) => id);
-  const everything = /^(?:src|test)\/|^package(?:-lock)?\.json$|^\.github\//;
+  const everything = /^(?:src|test)\/|^package(?:-lock)?\.json$|^tsconfig(?:\.[\w-]+)?\.json$|^\.github\//;
   if (!files.length || files.some((file: string) => everything.test(file) || file === configPath)) return "all";
-  const picked = new Set();
+  const picked = new Set<string>();
   for (const file of files) {
     if (/\.(?:md|txt)$/i.test(file) || file.startsWith("docs/")) continue;
     let mapped = false;
@@ -39,8 +44,8 @@ if (import.meta.main) {
   const { values } = parseArgs({ options: { base: { type: "string", default: "origin/main" }, config: { type: "string", default: "cases/suite.json" } } });
   const { stdout } = await exec("git", ["diff", "--name-only", `${values.base}...HEAD`]);
   const files = stdout.split("\n").map((line) => line.trim()).filter(Boolean);
-  const suite = JSON.parse(await readFile(values.config, "utf8"));
-  const plans = {};
+  const suite: SuiteCases = JSON.parse(await readFile(values.config, "utf8"));
+  const plans: Record<string, string> = {};
   for (const entry of suite.cases) {
     const path = relative(process.cwd(), resolve(dirname(values.config), entry.plan));
     plans[path] = await readFile(path, "utf8").catch(() => "");

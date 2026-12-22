@@ -24,6 +24,7 @@ export interface RuleInfo {
   severity?: string | null;
   help?: string;
   helpUrl?: string;
+  url?: string;
   description?: string;
   tags?: string[];
   [extra: string]: unknown;

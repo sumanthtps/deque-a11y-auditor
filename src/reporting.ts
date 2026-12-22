@@ -49,9 +49,8 @@ export interface ReportOptions {
 
 type RenderedRun = Awaited<ReturnType<typeof renderRun>>;
 
-const escape = (value: unknown) => String(value ?? "—").replace(/[&<>"']/g, (char) => (<Record<string, string>>{
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-})[char]);
+const htmlEntities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const escape = (value: unknown) => String(value ?? "—").replace(/[&<>"']/g, (char) => htmlEntities[char]);
 const json = (value: unknown) => escape(JSON.stringify(value, null, 2));
 
 const resultNames: Record<string, string> = {
