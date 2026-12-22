@@ -8,6 +8,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { shortClock, webVtt } from "./video.mjs";
 import { coverageMap, loadAgreement } from "./coverage-map.mjs";
 import { guidedQuestion, guidedSummary, verdictOf } from "./guided.mjs";
+import { setupLine } from "./screen-readers.mjs";
 
 const escape = (value) => String(value ?? "—").replace(/[&<>"']/g, (char) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -296,7 +297,7 @@ async function renderRun({ run, source }, index, history = [], outputDir = ".") 
   // Runs of one journey share a title, so the landmark name carries the run number too.
   const body = `<section class="run" id="${prefix}" aria-label="${escape(run.case)}, run ${index + 1}">
     <header class="run-head"><h2 id="${prefix}-title">${escape(run.case)}</h2> ${badge(run.result)}
-      <p class="meta">${[run.target, run.role, run.screenReader, run.browser, run.startedAt && `${run.startedAt.slice(0, 16).replace("T", " ")} UTC`].filter(Boolean).map(escape).join(" · ")}</p>
+      <p class="meta">${[run.target, run.role, run.readerSetup ? setupLine(run.readerSetup) : run.screenReader, run.browser, run.startedAt && `${run.startedAt.slice(0, 16).replace("T", " ")} UTC`].filter(Boolean).map(escape).join(" · ")}</p>
       ${scoreCards(run, findings, `Summary of ${run.case}, run ${index + 1}`)}
       ${run.fault ? `<p>Injected fixture fault: ${escape(run.fault)}</p>` : ""}
       ${run.errors?.length ? `<div class="alert"><h3>The run had errors</h3>${list(run.errors, "ul")}</div>` : ""}
@@ -539,7 +540,7 @@ function renderComparison(comparison) {
   return `<section class="run" id="comparison" aria-labelledby="comparison-title"><header class="run-head"><h2 id="comparison-title" tabindex="-1">Compared with the baseline</h2>
     <p class="meta">${counts.new} new, ${counts.fixed} fixed and ${counts.open} still open, across ${counts.compared} ${counts.compared === 1 ? "journey" : "journeys"} found in both runs. New findings carry a New badge below.</p></header>
     <table><caption>Findings compared with the baseline</caption><thead><tr><th scope="col">Page or journey</th><th scope="col">Reader</th><th scope="col">New</th><th scope="col">Fixed</th><th scope="col">Still open</th><th scope="col">Comparison</th></tr></thead>
-    <tbody>${journeys.map((journey) => `<tr><th scope="row">${escape(journey.page)}${journey.role ? ` <span class="quiet">${escape(journey.role)}</span>` : ""}</th><td>${escape(journey.reader)}</td><td>${journey.new.length}</td><td>${journey.fixed.length}</td><td>${journey.open.length}</td><td>${escape(journey.why ?? statusWords[journey.status] ?? journey.status)}</td></tr>`).join("")}</tbody></table>
+    <tbody>${journeys.map((journey) => `<tr><th scope="row">${escape(journey.page)}${journey.role ? ` <span class="quiet">${escape(journey.role)}</span>` : ""}</th><td>${escape(journey.reader)}</td><td>${journey.new.length}</td><td>${journey.fixed.length}</td><td>${journey.open.length}</td><td>${escape(journey.why ?? statusWords[journey.status] ?? journey.status)}${journey.setupChanged ? ` <span class="quiet">Screen reader setup changed: ${escape(journey.setupChanged)}.</span>` : ""}</td></tr>`).join("")}</tbody></table>
     ${counts.new ? `<details><summary>New since the baseline (${counts.new})</summary>${findingList(all("new"))}</details>` : ""}
     ${counts.fixed ? `<details><summary>Fixed since the baseline (${counts.fixed})</summary>${findingList(all("fixed"))}</details>` : ""}
     ${counts.open ? `<details><summary>Still open (${counts.open})</summary>${findingList(all("open"))}</details>` : ""}

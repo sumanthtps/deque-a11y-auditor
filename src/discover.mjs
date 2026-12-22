@@ -85,6 +85,7 @@ export async function recordSpeech(page, run, output, finding) {
     locator: typeof targets[0] === "string" ? frame.locator(targets[0]).first() : null,
     frame: frame === page.mainFrame() ? undefined : frame.url().split(/[?#]/)[0],
     checkpoint, count, summary, sourceCode: html, computed, fix, verify, ...(finding.sequence && { sequence: finding.sequence }),
+    ...(finding.pressedTarget && { pressedTarget: finding.pressedTarget }), ...(finding.messageText && { messageText: finding.messageText }), ...(finding.heard && { heard: finding.heard }),
     issueType: { fail: "Violation", advisory: "Best Practice", "needs-review": "Needs Review" }[result],
     rule: speechRule(rule, checkpoint),
   });

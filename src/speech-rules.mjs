@@ -351,6 +351,47 @@ export const speechRules = {
     fix: ["Add visible text, a label, or an aria-label that says what the control does."],
     verify: ["Move to the control. Its purpose is announced, not only its role."],
   },
+  // From what VoiceOver or NVDA said at each Tab stop and after each press (src/heard-tab.mjs, src/heard-press.mjs).
+  "sr-tab-silent": {
+    checkpoint: "4.1.2.a", result: "needs-review", severity: "Serious", help: "The screen reader said nothing when focus moved to a control.",
+    fix: ["Give the control a name, a role, and a place in the accessibility tree: use a native element, and remove aria-hidden from it and its containers."],
+    verify: ["Press Tab to the control with the screen reader on. Its name and role are announced."],
+  },
+  "sr-name-not-heard": {
+    checkpoint: "4.1.2.a", result: "needs-review", severity: "Serious", help: "The screen reader did not say the name that the browser exposes.",
+    fix: ["Check that the name is on the element that takes focus, not on a container or a hidden copy.", "Remove a role, title, or description that a reader says in place of the name."],
+    verify: ["Press Tab to the control with the screen reader on. Its name is announced."],
+  },
+  "sr-label-not-heard": {
+    checkpoint: "2.5.3.a", result: "needs-review", severity: "Serious", help: "The visible label was not in what the screen reader said.",
+    fix: ["Make the accessible name start with the visible text.", "Remove an aria-label that replaces the visible text."],
+    verify: ["Press Tab to the control with the screen reader on. The words shown on it are announced."],
+  },
+  "sr-state-not-heard": {
+    checkpoint: "4.1.2.a", result: "needs-review", severity: "Serious", help: "The screen reader did not say a state that the browser exposes.",
+    fix: ["Put the state (aria-expanded, aria-pressed, aria-checked, aria-selected) on the element that takes focus.", "Use the role that the state belongs to, such as a checkbox for aria-checked."],
+    verify: ["Press Tab to the control with the screen reader on. Its state, such as expanded or checked, is announced."],
+  },
+  "sr-role-in-name": {
+    checkpoint: "4.1.2.a", result: "advisory", severity: "Minor", help: "The name repeats the role, so the screen reader says it twice.",
+    fix: ["Take the role word out of the name: \"Submit\", not \"Submit button\". The screen reader adds the role itself."],
+    verify: ["Press Tab to the control with the screen reader on. The role is announced once."],
+  },
+  "sr-said-twice": {
+    checkpoint: "4.1.2.a", result: "needs-review", severity: "Moderate", help: "The screen reader said the same role or state twice.",
+    fix: ["Expose the role and state on one element: remove the copy on a wrapper or a child, such as aria-checked on both a label and its checkbox."],
+    verify: ["Press Tab to the control with the screen reader on. Each role and state is announced once."],
+  },
+  "sr-developer-text": {
+    checkpoint: "4.1.2.a", result: "needs-review", severity: "Serious", help: "The screen reader read a file name or code instead of words.",
+    fix: ["Give the control or image a name in words that says what it is or does.", "Mark a decorative image with alt=\"\" so that its file name is not read."],
+    verify: ["Move to the item with the screen reader on. It is announced in plain words."],
+  },
+  "sr-change-not-heard": {
+    checkpoint: "4.1.2.a", result: "needs-review", severity: "Serious", help: "After a press, the screen reader did not say the control's new state.",
+    fix: ["Keep focus on the pressed control, and change its state attribute (aria-expanded, aria-pressed, aria-checked) instead of replacing the element.", "If the control is replaced, move focus to the new one, which then announces its state."],
+    verify: ["Press the control with the screen reader on. Its new state, such as expanded or pressed, is announced."],
+  },
   "sr-image-not-read": {
     checkpoint: "1.1.1.b", result: "needs-review", severity: "Moderate", help: "The screen reader skipped a visible image.",
     fix: ["If the image tells people something, give it alternative text with the same information.", "If it is decorative, no change is needed."],

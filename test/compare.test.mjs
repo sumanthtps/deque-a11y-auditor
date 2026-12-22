@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compareJourney, compareRuns, findingKey, loadRuns, sentence, writeComparison } from "../src/compare.mjs";
+import { settingSummary } from "../src/screen-readers.mjs";
 
 const finding = (id, selector, result = "fail", extra = {}) => ({ id, result, selector: JSON.stringify([selector]), checkpoint: "4.1.2.a", rule: { id, help: `${id} help` }, step: 1, ...extra });
 const run = (checks, extra = {}) => ({ case: "Home page", result: "fail", screenReader: "browser-only", checks, ...extra });
@@ -55,10 +56,21 @@ test("compareRuns compares each journey with itself, and never calls an unfinish
   assert.equal(byPage["New page browser-only"].status, "only-current");
   assert.equal(byPage["Old page browser-only"].status, "only-baseline");
   assert.equal(byPage["Home page nvda"].fixed.length, 1);
-  assert.deepEqual(result.counts, { new: 1, fixed: 1, open: 1, newFailures: 1, compared: 2, notComparable: 1, onlyBaseline: 1, onlyCurrent: 1 });
+  assert.deepEqual(result.counts, { new: 1, fixed: 1, open: 1, newFailures: 1, compared: 2, notComparable: 1, onlyBaseline: 1, onlyCurrent: 1, setupChanged: 0 });
   assert.equal(after[0].checks[1].change, "new", "the new finding is marked for the report");
   assert.equal(after[0].checks[0].change, undefined);
   assert.equal(sentence(result), "1 new, 1 fixed, 1 still open across 2 journeys; 1 not compared because a run did not finish, 1 only in the baseline, 1 only in the current run.");
+});
+
+test("a run on another screen reader version or with other settings says so beside its findings", () => {
+  const setup = (version, rate) => ({ reader: "NVDA", readerVersion: version, os: "Windows 10.0.26100", settings: settingSummary({ speech: { rate, symbolLevel: 100 } }, /^speech\./) });
+  const before = [run([finding("label", "#a")], { screenReader: "nvda", readerSetup: setup("2026.3.2", 50) })];
+  const after = [run([finding("label", "#a")], { screenReader: "nvda", readerSetup: setup("2026.4.1", 70) })];
+  const result = compareRuns(before, after);
+  assert.equal(result.journeys[0].setupChanged, "NVDA 2026.3.2 to 2026.4.1; settings changed: speech.rate");
+  assert.equal(result.counts.setupChanged, 1);
+  assert.match(sentence(result), /1 journey ran with a different screen reader version or settings/);
+  assert.equal(compareRuns(before, before).journeys[0].setupChanged, undefined, "the same setup is not mentioned");
 });
 
 test("two runs with one name on one side are compared in order", () => {

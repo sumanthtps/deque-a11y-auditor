@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { release } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -194,4 +196,84 @@ export async function createReader(platform, macDriver) {
     positions: false,
     cursorNext: () => reader.next({ capture: true }),
   };
+}
+
+// The settings that change what a reader says: verbosity, hints, punctuation, and what it reports while
+// reading. They are recorded with the versions, so a change between two machines or two runs shows as a
+// change of setup and not as a change of the page.
+const settingPattern = /verbos|hint|punctuat|symbol|announce|speak|report|rate|indicat|describe|tutorial/i;
+// Keys that change by themselves (dates, counters, window places) would make every run look different.
+const changingKeys = /date|time|last|count|window|position|frame|recent|uuid|identifier/i;
+const nvdaSections = /^(?:speech|presentation|documentFormatting|virtualBuffers|keyboard|mouse)\./;
+const fingerprint = (entries) => createHash("sha256").update(JSON.stringify(entries)).digest("hex").slice(0, 12);
+const compact = (value) => (typeof value === "string" ? value : JSON.stringify(value) ?? "").slice(0, 80);
+
+export function settingSummary(settings, pick = settingPattern) {
+  const entries = [];
+  const walk = (value, path) => {
+    if (value && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date)) {
+      for (const [key, inner] of Object.entries(value)) walk(inner, path ? `${path}.${key}` : key);
+    } else if (pick.test(path) && !changingKeys.test(path.split(".").at(-1))) entries.push([path, compact(value)]);
+  };
+  walk(settings ?? {}, "");
+  entries.sort(([a], [b]) => a.localeCompare(b));
+  return entries.length ? { fingerprint: fingerprint(entries), count: entries.length, entries: entries.slice(0, 40) } : null;
+}
+
+async function output(file, args) {
+  try {
+    return (await exec(file, args, { timeout: 8000, maxBuffer: 8 * 1024 * 1024 })).stdout.trim();
+  } catch {
+    return "";
+  }
+}
+
+// Versions and settings of the machine, the reader, and its speech, for every report. Never throws: a value
+// that cannot be read is left out.
+export async function readerSetup(readerName, platform = process.platform) {
+  const setup = { os: `${platform} ${release()}`, reader: readerName === "nvda" ? "NVDA" : readerName === "voiceover" ? "VoiceOver" : readerName, readerVersion: null, settings: null };
+  if (platform === "darwin") {
+    const macos = await output("/usr/bin/sw_vers", ["-productVersion"]);
+    if (macos) setup.os = `macOS ${macos}`;
+    setup.readerVersion = await output("/usr/bin/defaults", ["read", `${voiceOverApp}/Contents/Info.plist`, "CFBundleShortVersionString"]) || null;
+    const xml = await output("/usr/bin/defaults", ["export", "com.apple.VoiceOver4/default", "-"]);
+    if (xml) {
+      try {
+        const { default: plist } = await import("plist");
+        setup.settings = settingSummary(plist.parse(xml));
+      } catch {
+        // An unreadable preferences file leaves the settings out.
+      }
+    }
+  } else if (platform === "win32") {
+    setup.os = `Windows ${release()}`;
+    try {
+      const { nvda } = await import("@guidepup/guidepup");
+      setup.readerVersion = String(nvda.version ?? "").split("-").at(-1) || null;
+      setup.settings = settingSummary(nvda.getSettings(), nvdaSections);
+    } catch {
+      // NVDA is not installed through Guidepup here.
+    }
+  }
+  return setup;
+}
+
+// One line for a report header, such as "VoiceOver 10 on macOS 15.5, settings a1b2c3d4e5f6".
+export function setupLine(setup) {
+  if (!setup) return "";
+  return `${setup.reader}${setup.readerVersion ? ` ${setup.readerVersion}` : ""} on ${setup.os}${setup.settings ? `, settings ${setup.settings.fingerprint}` : ""}`;
+}
+
+// What differs between two setups, in words, or null when they match.
+export function setupChange(before, after) {
+  if (!before || !after) return null;
+  const changes = [];
+  if (before.readerVersion !== after.readerVersion) changes.push(`${after.reader} ${before.readerVersion ?? "unknown"} to ${after.readerVersion ?? "unknown"}`);
+  if (before.os !== after.os) changes.push(`${before.os} to ${after.os}`);
+  if ((before.settings?.fingerprint ?? null) !== (after.settings?.fingerprint ?? null)) {
+    const old = new Map(before.settings?.entries ?? []);
+    const changed = (after.settings?.entries ?? []).filter(([key, value]) => old.has(key) && old.get(key) !== value).map(([key]) => key);
+    changes.push(changed.length ? `settings changed: ${changed.slice(0, 5).join(", ")}` : "settings changed");
+  }
+  return changes.length ? changes.join("; ") : null;
 }

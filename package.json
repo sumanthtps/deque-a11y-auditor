@@ -23,8 +23,8 @@
   "scripts": {
     "audit": "node src/audit.mjs",
     "test": "node --test test/*.test.mjs",
-    "verify:browser": "node test/verify-fixture.mjs --browser-only && node test/verify-discovery.mjs && node test/verify-report.mjs && node test/verify-suite.mjs && node test/verify-speech.mjs && node test/verify-interact.mjs && node test/verify-keyboard.mjs && node test/verify-auto.mjs && node test/verify-consent.mjs && node test/verify-reading-order.mjs && node test/verify-accuracy.mjs && node test/verify-sequence.mjs && node test/verify-video.mjs && node test/verify-compare.mjs && node test/verify-report-a11y.mjs && node test/verify-roles.mjs && node test/verify-roles.mjs --virtual",
-    "verify:native": "node test/verify-fixture.mjs && node test/verify-reading-order.mjs --native && node test/verify-video.mjs --native && node test/verify-roles.mjs --native",
+    "verify:browser": "node test/verify-fixture.mjs --browser-only && node test/verify-discovery.mjs && node test/verify-report.mjs && node test/verify-suite.mjs && node test/verify-speech.mjs && node test/verify-interact.mjs && node test/verify-keyboard.mjs && node test/verify-auto.mjs && node test/verify-consent.mjs && node test/verify-reading-order.mjs && node test/verify-heard.mjs && node test/verify-accuracy.mjs && node test/verify-sequence.mjs && node test/verify-video.mjs && node test/verify-compare.mjs && node test/verify-report-a11y.mjs && node test/verify-roles.mjs && node test/verify-roles.mjs --virtual",
+    "verify:native": "node test/verify-fixture.mjs && node test/verify-reading-order.mjs --native && node test/verify-heard.mjs --native && node test/verify-video.mjs --native && node test/verify-roles.mjs --native",
     "plan": "node src/plan.mjs",
     "suite": "node src/suite.mjs",
     "report": "node src/report.mjs",

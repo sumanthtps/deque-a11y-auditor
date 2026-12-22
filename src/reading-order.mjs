@@ -4,14 +4,16 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import axe from "axe-core";
 import { chromium } from "playwright";
-import { bannerNote, grantPermissions, mediaArguments, passCookieNotice } from "./consent.mjs";
+import { acceptCookies, bannerNote, grantPermissions, mediaArguments, passCookieNotice } from "./consent.mjs";
 import { recordSpeech, runRecord } from "./discover.mjs";
 import { evidenceMode, redactEvidence } from "./evidence.mjs";
 import { targetUrl, writeJson } from "./files.mjs";
 import { sessionForRole } from "./sign-in.mjs";
 import { findJumps } from "./order.mjs";
 import { writeHtmlReport } from "./reporting.mjs";
-import { createReader, maximalPhrases } from "./screen-readers.mjs";
+import { createReader, maximalPhrases, readerSetup } from "./screen-readers.mjs";
+import { tabFindings, tabWalk } from "./heard-tab.mjs";
+import { confirmFinding, pressAndListen, stateControls, stateFindings, unsafeSource } from "./heard-press.mjs";
 import { speechLedger } from "./speech-rules.mjs";
 import { waitForQuietDom } from "./speech-scan.mjs";
 import { writeViolations } from "./violations.mjs";
@@ -178,6 +180,43 @@ export async function startReading(page, reader) {
   return { current, offset: { x: current.box.left - origin.left, y: current.box.top - origin.top } };
 }
 
+// Finds the element a reader without positions was reading, from the words it said, so its reading order
+// can be compared with the layout too. Only text that one element alone holds is placed: an ambiguous match
+// stays unplaced, because a wrong place would report a jump that is not there. Runs in the page.
+export function placeByText(texts) {
+  const squash = (value) => (value ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  // Words NVDA adds around content: roles, states, list sizes, and landmark names.
+  const said = /\b(?:heading\s+level\s+\d|heading|level\s+\d|clickable|visited|link|button|edit|check\s*box|radio\s+button|toggle\s+button|menu\s+button|list\s+with\s+\d+\s+items?|out\s+of\s+list|list|graphic|image|banner\s+landmark|main\s+landmark|navigation\s+landmark|complementary\s+landmark|content\s*info\s+landmark|landmark|region|not\s+checked|checked|expanded|collapsed|selected|unavailable|required|blank|table|row\s+\d+|column\s+\d+|\d+\s+of\s+\d+)\b/gi;
+  const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getBoundingClientRect().width > 0;
+  const own = (element) => squash(element.matches("img,[role=img]") ? element.getAttribute("alt") ?? element.getAttribute("aria-label") : element.innerText);
+  const elements = [...document.body.querySelectorAll("*")].filter((element) => !element.closest("script,style,noscript,template") && visible(element));
+  const byText = new Map();
+  for (const element of elements) {
+    const key = own(element);
+    if (key.length < 4) continue;
+    if ([...element.children].some((child) => own(child) === key)) continue;
+    byText.set(key, [...(byText.get(key) ?? []), element]);
+  }
+  window.__readElements ??= [];
+  return texts.map((text) => {
+    const key = squash(text.replace(said, " "));
+    const found = byText.get(key);
+    if (!found || found.length !== 1) return null;
+    const element = found[0];
+    const { left, top, right, bottom } = element.getBoundingClientRect();
+    let [x, y] = [window.scrollX, window.scrollY];
+    let pinned = false;
+    for (let parent = element; parent && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
+      if (parent !== element) {
+        x += parent.scrollLeft;
+        y += parent.scrollTop;
+      }
+      if (["fixed", "sticky"].includes(getComputedStyle(parent).position) && parent.scrollHeight <= parent.clientHeight + 1) pinned = true;
+    }
+    return { index: window.__readElements.push(element) - 1, pinned, rtl: getComputedStyle(element).direction === "rtl", box: { left: left + x, top: top + y, right: right + x, bottom: bottom + y } };
+  });
+}
+
 // Reads a page with a reader that gives no positions, such as NVDA through Guidepup. A visible
 // button at the end marks the end of the page, because NVDA says nothing more at the bottom.
 async function readPageByText(page, reader, { limit }) {
@@ -234,7 +273,9 @@ async function readPageByText(page, reader, { limit }) {
     items.push({ text, phrase: "", box: null, index: null });
   }
   await page.evaluate(() => document.querySelectorAll("#audit-reading-before, #audit-reading-start, #audit-reading-end").forEach((marker) => marker.remove()));
-  return { items, end };
+  const places = await page.evaluate(placeByText, items.map(({ text }) => text)).catch(() => []);
+  places.forEach((place, index) => { if (place) Object.assign(items[index], place); });
+  return { items, end, placed: places.filter(Boolean).length };
 }
 
 export async function readPage(page, reader, { limit = 200 } = {}) {
@@ -313,33 +354,93 @@ export async function readingFindings(page, items, end, { readerName = "VoiceOve
 
 export const readerLabel = (platform = process.platform) => (platform === "win32" ? "NVDA" : "VoiceOver");
 
-// Lets VoiceOver on macOS or NVDA on Windows read one page. The caller saves the result.
-export async function readThrough({ url, target, source, limit = 200, session, restricted = false, ready, role = "signed out", keepCookies = false, denyPermissions = false }) {
+// Lets VoiceOver on macOS or NVDA on Windows read one page, then press Tab through it and press its
+// toggles while listening. The caller saves the result.
+// tabStops: the most Tab stops to listen to (0 skips the Tab pass). presses: the scan's findings that a
+// press can confirm, each { rule, pressedTarget, messageText, label, ref }. stateLimit: the most toggles,
+// disclosures, check boxes, and tabs to press and listen to (0 skips them).
+export async function readThrough({ url, target, source, limit = 200, session, restricted = false, ready, role = "signed out", keepCookies = false, denyPermissions = false,
+  tabStops = 0, presses = [], stateLimit = 0 }) {
   const reader = await createReader(process.platform, "applescript");
   const label = readerLabel();
   const browser = await chromium.launch({ headless: false, args: denyPermissions ? [] : mediaArguments("chromium") });
-  const run = { ...runRecord(`${label} read-through`, target, browser, "chromium", restricted, role), screenReader: reader.name, driver: reader.driver, heard: [] };
+  const run = { ...runRecord(`${label} read-through`, target, browser, "chromium", restricted, role), screenReader: reader.name, driver: reader.driver, heard: [], readerSetup: await readerSetup(reader.name) };
   try {
     await reader.start();
     const context = await browser.newContext({ locale: "en-US", storageState: session });
     if (!denyPermissions) await grantPermissions(context, url.href);
+    // While controls are pressed, every request that could change data is blocked, as in the page scan.
+    let armed = false;
+    let blocked = 0;
+    await context.route("**/*", (route) => {
+      const request = route.request();
+      if (armed && (!["GET", "HEAD", "OPTIONS"].includes(request.method()) || request.isNavigationRequest())) {
+        blocked++;
+        return request.isNavigationRequest() ? route.fulfill({ status: 204 }) : route.abort();
+      }
+      return route.fallback();
+    });
     const page = await context.newPage();
-    const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 30000 });
-    if (response && response.status() >= 400) throw new Error(`The target returned HTTP ${response.status()}.`);
-    const notice = keepCookies ? null : await passCookieNotice(page);
-    if (notice) run.review.push(bannerNote(notice));
-    if (ready) await page.locator(ready).first().waitFor({ state: "visible", timeout: 15000 });
-    await page.waitForLoadState("load", { timeout: 15000 }).catch(() => {});
-    await waitForQuietDom(page);
-    const { items, end } = await readPage(page, reader, { limit });
+    context.on("page", (popup) => { if (popup !== page) popup.close().catch(() => {}); });
+    let firstVisit = true;
+    const open = async () => {
+      armed = false;
+      const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 30000 });
+      if (response && response.status() >= 400) throw new Error(`The target returned HTTP ${response.status()}.`);
+      const notice = keepCookies ? null : firstVisit ? await passCookieNotice(page) : await acceptCookies(page, { limit: 0 });
+      if (notice && firstVisit) run.review.push(bannerNote(notice));
+      firstVisit = false;
+      if (ready) await page.locator(ready).first().waitFor({ state: "visible", timeout: 15000 });
+      await page.waitForLoadState("load", { timeout: 15000 }).catch(() => {});
+      await waitForQuietDom(page);
+    };
+    await open();
+    const { items, end, placed = null } = await readPage(page, reader, { limit });
+    // Decided on the page that was read, because the reader's items point at its elements.
+    const { findings, jumps } = await readingFindings(page, items, end, { readerName: label, positions: reader.positions !== false });
+    // The Tab pass and the presses each start from a freshly opened page.
+    let tab = null;
+    if (tabStops > 0) {
+      await open();
+      tab = await tabWalk(page, reader, { limit: tabStops });
+    }
+    let pressed = [];
+    if (presses.length || stateLimit > 0) {
+      await open();
+      await page.evaluate(axe.source);
+      const toggles = stateLimit > 0 ? await page.evaluate(stateControls, { limit: stateLimit, unsafeSource }).catch(() => []) : [];
+      const wanted = new Set(presses.map(({ pressedTarget }) => pressedTarget));
+      const targets = [
+        ...presses.map((item) => ({ selector: item.pressedTarget, label: item.label ?? `"${item.pressedTarget}"`, message: item.messageText ?? null, rule: item.rule, ref: item.ref })),
+        ...toggles.filter(({ selector }) => !wanted.has(selector)),
+      ];
+      pressed = await pressAndListen(page, reader, targets, { open: async () => { await open(); armed = true; } });
+      armed = false;
+    }
     // Stop speaking before screenshots scroll the page.
     await reader.stop();
-    const { findings, jumps } = await readingFindings(page, items, end, { readerName: label, positions: reader.positions !== false });
+    if (tab || pressed.length) await open();
     const jumped = new Set(jumps.map(({ item }) => item));
     run.heard = items.filter(({ text }) => text).map((item) => ({ text: item.text.slice(0, 200), jump: jumped.has(item) }));
     for (const finding of findings) await recordSpeech(page, run, source, { ...finding, foundBy: finding.foundBy ?? label });
+    const listed = async (finding) => ({ ...finding, count: 1, frame: page.mainFrame(),
+      html: await page.locator(finding.targets[0]).first().evaluate((element) => element.cloneNode(false).outerHTML.slice(0, 1200), undefined, { timeout: 1000 }).catch(() => "") });
+    if (tab) {
+      run.tabHeard = tab.steps.map(({ target: where, role: kind, name, speech, retried }) => ({ target: where, role: kind, name: name.slice(0, 120), speech: speech.slice(0, 300), ...(retried && { retried }) }));
+      for (const finding of tabFindings(tab.steps, { reader: label })) await recordSpeech(page, run, source, { ...await listed(finding), foundBy: `${label} at a Tab stop` });
+    }
+    if (pressed.length) {
+      run.pressHeard = pressed.map((item) => ({ target: item.selector, label: item.label, ...(item.rule && { rule: item.rule, ref: item.ref, verdict: confirmFinding(item.rule, item) }), outcome: item.outcome, speech: item.speech?.slice(0, 300) ?? "" }));
+      for (const finding of stateFindings(pressed.filter(({ rule }) => !rule), { reader: label })) await recordSpeech(page, run, source, { ...await listed(finding), foundBy: `${label} after a press` });
+      if (blocked) run.review.push(`${blocked} requests that could change data were blocked while ${label} pressed controls.`);
+    }
     const stopped = { limit: `the ${limit}-item limit, so the rest of the page is untested`, silent: "a point where it stopped speaking, so the rest of the page may be untested", "end-of-page": "the end of the page" }[end];
-    run.coverage = `${label} read ${items.length} items and stopped at ${stopped}. ${reader.positions === false ? `${label} gives no positions, so the reading order was not compared with the layout.` : `It found ${jumps.length} backward jumps.`} A person must decide whether the spoken order keeps the meaning.`;
+    const order = reader.positions === false
+      ? `${label} gives no positions, so ${placed ?? 0} of ${items.length} items were matched to the page by their words, and those were compared with the layout: ${jumps.length} backward jumps.`
+      : `It found ${jumps.length} backward jumps.`;
+    const tabLine = tab ? ` Then ${label} listened at ${tab.steps.length} Tab stops (${{ "end-of-page": "every stop on the page", "left-page": "until focus left the page", limit: `the ${tabStops}-stop limit` }[tab.end]}).` : "";
+    const pressLine = pressed.length ? ` It pressed ${pressed.filter(({ outcome }) => outcome === "pressed").length} controls and listened to what followed.` : "";
+    run.coverage = `${label} read ${items.length} items and stopped at ${stopped}. ${order}${tabLine}${pressLine} A person must decide whether the spoken order keeps the meaning.`;
     run.checkpoints = speechLedger(run.checks);
     run.result = items.length > 1 ? "scan-complete" : "blocked";
     if (items.length <= 1) run.errors.push(`${label} read no content.`);
@@ -357,6 +458,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
 async function main() {
   const { values } = parseArgs({ options: {
     url: { type: "string" }, report: { type: "string", default: "results/reading-order.json" }, items: { type: "string", default: "200" },
+    "tab-stops": { type: "string", default: "60" }, "press-toggles": { type: "string", default: "0" },
     "landing-ready": { type: "string" }, "storage-state": { type: "string" }, role: { type: "string" }, "sign-in": { type: "boolean" },
     "private-evidence": { type: "boolean" }, "masked-evidence": { type: "boolean" }, "keep-cookies": { type: "boolean" }, "deny-permissions": { type: "boolean" },
   } });
@@ -365,6 +467,9 @@ async function main() {
   if (!["darwin", "win32"].includes(process.platform)) throw new Error("The read-through needs VoiceOver on macOS or NVDA on Windows.");
   const limit = Number(values.items);
   if (!Number.isInteger(limit) || limit < 1 || limit > 2000) throw new Error("--items must be 1–2000.");
+  const [tabStops, stateLimit] = [Number(values["tab-stops"]), Number(values["press-toggles"])];
+  if (!Number.isInteger(tabStops) || tabStops < 0 || tabStops > 300) throw new Error("--tab-stops must be 0–300.");
+  if (!Number.isInteger(stateLimit) || stateLimit < 0 || stateLimit > 50) throw new Error("--press-toggles must be 0–50.");
   const url = targetUrl(values.url);
   if (values["sign-in"] && values["storage-state"]) throw new Error("Use --sign-in or --storage-state, not both.");
   if (values["sign-in"]) values["storage-state"] = await sessionForRole(values.role, { url: url.href });
@@ -374,7 +479,7 @@ async function main() {
   const restricted = evidenceMode(values, Boolean(session)) === "private";
   const run = await readThrough({
     url, target: url.origin + url.pathname, source, limit, session, restricted, ready: values["landing-ready"], role: values.role,
-    keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"],
+    keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"], tabStops, stateLimit,
   });
   const saved = redactEvidence(run, restricted);
   await writeJson(source, saved);

@@ -3,7 +3,7 @@ const privateFields = new Set([
   "announcements", "accessibleSnapshot", "focusedSnapshot", "messageText", "sourceCode", "expected", "actual",
   "selector", "focusChanges", "before", "after", "summary", "target", "shareUrl", "targets",
   "computed", "frame", "heard", "state", "states", "tabStops", "reason", "errors", "error", "screenshotError", "coverage",
-  "context", "description", "vision", "mapBox", "quickNav", "component", "explanation",
+  "context", "description", "vision", "mapBox", "quickNav", "component", "explanation", "pressedTarget",
 ]);
 
 export function redactEvidence(value, restricted = false) {

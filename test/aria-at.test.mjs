@@ -7,6 +7,7 @@ import { MockLanguageModelV3 } from "ai/test";
 import { controlAssertions, judgeSpeech, reviewReport } from "../src/ai-recipes.mjs";
 import {
   chooseReports, effectivePriorities, fetchReports, humanResults, scored, judgeAssertion, loadPlans, markdownReport, maximalPhrases, parseCsv, recall, scenarioKey, serveFolder, summarizeAccuracy,
+  heardCheckSummary, heardStep,
 } from "../src/aria-at.mjs";
 import { containsPhrase } from "../src/checkpoints.mjs";
 import { splitBatches } from "../src/screen-readers.mjs";
@@ -228,4 +229,22 @@ test("a full accuracy run below a threshold fails the gate", async () => {
   assert.deepEqual(belowThresholds({ meanRecall: 0.95, ruleAgreementOnCapture: 0.97 }, { meanRecall: 0.94, ruleAgreementOnCapture: 0.96 }), []);
   assert.deepEqual(belowThresholds({ meanRecall: 0.93, ruleAgreementOnCapture: 0.97 }, { meanRecall: 0.94 }), ["meanRecall is 0.930, below 0.94."]);
   assert.equal(belowThresholds({}, { captureRate: 0.98 }).length, 1);
+});
+
+test("the checks on heard speech are measured on ARIA-AT's correct examples, from what the person confirmed", () => {
+  const human = (output, assertions) => ({ output, assertions: assertions.map(([text, passed = true]) => ({ text, passed })) });
+  const checkbox = human("Lettuce, check box, not checked", [["Role 'checkbox' is conveyed"], ["Name 'Lettuce' is conveyed"], ["State of the checkbox, 'not checked', is conveyed"]]);
+  assert.deepEqual(heardStep(checkbox), { name: "Lettuce", role: "checkbox", popup: false, states: { checked: false } });
+  // A fact the person did not confirm is left out, so it cannot raise a finding.
+  assert.deepEqual(heardStep(human("Lettuce", [["Role 'checkbox' is conveyed", false], ["Name 'Lettuce' is conveyed"]])), { name: "Lettuce", role: null, popup: false, states: {} });
+  assert.deepEqual(heardStep(human("Actions, menu button", [["Role 'menu button' is conveyed"], ["Name 'Actions' is conveyed"]])).popup, true);
+  const rows = [
+    { human: checkbox, captured: ["Lettuce check box not checked"] },
+    { human: human("Close button button", [["Role 'button' is conveyed"], ["Name 'Close' is conveyed"]]), captured: ["Close button"] },
+    { human: null, captured: [] },
+  ];
+  const summary = heardCheckSummary(rows);
+  assert.equal(summary.checked, 2);
+  assert.deepEqual([summary.onHuman, summary.onCapture], [1, 0]);
+  assert.deepEqual(summary.onHumanByRule, { "sr-said-twice": 1 });
 });

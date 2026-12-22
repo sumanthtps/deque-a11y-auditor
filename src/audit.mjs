@@ -9,7 +9,7 @@ import { auditResult, checkpoints, containsPhrase, defaultCoverage, matchesContr
 import { readJson, supportedUrl, targetUrl, writeJson } from "./files.mjs";
 import { roleWindows } from "./roles.mjs";
 import { candidateEntry, sessionForRole, signInSettings } from "./sign-in.mjs";
-import { createReader } from "./screen-readers.mjs";
+import { createReader, readerSetup } from "./screen-readers.mjs";
 import { virtualReader } from "./virtual-reader.mjs";
 import { writeHtmlReport } from "./reporting.mjs";
 import { writeViolations } from "./violations.mjs";
@@ -606,6 +606,8 @@ export async function runAudit(values, sharedSession) {
     if (reader) {
       report.driver = reader.driver;
       report.captureKind = reader.captureKind;
+      // The virtual reader has no versions or settings to record.
+      if (["voiceover", "nvda"].includes(reader.name) && readerKind === "native") report.readerSetup = await readerSetup(reader.name);
       await verifyCapture(browser, reader, timing);
     }
     report.browser = `${browserName} ${browser.version()}`;

@@ -520,6 +520,12 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
     };
     const report = async (rule, element, summary, options = {}) =>
       record(page, { rule, summary, count: 1, frame: page.mainFrame(), ...await describe(element), ...options });
+    // The control a press finding came from, and the message it showed, so the screen reader pass can press it
+    // again and listen (src/heard-press.mjs). Only controls on the page itself, not inside a frame or an opened panel.
+    const pressedBy = async (trigger, message = null) => {
+      const [selector] = (await describe(trigger).catch(() => ({ targets: [] }))).targets ?? [];
+      return typeof selector === "string" ? { pressedTarget: selector, ...(message && { messageText: message }) } : {};
+    };
 
     const wide = Boolean(scanOpened);
     const scanned = new Map();
@@ -677,7 +683,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
           await checkDialog(page, panel, trigger, opener, report);
         }
         if (!state.modal && !await trigger.evaluate((element) => element.hasAttribute("aria-expanded"))) {
-          await report("sr-opened-silently", trigger, `${opener} opens a panel, but has no aria-expanded.`);
+          await report("sr-opened-silently", trigger, `${opener} opens a panel, but has no aria-expanded.`, await pressedBy(trigger));
         }
       }
       // A toggle that changes how it looks must change its state too, or a screen reader user cannot tell.
@@ -686,7 +692,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
         const toggled = /^(?:is-)?(?:active|selected|checked|pressed|toggled|on|current|open|liked|starred|favou?rited|following|subscribed)$/i;
         const flipped = after?.connected && after.aria === look.aria
           && [...after.classes.filter((name) => !look.classes.includes(name)), ...look.classes.filter((name) => !after.classes.includes(name))].find((name) => toggled.test(name));
-        if (flipped) await report("sr-state-not-updated", trigger, `Pressing ${label} toggles the class "${flipped}", but no ARIA state such as aria-pressed changes, so a screen reader does not say it is now on or off.`);
+        if (flipped) await report("sr-state-not-updated", trigger, `Pressing ${label} toggles the class "${flipped}", but no ARIA state such as aria-pressed changes, so a screen reader does not say it is now on or off.`, await pressedBy(trigger));
       }
       // A single-page app that changes the address must move focus to the new content, or announce it.
       const moved = page.url() !== before && page.url().split("#")[0] !== before.split("#")[0];
@@ -730,13 +736,13 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
       // Content shown in place must say it is open: aria-expanded on what opened it. Tabs are left to their own rules.
       if (!state && shown.panel && !shown.replaced && page.url() === before && await trigger.evaluate((element) => element.isConnected
         && !element.hasAttribute("aria-expanded") && !element.matches("[role=tab],[role=option],[role=menuitem],[role=radio],summary")).catch(() => false)) {
-        await report("sr-opened-silently", trigger, `${label} shows more content, but has no aria-expanded, so a screen reader does not say that it opened.`);
+        await report("sr-opened-silently", trigger, `${label} shows more content, but has no aria-expanded, so a screen reader does not say that it opened.`, await pressedBy(trigger));
       }
       if (!state && !panelShown && !shown.panel && !shown.replaced && page.url() === before) {
         const shown = await page.evaluateHandle(readMessage, trigger);
         const note = await shown.evaluate((found) => found && { text: found.text, announced: found.announced, focusMoved: found.focusMoved });
         if (note && !note.announced && !note.focusMoved) {
-          await report("sr-message-silent", (await shown.getProperty("message")).asElement(), `${label} shows "${note.text}", but it is not in a live region, so a screen reader does not announce it.`);
+          await report("sr-message-silent", (await shown.getProperty("message")).asElement(), `${label} shows "${note.text}", but it is not in a live region, so a screen reader does not announce it.`, await pressedBy(trigger, note.text));
         }
         if (note && !note.focusMoved) {
           // How long the message stays. People who read slowly, or use a magnifier, need time to find it.
@@ -755,7 +761,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
         } else if (!note) {
           const changed = await page.evaluateHandle(readChange, trigger);
           const facts = await changed.evaluate((found) => found && { text: found.text });
-          if (facts) await report("sr-change-silent", (await changed.getProperty("element")).asElement(), `After ${label}, the text on screen changed to "${facts.text}", but it is not in a live region, so a screen reader does not say so.`);
+          if (facts) await report("sr-change-silent", (await changed.getProperty("element")).asElement(), `After ${label}, the text on screen changed to "${facts.text}", but it is not in a live region, so a screen reader does not say so.`, await pressedBy(trigger, facts.text));
         }
       }
       // A control that removes itself must hand focus on.

@@ -9,10 +9,12 @@ import { extname, join, normalize, resolve, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { containsPhrase } from "./checkpoints.mjs";
-import { maximalPhrases } from "./screen-readers.mjs";
+import { maximalPhrases, readerSetup, setupLine } from "./screen-readers.mjs";
+import { anyPhrase, hasText, roleWords, stateWords, withoutHints, wordsOf } from "./speech-words.mjs";
+import { heardFindings } from "./heard-checks.mjs";
 import { resolveAi } from "./ai-models.mjs";
 
-export { maximalPhrases };
+export { maximalPhrases, roleWords, stateWords, withoutHints, wordsOf };
 
 export const ariaAtEndpoint = "https://aria-at.w3.org/api/graphql";
 export const atIds = { nvda: "2", voiceover: "3" };
@@ -227,29 +229,6 @@ export function humanResults(reports) {
 
 export const scenarioKey = (directory, scenario) => `${directory}|${scenario.title.trim().toLowerCase()}|${scenario.key}`;
 
-// VoiceOver adds usage hints, such as "You are currently on a button. To click this button, press
-// Control-Option-Space." Testers often recorded them, but they are not part of the announcement.
-export const withoutHints = (text) => (text ?? "").replace(/You are currently (?:on|in)\b[\s\S]*$/i, "").trim();
-
-// Speech words, ignoring punctuation, case, and the replacement character some testers pasted.
-// Readers say the same thing in different spellings: NVDA reads "W3C" as "W 3C" and the initials
-// "J.P.E." as "J dot P dot E". Both forms become the same words before they are compared.
-export function wordsOf(text) {
-  const raw = (text ?? "").normalize("NFKC").toLowerCase().replace(/[\uFFFC\uFFFD]/g, " ").match(/[\p{L}\p{N}]+/gu) ?? [];
-  const words = [];
-  for (let index = 0; index < raw.length; index++) {
-    const word = raw[index];
-    const single = (value) => /^\p{L}$/u.test(value ?? "");
-    if (word === "dot" && single(raw[index - 1]) && single(raw[index + 1])) continue;
-    if (single(word) && /^\p{N}/u.test(raw[index + 1] ?? "")) {
-      words.push(word + raw[++index]);
-      continue;
-    }
-    words.push(word);
-  }
-  return words;
-}
-
 // How much of what the person heard the automation also captured, counting repeated words.
 export function recall(human, captured) {
   const expected = wordsOf(withoutHints(human));
@@ -265,39 +244,6 @@ export function recall(human, captured) {
   }
   return found / expected.length;
 }
-
-const roleWords = {
-  checkbox: ["check box", "checkbox", "tick box"], "radio button": ["radio button"], radio: ["radio button"],
-  "radio group": ["radio group", "grouping", "group"], radiogroup: ["radio group", "grouping", "group"],
-  button: ["button"], "menu button": ["menu button", "pop up button", "popup button", "button"], link: ["link"],
-  menu: ["menu"], "menu item": ["menu item"], menuitem: ["menu item"], menubar: ["menu bar"], "menu bar": ["menu bar"],
-  tab: ["tab"], "tab list": ["tab control", "tab list", "tab group"], tablist: ["tab control", "tab list", "tab group"], "tab panel": ["property page", "tab panel"],
-  slider: ["slider"], switch: ["switch", "toggle button"], "toggle button": ["toggle button", "button"],
-  combobox: ["combo box", "combobox", "pop up button"], "combo box": ["combo box", "combobox", "pop up button"],
-  listbox: ["list box", "list"], "list box": ["list box", "list"], dialog: ["dialog"], heading: ["heading"],
-  group: ["grouping", "group"], textbox: ["edit", "text field", "edit text"], "spin button": ["spin button", "stepper"],
-  spinbutton: ["spin button", "stepper"], grid: ["grid"], table: ["table"], "column header": ["column header", "column"],
-  "row header": ["row header", "row"], meter: ["meter", "level indicator", "progress"], region: ["region"], navigation: ["navigation"],
-  main: ["main"], banner: ["banner"], complementary: ["complementary"], form: ["form"], alert: ["alert"], list: ["list"],
-};
-const stateWords = {
-  "not checked": { say: ["not checked", "unchecked", "unticked"] },
-  unchecked: { say: ["not checked", "unchecked", "unticked"] },
-  // VoiceOver says "selected" for a checked radio button.
-  checked: { say: ["checked", "ticked", "selected"], unless: ["not checked", "unchecked", "unticked", "half checked", "partially checked", "not selected"] },
-  "partially checked": { say: ["half checked", "partially checked", "mixed"] }, mixed: { say: ["half checked", "partially checked", "mixed"] },
-  "not pressed": { say: ["not pressed"] }, pressed: { say: ["pressed", "selected"], unless: ["not pressed"] },
-  expanded: { say: ["expanded"] }, collapsed: { say: ["collapsed"] },
-  "not selected": { say: ["not selected"] }, selected: { say: ["selected"], unless: ["not selected"] },
-  on: { say: ["on", "checked", "pressed"], unless: ["off", "not checked", "not pressed"] }, off: { say: ["off", "not checked", "not pressed", "unchecked"] },
-  disabled: { say: ["disabled", "unavailable", "dimmed"] }, required: { say: ["required"] }, invalid: { say: ["invalid"] },
-};
-
-const anyPhrase = (speech, list) => list.some((phrase) => containsPhrase([speech], phrase));
-// NVDA can split a word such as "W3C" into "W 3C", so names also match with the spaces left out.
-const squash = (value) => wordsOf(value).join("");
-const hasText = (speech, term) => containsPhrase([speech], term) || ` ${wordsOf(speech).join(" ")} `.includes(` ${wordsOf(term).join(" ")} `)
-  || (squash(term).length > 3 && squash(speech).includes(squash(term)));
 
 // A transparent stand-in for a person: decides an ARIA-AT assertion from speech text alone, the way
 // this project checks control speech. Returns null when it cannot judge the assertion.
@@ -337,6 +283,48 @@ export function judgeAssertion(statement, spoken) {
     heard = terms.every((term) => hasText(speech, term));
   }
   return negative ? !heard : heard;
+}
+
+// ARIA-AT roles and states, as the browser names them, for the checks on what a reader said.
+const ariaAtRoles = { button: ["button"], link: ["link"], checkbox: ["checkbox"], "check box": ["checkbox"], "radio button": ["radio"], radio: ["radio"], tab: ["tab"],
+  "menu item": ["menuitem"], menuitem: ["menuitem"], switch: ["switch"], "toggle button": ["button"], combobox: ["combobox"], "combo box": ["combobox"],
+  slider: ["slider"], "spin button": ["spinbutton"], spinbutton: ["spinbutton"], "menu button": ["button", true], textbox: ["textbox"], heading: ["heading"] };
+const ariaAtStates = { checked: ["checked", true], "not checked": ["checked", false], unchecked: ["checked", false], "partially checked": ["checked", "mixed"], mixed: ["checked", "mixed"],
+  expanded: ["expanded", true], collapsed: ["expanded", false], pressed: ["pressed", true], "not pressed": ["pressed", false], selected: ["selected", true],
+  on: ["checked", true], off: ["checked", false], required: ["required", true], invalid: ["invalid", true], disabled: ["disabled", true] };
+
+// What the person confirmed was conveyed (name, role, states), as the facts a page audit would read from
+// the browser. Only assertions the person marked as passed are used, so every fact is true of the speech.
+export function heardStep(human) {
+  const step = { name: "", role: null, popup: false, states: {} };
+  for (const { text, passed } of human?.assertions ?? []) {
+    if (passed !== true) continue;
+    const statement = text.split("|")[0];
+    const quoted = [...statement.matchAll(/'([^']+)'/g)].map(([, value]) => value.trim());
+    if (!quoted.length) continue;
+    if (/^name\b/i.test(statement)) step.name = quoted[0];
+    else if (/^role\b/i.test(statement) && ariaAtRoles[quoted[0].toLowerCase()]) [step.role, step.popup = false] = ariaAtRoles[quoted[0].toLowerCase()];
+    else if (/\bstate\b/i.test(statement)) for (const term of quoted) if (ariaAtStates[term.toLowerCase()]) step.states[ariaAtStates[term.toLowerCase()][0]] = ariaAtStates[term.toLowerCase()][1];
+  }
+  if (step.role === "switch" && "checked" in step.states === false && step.states.pressed !== undefined) step.states.checked = step.states.pressed;
+  return step.role || step.name ? step : null;
+}
+
+// The checks on heard speech, run on ARIA-AT's examples, which are built to be correct. Every finding on
+// the person's own output, or on the capture of a scenario the person confirmed, is a false alarm.
+export function heardCheckSummary(rows) {
+  const count = (list) => list.reduce((totals, { rule }) => ({ ...totals, [rule]: (totals[rule] ?? 0) + 1 }), {});
+  const onHuman = [];
+  const onCapture = [];
+  let checked = 0;
+  for (const row of rows) {
+    const step = row.human && heardStep(row.human);
+    if (!step) continue;
+    checked++;
+    for (const finding of heardFindings({ ...step, speech: row.human.output })) onHuman.push({ ...finding, row });
+    if (row.captured.length) for (const finding of heardFindings({ ...step, speech: maximalPhrases(row.captured).join(" ") })) onCapture.push({ ...finding, row });
+  }
+  return { checked, onHuman: onHuman.length, onCapture: onCapture.length, onHumanByRule: count(onHuman), onCaptureByRule: count(onCapture), examples: [...onHuman.map((item) => ["person", item]), ...onCapture.map((item) => ["capture", item])] };
 }
 
 const ratio = (part, whole) => (whole ? part / whole : null);
@@ -380,6 +368,10 @@ export function summarizeAccuracy(allRows) {
     disagreementsFromCapture: fromCaptureOnly,
     disagreementsOnOwnOutput: disagreements.length - fromCaptureOnly,
     falseAlarmsOnCapture: falseAlarms.length,
+    ...(() => {
+      const heard = heardCheckSummary(measured);
+      return { heardChecked: heard.checked, heardFlagsOnHumanOutput: heard.onHuman, heardFlagsOnCapture: heard.onCapture, heardFlagsByRule: { person: heard.onHumanByRule, capture: heard.onCaptureByRule } };
+    })(),
   };
 }
 
@@ -387,7 +379,7 @@ export function markdownReport({ at, summary, rows, meta }) {
   const lines = [
     `## ARIA-AT accuracy: ${at === "nvda" ? "NVDA" : "VoiceOver"}${meta.browserName ? ` with ${meta.browserName}` : ""}`,
     "",
-    `Compared with human results from ${meta.reports} final ARIA-AT reports (${meta.source}). ${meta.browser}.`,
+    `Compared with human results from ${meta.reports} final ARIA-AT reports (${meta.source}). ${meta.browser}.${meta.setup ? ` Screen reader: ${setupLine(meta.setup)}.` : ""}`,
     "",
     "| Measure | Result |",
     "| --- | --- |",
@@ -405,6 +397,8 @@ export function markdownReport({ at, summary, rows, meta }) {
     `| Disagreements already on the person's own output (their verdict or the phrase check) | ${summary.disagreementsOnOwnOutput} |`,
     `| Assertions left out because ARIA-AT marks them optional or excluded for that key | ${summary.notScored} |`,
     `| Scenarios that failed to run | ${summary.errors} |`,
+    `| Page-audit speech checks that flag ARIA-AT's correct examples, on the person's output | ${summary.heardFlagsOnHumanOutput} of ${summary.heardChecked} scenarios |`,
+    `| Page-audit speech checks that flag ARIA-AT's correct examples, on the automated capture | ${summary.heardFlagsOnCapture} of ${summary.heardChecked} scenarios |`,
     "",
     "<details><summary>Lowest agreement</summary>",
     "",
@@ -575,6 +569,7 @@ async function main() {
   });
   const rows = [];
   let browserName = "";
+  let setup = null;
   const flat = (text) => text.replace(/\s+/g, " ").trim();
   const runAll = async (runOne) => {
     for (const [index, scenario] of queue.entries()) {
@@ -613,6 +608,7 @@ async function main() {
         await reader.start();
         await safari.start();
         browserName = `Safari ${safari.version}`;
+        setup = await readerSetup("voiceover");
         await verifySafariCapture(safari, reader, server.url);
         // VoiceOver speaks a group or table name as a separate, later phrase, so it waits longer for quiet.
         const safariTiming = { ...timing, quietMs: Math.max(timing.quietMs, 1800), maxMs: Math.max(timing.maxMs, 8000) };
@@ -627,6 +623,7 @@ async function main() {
       try {
         const { browser, reader } = await session.open();
         browserName = `${values.browser === "webkit" ? "Playwright WebKit" : "Chromium"} ${browser.version()}`;
+        if (values.reader !== "virtual") setup = await readerSetup(at);
         await verifyCapture(browser, reader, { speechMs: 6000 });
         const context = await browser.newContext({ locale: "en-US" });
         const page = await context.newPage();
@@ -641,7 +638,7 @@ async function main() {
   }
 
   if (ai.model) await judgeWithAi(rows, ai, at, Number(values["ai-batch"]));
-  const meta = { reports: new Set(queue.map(({ human: item }) => item.reportId)).size, source: ariaAtEndpoint, browser: `Run with ${browserName}; ARIA-AT ${at === "nvda" ? "NVDA results use Chrome" : "VoiceOver results mostly use Safari"}` };
+  const meta = { setup, reports: new Set(queue.map(({ human: item }) => item.reportId)).size, source: ariaAtEndpoint, browser: `Run with ${browserName}; ARIA-AT ${at === "nvda" ? "NVDA results use Chrome" : "VoiceOver results mostly use Safari"}` };
   const label = values.reader === "virtual" ? `${at}-virtual` : values.browser === "chromium" ? at : `${at}-${values.browser}`;
   const summary = await finish({ at, label, rows, meta, browserName, output: values.output });
   process.exitCode = summary.captured === 0 ? 2 : 0;
@@ -676,6 +673,9 @@ async function finish({ at, label, rows, meta, browserName, output, ai = null })
     for (const item of row.assertions.filter((entry) => entry.scored !== false && typeof entry.fromCapture === "boolean" && entry.fromCapture !== entry.human)) {
       console.log(`DISAGREE ${at} | ${row.directory} | ${row.title} | ${item.text} | person: ${item.human} | phrase check on their output: ${item.fromHumanOutput} | on capture: ${item.fromCapture} | AI: ${item.fromAi} | person heard: ${withoutHints(row.human.output).replace(/\s+/g, " ")} | captured: ${row.captured.join(" / ").replace(/\s+/g, " ")}`);
     }
+  }
+  for (const [source, { row, rule, summary: said }] of heardCheckSummary(rows.filter((row) => row.human)).examples) {
+    console.log(`HEARD_FLAG ${at} | ${source} | ${rule} | ${row.directory} | ${row.title} | ${row.key} | ${said.replace(/\s+/g, " ")}`);
   }
   return summary;
 }

@@ -12,6 +12,8 @@ export { evidenceMode };
 import { readJson, targetUrl, writeJson } from "./files.mjs";
 import { roles, sessionForRole } from "./sign-in.mjs";
 import { readThrough } from "./reading-order.mjs";
+import { pressRules } from "./heard-press.mjs";
+import { setupLine } from "./screen-readers.mjs";
 import { writeHtmlReport } from "./reporting.mjs";
 import { issueList } from "./issues.mjs";
 import { writeIssueReport } from "./issue-report.mjs";
@@ -115,6 +117,45 @@ export function chosenReader(values, platform = process.platform) {
   return { darwin: "VoiceOver", win32: "NVDA" }[platform] ?? null;
 }
 
+// A count option that may be 0, to turn a pass off.
+function countOrZero(values, name, most) {
+  const value = Number(values[name]);
+  if (!Number.isInteger(value) || value < 0 || value > most) throw new Error(`--${name} must be 0–${most}.`);
+  return value;
+}
+
+// The scan's findings that the screen reader can confirm by pressing the control again: each one names
+// the control it pressed. Their place in the list lets the verdict find them again.
+export function pressable(run, most = 10) {
+  return (run?.checks ?? []).flatMap((check, ref) => (check.pressedTarget && pressRules[check.id]
+    ? [{ rule: check.id, pressedTarget: check.pressedTarget, messageText: check.messageText ?? null, ref,
+      label: check.pressedTarget === JSON.parse(check.selector ?? "[]")[0] && check.computed?.name ? `"${check.computed.name.slice(0, 60)}"` : `the control at ${check.pressedTarget}` }] : [])).slice(0, most);
+}
+
+// What the reader heard decides the scan's guess: a finding it announced is dropped, and one it stayed
+// silent on is confirmed as a failure with what it said.
+export function applyPressVerdicts(scan, spoken, readerName) {
+  const dropped = [];
+  for (const heard of spoken?.pressHeard ?? []) {
+    const check = typeof heard.ref === "number" ? scan.checks[heard.ref] : null;
+    if (!check || check.id !== heard.rule || !heard.verdict) continue;
+    if (heard.verdict === "announced") {
+      check.clearedBy = readerName;
+      dropped.push(check);
+    } else if (heard.verdict === "silent") {
+      check.heard = [heard.speech];
+      check.confirmedBy = readerName;
+      check.summary = `${check.summary} ${readerName} said "${heard.speech.slice(0, 120)}" after the press, and nothing about it.`;
+      check.result = "fail";
+      check.issueType = "Violation";
+    }
+  }
+  if (!dropped.length) return 0;
+  scan.checks = scan.checks.filter((check) => !check.clearedBy);
+  scan.review.push(`${readerName} announced ${dropped.length === 1 ? "a change" : `${dropped.length} changes`} that the scan expected to be silent, so ${dropped.length === 1 ? "that finding was" : "those findings were"} dropped: ${dropped.map((check) => check.id).join(", ")}.`);
+  return dropped.length;
+}
+
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, allowNegative: true, options: {
     url: { type: "string" }, output: { type: "string", default: "results/auto" }, approve: { type: "boolean" },
@@ -122,7 +163,7 @@ async function main() {
     "look-only": { type: "boolean" }, "submit-empty-forms": { type: "boolean" }, voiceover: { type: "boolean" }, nvda: { type: "boolean" }, "screen-reader": { type: "boolean" }, items: { type: "string", default: "200" },
     role: { type: "string" }, "signed-out": { type: "boolean" }, "storage-state": { type: "string" }, "sign-in": { type: "boolean" }, "landing-ready": { type: "string" }, "test-site": { type: "string" },
     "private-evidence": { type: "boolean" }, "masked-evidence": { type: "boolean" }, "keep-cookies": { type: "boolean" }, "deny-permissions": { type: "boolean" },
-    waivers: { type: "string" },
+    waivers: { type: "string" }, "tab-stops": { type: "string", default: "60" }, "press-toggles": { type: "string", default: "12" },
     explore: { type: "string" }, "explore-seed": { type: "string" }, "aria-baselines": { type: "string" }, "update-aria-baselines": { type: "boolean" }, "ai-judgment": { type: "boolean" },
   } });
   if (positionals.length > 1) throw new Error(`Give one page to start from, not ${positionals.length}: ${positionals.join(" ")}`);
@@ -146,6 +187,9 @@ async function main() {
   const url = targetUrl(values.url);
   const [limit, perSection, items] = [wholeNumber(values, "max-pages", 200), wholeNumber(values, "per-section", 50), wholeNumber(values, "items", 2000)];
   const readPages = values["read-pages"] === "all" ? limit : wholeNumber(values, "read-pages", 200);
+  // At each page the reader reads, it also listens at each Tab stop and after pressing toggles and the
+  // controls the scan found silent. 0 turns either pass off.
+  const [tabStops, pressToggles] = [countOrZero(values, "tab-stops", 300), countOrZero(values, "press-toggles", 50)];
   if (values["sign-in"] && values["storage-state"]) throw new Error("Use --sign-in or --storage-state, not both.");
   if (values["signed-out"] && (values.role || values["sign-in"] || values["storage-state"])) throw new Error("--signed-out cannot be used with --role, --sign-in, or --storage-state.");
   values.role = defaultRole(values, process.env, url);
@@ -207,11 +251,16 @@ async function main() {
   // minute or more a page, so only the first pages found (the start page first) are read.
   const spoken = [];
   let readerProblem = null;
+  let [heardDropped, heardConfirmed] = [0, 0];
   if (listen) {
     for (const [index, page] of found.pages.slice(0, readPages).entries()) {
       if (runs[index].result === "blocked") continue;
       const address = new URL(page.url);
-      const run = await readThrough({ ...common, url: address, target: address.origin + address.pathname, source: join(folder, `spoken-${index + 1}.json`), limit: items });
+      const presses = pressable(runs[index]);
+      const run = await readThrough({ ...common, url: address, target: address.origin + address.pathname, source: join(folder, `spoken-${index + 1}.json`), limit: items,
+        tabStops, presses, stateLimit: interact ? pressToggles : 0 });
+      heardDropped += applyPressVerdicts(runs[index], run, readerName);
+      heardConfirmed += runs[index].checks.filter((check) => check.confirmedBy).length;
       run.case = `${runs[index].case} read by ${readerName}`;
       run.page = runs[index].case;
       spoken[index] = run;
@@ -265,7 +314,7 @@ async function main() {
   const alike = runs.reduce((total, run) => total + (run.interaction?.alike ?? 0), 0);
   const notes = [
     ...(interact ? [`Pressed ${pressed} controls, including clickable divs, tabs, switches, and the controls inside menus and dialogs they opened, and scanned ${opened} menus, dialogs, and panels that appeared. Controls named like Delete, Send, Sign out, or Pay were never pressed, and every request that could change data was blocked.${alike ? ` ${alike} controls that look like one already pressed (the same button on every row) were not pressed again.` : ""}`] : ["Nothing was pressed (--look-only), so content behind menus, tabs, and dialogs is untested."]),
-    ...(listen ? [readerProblem ? `${readerName} could not read the pages: ${readerProblem} Run npx deque-a11y-auditor doctor for the setup steps.` : `${readerName} read ${plural(read.length, "page")}${found.pages.length > read.length ? ` of ${found.pages.length}; add --read-pages all to read every page` : ""}.`]
+    ...(listen ? [readerProblem ? `${readerName} could not read the pages: ${readerProblem} Run npx deque-a11y-auditor doctor for the setup steps.` : `${readerName} read ${plural(read.length, "page")}${found.pages.length > read.length ? ` of ${found.pages.length}; add --read-pages all to read every page` : ""}${tabStops ? `, listened at up to ${tabStops} Tab stops on each` : ""}${interact && pressToggles ? `, and pressed up to ${pressToggles} toggles on each and the controls the scan found silent, listening to what followed` : ""}.${heardDropped ? ` ${heardDropped} scan ${heardDropped === 1 ? "finding was" : "findings were"} dropped because ${readerName} did announce the change.` : ""}${heardConfirmed ? ` ${heardConfirmed} ${heardConfirmed === 1 ? "was" : "were"} confirmed because ${readerName} stayed silent.` : ""}${read[0]?.readerSetup ? ` Setup: ${setupLine(read[0].readerSetup)}.` : ""}`]
       : [process.platform === "darwin" || process.platform === "win32" ? "No screen reader was used (--no-screen-reader)." : "No screen reader was used: VoiceOver needs a Mac and NVDA needs Windows."]),
     ...(evidence === "private" ? ["Evidence is private: page names, text, and code are replaced with fingerprints. For readable evidence on a test account, add --masked-evidence or set A11Y_EVIDENCE=masked in .env."] : []),
     ...(approved ? [] : ["No behavior has been approved yet. Check the Tab order and announcements once, then run with --approve to be told when they change."]),

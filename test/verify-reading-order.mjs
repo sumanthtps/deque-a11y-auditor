@@ -61,8 +61,8 @@ if (native) {
     faulty: ["Moisturise", "Exfoliate", "Cleanse"].map((text) => step(text, "float:right;width:33%")).join("") + '<p style="clear:both" aria-hidden="true">Ten minutes remaining</p><div aria-hidden="true"><button>Mute</button></div><button style="width:40px;height:24px"></button><p>The end</p>',
     corrected: `<div style="display:flex">${["Cleanse", "Exfoliate", "Moisturise"].map((text) => step(text, "width:33%")).join("")}</div><p>Ten minutes remaining</p><button>Mute</button><button>Inbox <span>3</span></button><p>The end</p>`,
   };
-  // VoiceOver gives positions, so it also finds the reversed row. NVDA gives text only, so it finds the rest.
-  const expected = [...(positions ? [["sr-reading-jump", 2]] : []), ["sr-control-not-read", 1], ["sr-read-without-name", 1], ["sr-text-not-read", 1]];
+  // VoiceOver gives positions. NVDA gives text only, so its items are placed by their words, which still finds the reversed row.
+  const expected = [["sr-reading-jump", 2], ["sr-control-not-read", 1], ["sr-read-without-name", 1], ["sr-text-not-read", 1]];
   try {
     await reader.start();
     for (const [name, body] of Object.entries(pages)) {

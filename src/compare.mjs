@@ -10,6 +10,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { writeJson } from "./files.mjs";
+import { setupChange } from "./screen-readers.mjs";
 
 // What a person would act on: the results the Excel workbook lists, plus what could not be decided.
 export const comparedResults = ["fail", "needs-review", "advisory", "inconclusive"];
@@ -93,8 +94,10 @@ export function compareRuns(baselineRuns, currentRuns) {
     // The report marks new findings; a mark left by an earlier comparison, or by auto, would mislead.
     for (const check of run.checks ?? []) if (check.change === "new") delete check.change;
     for (const check of added) check.change = "new";
+    // Speech depends on the reader's version and settings, so a changed setup is said beside the findings.
+    const setup = setupChange(old.readerSetup, run.readerSetup);
     journeys.push({
-      ...base, baselineResult: old.result ?? null, status: "compared",
+      ...base, baselineResult: old.result ?? null, status: "compared", ...(setup && { setupChanged: setup }),
       new: added.map((check) => describe(check, run)),
       fixed: fixed.map((check) => describe(check, old)),
       open: open.map(({ check, was }) => ({ ...describe(check, run), ...(was !== check.result && { was }) })),
@@ -113,6 +116,7 @@ export function compareRuns(baselineRuns, currentRuns) {
       notComparable: journeys.filter(({ status }) => status === "not-comparable").length,
       onlyBaseline: journeys.filter(({ status }) => status === "only-baseline").length,
       onlyCurrent: journeys.filter(({ status }) => status === "only-current").length,
+      setupChanged: journeys.filter(({ setupChanged }) => setupChanged).length,
     },
     journeys,
   };
@@ -156,7 +160,8 @@ export function sentence({ counts }) {
     counts.onlyBaseline && `${counts.onlyBaseline} only in the baseline`,
     counts.onlyCurrent && `${counts.onlyCurrent} only in the current run`,
   ].filter(Boolean);
-  return `${parts.join(", ")} across ${counts.compared} ${counts.compared === 1 ? "journey" : "journeys"}${skipped.length ? `; ${skipped.join(", ")}` : ""}.`;
+  const setup = counts.setupChanged ? ` ${counts.setupChanged} ${counts.setupChanged === 1 ? "journey ran" : "journeys ran"} with a different screen reader version or settings, so some of their speech can differ for that reason.` : "";
+  return `${parts.join(", ")} across ${counts.compared} ${counts.compared === 1 ? "journey" : "journeys"}${skipped.length ? `; ${skipped.join(", ")}` : ""}.${setup}`;
 }
 
 // Compares two saved runs and writes compare.json and compare.html (the current run's report, with new

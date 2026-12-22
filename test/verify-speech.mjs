@@ -67,6 +67,8 @@ const interactRules = ["sr-change-silent", "sr-message-silent", "nav-ambiguous-l
   "sr-inconsistent-name", "sr-repeated-title", "sr-captions-incomplete",
   // Needs veraPDF, so its report reading is unit-tested instead (test/pdf-check.test.mjs).
   "pdf-not-accessible",
+  // Decided from what VoiceOver or NVDA said: seeded in fixtures/heard.html (test/verify-heard.mjs --native) and unit-tested in test/heard-checks.test.mjs.
+  "sr-tab-silent", "sr-name-not-heard", "sr-label-not-heard", "sr-state-not-heard", "sr-role-in-name", "sr-said-twice", "sr-developer-text", "sr-change-not-heard",
   // AI findings are measured against expert verdicts by src/judgment-agreement.mjs instead.
   ...Object.keys(speechRules).filter((rule) => speechRules[rule].ai), "sr-reading-jump", "sr-text-not-read", "sr-control-not-read", "sr-read-without-name", "sr-image-not-read", ...Object.keys(speechRules).filter((rule) => rule.startsWith("kb-")), ...Object.keys(patterns).map((key) => key.split(" ")[0])];
 const browser = await chromium.launch();
