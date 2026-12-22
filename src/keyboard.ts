@@ -42,7 +42,7 @@ export interface MissedStop {
 }
 
 // What the page checks pass on: a finding still to be recorded, with the frame it was found in.
-type KeyboardFinding = Omit<PageFinding, "targets"> & { targets: (string | string[])[] };
+type KeyboardFinding = PageFinding;
 
 // The keyboard pass: Tab from the top of the page to the end, and look at every stop.
 const controls = "a[href],button,input:not([type=hidden]),select,textarea,summary,[contenteditable=true],[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=combobox],[role=textbox],[role=slider],[role=spinbutton]";
@@ -392,7 +392,7 @@ export async function keyboardMarkup(page: Page) {
     window.axe.setup(document);
     const facts = (elements: HTMLElement[]) => ({ targets: elements.slice(0, 10).map((element: HTMLElement) => window.axe.utils.getSelector(element)), html: (elements[0].cloneNode(false) as Element).outerHTML.slice(0, 1200), count: elements.length,
       computed: { name: window.axe.commons.text.accessibleText(elements[0]), role: window.axe.commons.aria.getRole(elements[0]) } });
-    const result: (Omit<Finding, "targets"> & { targets: string[] })[] = [];
+    const result: Finding[] = [];
     // In Chrome and Safari on a Mac an access key is Control+Option plus the key: VoiceOver's own modifier.
     // In Chrome and Edge on Windows it is Alt plus the key, and Alt+D, Alt+E, and Alt+F belong to the browser.
     const letters = keys.map((element) => element.accessKey).slice(0, 8);

@@ -75,7 +75,7 @@ async function placeOf(locator: Locator | null) {
   return locator.evaluate((element) => {
     const path: string[] = [];
     // Inside a dialog or menu, the position starts at what was opened, because its place on the page varies.
-    for (let item: Element = element; item?.parentElement && !window.__opened?.includes(item); item = item.parentElement) path.unshift(`${item.localName}:${[...item.parentElement.children].indexOf(item)}`);
+    for (let item: Element = element; item?.parentElement && !window.__opened?.includes(item as HTMLElement); item = item.parentElement) path.unshift(`${item.localName}:${[...item.parentElement.children].indexOf(item)}`);
     return path.join(">");
   }, undefined, { timeout: 1000 }).catch(() => null);
 }
