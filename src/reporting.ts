@@ -284,7 +284,7 @@ function videoSection(run: Run, source: string, prefix: string, outputDir: strin
   const seek = (at: number) => `<button type="button" class="seek" data-player="${prefix}-player" data-at="${(at / 1000).toFixed(2)}">${shortClock(at)}</button>`;
   // A journey pairs each step with what was heard; a scan lists its phases with what was found in each.
   const moments: (Cue & { chapter?: boolean; caption?: string })[] = video.byStep === false
-    ? [...(video.chapters ?? []).map((cue): Cue & { chapter?: boolean } => ({ ...cue, chapter: true })), ...(video.captions ?? [])].sort((a, b) => a.start - b.start || Number(b.chapter ?? false) - Number(a.chapter ?? false))
+    ? ([...(video.chapters ?? []).map((cue) => ({ ...cue, chapter: true })), ...(video.captions ?? [])] as (Cue & { chapter?: boolean })[]).sort((a, b) => a.start - b.start || Number(b.chapter ?? false) - Number(a.chapter ?? false))
     : (video.chapters ?? []).map((cue, number) => ({ ...cue, caption: video.captions?.[number]?.text }));
   const items = moments.slice(0, 400).map((cue) => `<li${cue.chapter ? ' class="phase"' : ""}>${seek(cue.start)} <span>${cue.chapter ? `<strong>${escape(cue.text)}</strong>` : escape(cue.text)}</span>${cue.caption ? `<span class="quiet"> ${escape(cue.caption)}</span>` : ""}</li>`).join("");
   const megabytes = (video.bytes / 1048576).toFixed(1);

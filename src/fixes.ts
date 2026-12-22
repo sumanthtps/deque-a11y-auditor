@@ -1,6 +1,6 @@
 import axe from "axe-core";
 import type { Page } from "playwright";
-import type { Check } from "./types.ts";
+import type { Check, SuggestedFix } from "./types.ts";
 
 // Suggested fixes: for each finding, the change to the element's own code, filled in with what the
 // auditor saw, so a developer can apply it without working it out. Fixes come from fixed templates per
@@ -8,13 +8,13 @@ import type { Check } from "./types.ts";
 // to the page and runs the rule again (verifyFixes), and the fix says whether the rule then passed.
 
 // The opening tag of an element, its tag name, and its attributes.
-export function startTag(html: string) {
+export function startTag(html: string | null | undefined) {
   const match = /^\s*<([a-z][\w-]*)([^>]*)>/i.exec(html ?? "");
   if (!match) return null;
-  const attributes = {};
+  const attributes: Record<string, string> = {};
   for (const [, name, , double, single, bare] of match[2].matchAll(/([^\s=\/]+)(\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) attributes[name.toLowerCase()] = decode(double ?? single ?? bare ?? "");
   const tag = match[1].toLowerCase();
-  const rest = html.slice(match[0].length);
+  const rest = html!.slice(match[0].length);
   // The element's own content, kept as written, so a fix never drops options, images or icons.
   // Source code is cut at 600 characters, so content without its closing tag is not complete.
   const closing = new RegExp(`</${tag}\\s*>\\s*$`, "i");
@@ -23,32 +23,33 @@ export function startTag(html: string) {
 }
 
 // outerHTML and axe give attribute values with entities, which buildTag would encode a second time.
-function decode(value) {
-  return value.replace(/&(amp|quot|apos|lt|gt|#39|#x27);/gi, (entity, name) => ({ amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", "#39": "'", "#x27": "'" })[name.toLowerCase()] ?? entity);
+const entities: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", "#39": "'", "#x27": "'" };
+function decode(value: string) {
+  return value.replace(/&(amp|quot|apos|lt|gt|#39|#x27);/gi, (entity, name: string) => entities[name.toLowerCase()] ?? entity);
 }
 
-const quote = (value) => String(value).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+const quote = (value: unknown) => String(value).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 
-export function buildTag(tag, attributes, inner = null) {
+export function buildTag(tag: string | undefined, attributes: Record<string, string | undefined | null>, inner: string | null = null) {
   const parts = Object.entries(attributes).filter(([, value]) => value !== undefined && value !== null).map(([name, value]) => (value === "" ? name : `${name}="${quote(value)}"`));
   const open = `<${tag}${parts.length ? ` ${parts.join(" ")}` : ""}>`;
-  return ["input", "img", "br", "hr", "meta", "link", "source"].includes(tag) ? open : `${open}${inner ?? ""}</${tag}>`;
+  return ["input", "img", "br", "hr", "meta", "link", "source"].includes(tag ?? "") ? open : `${open}${inner ?? ""}</${tag}>`;
 }
 
-const visibleFrom = (summary: string) => /visible label "([^"]+)"/i.exec(summary ?? "")?.[1] ?? /"([^"]+)" is not in what was announced/i.exec(summary ?? "")?.[1] ?? null;
+const visibleFrom = (summary: string | null | undefined) => /visible label "([^"]+)"/i.exec(summary ?? "")?.[1] ?? /"([^"]+)" is not in what was announced/i.exec(summary ?? "")?.[1] ?? null;
 
 // Returns { explanation, before, after, language } or null when the written guidance is the best help.
-export function suggestFix(check: Check) {
+export function suggestFix(check: Check): SuggestedFix | null {
   const id = check.id ?? check.rule?.id ?? "";
   const element = startTag(check.sourceCode);
-  const attributes = { ...(element?.attributes ?? {}) };
+  const attributes: Record<string, string | undefined> = { ...(element?.attributes ?? {}) };
   const before = check.sourceCode ? check.sourceCode.split("\n")[0].slice(0, 600) : null;
   const tag = element?.tag;
   const inner = element?.text ?? "";
   const content = element?.inner ?? quote(inner);
-  const withAttributes = (changes, text = content) => buildTag(tag, { ...attributes, ...changes }, text);
+  const withAttributes = (changes: Record<string, string | undefined>, text = content) => buildTag(tag, { ...attributes, ...changes }, text);
 
-  if (["label", "select-name", "sr-read-without-name"].includes(id) && ["input", "select", "textarea"].includes(tag)) {
+  if (["label", "select-name", "sr-read-without-name"].includes(id) && ["input", "select", "textarea"].includes(tag ?? "")) {
     const fieldId = attributes.id || attributes.name || "field-1";
     return { explanation: "Give the field a visible label tied to it with for and id. Replace the label text with what the field is for.", before, after: `<label for="${quote(fieldId)}">What this field is for</label>\n${withAttributes({ id: fieldId })}`, language: "html", template: "label-for" };
   }
@@ -128,15 +129,15 @@ export async function verifyFixes(page: Page, checks: Check[], { limit = 25 } = 
   if (!candidates.length) return;
   if (!await page.evaluate(() => Boolean(window.axe?.run))) await page.evaluate(axe.source);
   for (const check of candidates) {
-    let target;
+    let target: string | null;
     try {
-      const parsed = JSON.parse(check.selector);
+      const parsed: unknown = JSON.parse(check.selector!);
       target = Array.isArray(parsed) && parsed.length === 1 && typeof parsed[0] === "string" ? parsed[0] : null;
     } catch {
       target = null;
     }
     if (!target) continue;
-    check.suggestedFix.verified = await page.evaluate(async ({ selector, after, rule }) => {
+    check.suggestedFix!.verified = await page.evaluate(async ({ selector, after, rule }) => {
       const element = document.querySelector<HTMLElement>(selector);
       if (!element || !window.axe) return null;
       const template = document.createElement("template");
@@ -146,7 +147,7 @@ export async function verifyFixes(page: Page, checks: Check[], { limit = 25 } = 
       element.replaceWith(placeholder);
       placeholder.after(...added);
       try {
-        const nodes = added.filter((node) => node.nodeType === Node.ELEMENT_NODE);
+        const nodes = added.filter((node): node is Element => node.nodeType === Node.ELEMENT_NODE);
         const result = await window.axe.run({ include: nodes }, { runOnly: [rule], resultTypes: ["violations"] });
         return result.violations.length === 0;
       } catch {
@@ -155,6 +156,6 @@ export async function verifyFixes(page: Page, checks: Check[], { limit = 25 } = 
         for (const node of added) node.remove();
         placeholder.replaceWith(element);
       }
-    }, { selector: target, after: check.suggestedFix.after, rule: check.id }).catch(() => null);
+    }, { selector: target, after: check.suggestedFix!.after, rule: check.id }).catch(() => null);
   }
 }

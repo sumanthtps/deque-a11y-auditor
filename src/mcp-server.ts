@@ -230,7 +230,7 @@ export function findingsOf(json: Run | Run[], { results = [...findingResults], l
     checkpoint: check.checkpoint ?? null,
     selector: shorten(check.selector, 200),
     summary: shorten(check.reason ?? check.summary ?? check.rule?.help),
-    fix: check.suggestedFix ? { explanation: check.suggestedFix.explanation, after: shorten(check.suggestedFix.after as string | null | undefined, 600), verified: check.suggestedFix.verified ?? null } : null,
+    fix: check.suggestedFix ? { explanation: check.suggestedFix.explanation, after: shorten(check.suggestedFix.after, 600), verified: check.suggestedFix.verified ?? null } : null,
     step: check.step ?? null,
     ...(guidedQuestion(check) ? { guided: { question: guidedQuestion(check)!.question, answer: check.guided?.answer ?? null, note: check.guided?.note ?? null } } : {}),
   })));

@@ -86,10 +86,15 @@ export interface Check {
   [extra: string]: unknown;
 }
 
+// A fix for a finding, filled in from a template with what the auditor saw (fixes.ts).
 export interface SuggestedFix {
-  summary: string;
-  steps?: string[];
-  code?: string | null;
+  explanation: string;
+  before: string | null;
+  after: string;
+  language: string;
+  template: string;
+  // Whether the rule passed once discovery applied the fix to the page; null when it could not tell.
+  verified?: boolean | null;
   [extra: string]: unknown;
 }
 
