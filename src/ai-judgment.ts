@@ -10,10 +10,13 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { generateJson, mapLimit } from "./ai-models.ts";
+import type { AiSetup } from "./ai-models.ts";
 import type { Page } from "playwright";
 import { messageOf } from "./files.ts";
 
-export const judgmentKinds = {
+export type JudgmentKind = "image" | "link" | "heading" | "label";
+
+export const judgmentKinds: Record<JudgmentKind, { rule: string; checkpoint: string; question: string; rubric: string[] }> = {
   image: {
     rule: "ai-alt-text", checkpoint: "1.1.1.b",
     question: "Does the text alternative give the information or function of the image, as it appears in its context?",
@@ -44,13 +47,31 @@ const verdictItem = z.strictObject({
   confidence: z.number().min(0).max(1),
 });
 const answerSchema = z.strictObject({ items: z.array(verdictItem) });
+export type JudgmentVerdict = z.infer<typeof verdictItem>;
+
+// One thing on the page for the model to judge, with the text around it.
+export interface JudgmentItem {
+  kind: JudgmentKind;
+  name: string;
+  target: string;
+  context?: string;
+  heading?: string;
+  href?: string;
+  field?: string;
+}
+
+export interface JudgmentResult {
+  item: JudgmentItem;
+  verdict: JudgmentVerdict | null;
+  error?: string;
+}
 
 // Runs in the page: every image, link or control, heading, and field label that a person would judge,
 // with the text around it.
-function collect(kinds) {
+function collect(kinds: string[]) {
   const shown = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
     && element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().height > 0;
-  const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+  const clean = (value: string | null | undefined) => String(value ?? "").replace(/\s+/g, " ").trim();
   const name = (element: HTMLElement) => clean(window.axe.commons.text.accessibleText(element));
   const selector = (element: HTMLElement) => window.axe.utils.getSelector(element);
   const around = (element: HTMLElement) => clean((element.closest<HTMLElement>("p,li,td,th,figure,dd,blockquote,label,fieldset") ?? element.parentElement)?.innerText).slice(0, 300);
@@ -59,7 +80,7 @@ function collect(kinds) {
     return clean(all.at(-1)?.innerText).slice(0, 120);
   };
   window.axe.setup(document);
-  const items = [];
+  const items: JudgmentItem[] = [];
   try {
     if (kinds.includes("image")) {
       for (const element of document.querySelectorAll<HTMLElement>("img,[role=img],svg[aria-label],input[type=image]")) {
@@ -86,7 +107,7 @@ function collect(kinds) {
         const text = name(element) || clean(element.innerText);
         if (!text) continue;
         let following = "";
-        for (let next = element.nextElementSibling; next && following.length < 300 && !next.matches("h1,h2,h3,h4,h5,h6,[role=heading]"); next = next.nextElementSibling) following += ` ${clean(next.innerText)}`;
+        for (let next = element.nextElementSibling; next && following.length < 300 && !next.matches("h1,h2,h3,h4,h5,h6,[role=heading]"); next = next.nextElementSibling) following += ` ${clean((next as HTMLElement).innerText)}`;
         if (!following.trim()) following = clean(element.parentElement?.innerText).replace(text, "").slice(0, 300);
         items.push({ kind: "heading", name: text, context: following.trim().slice(0, 300), target: selector(element) });
       }
@@ -105,12 +126,12 @@ function collect(kinds) {
   return items.slice(0, 80);
 }
 
-export async function judgmentItems(page: Page, kinds = Object.keys(judgmentKinds)) {
+export async function judgmentItems(page: Page, kinds: string[] = Object.keys(judgmentKinds)) {
   if (!await page.evaluate(() => Boolean(window.axe))) await page.evaluate((await import("axe-core")).default.source);
   return page.evaluate(collect, kinds);
 }
 
-const system = (kind: string) => [
+const system = (kind: JudgmentKind) => [
   `You review web content for accessibility like an experienced tester. ${judgmentKinds[kind].question}`,
   "Judge each item on its own, in its context. Answer descriptive true when it is fine, false when it fails, or null when you cannot tell.",
   "Give the problem in one sentence (empty when there is none), the evidence you used (what you saw in the context or image), and how sure you are from 0 to 1.",
@@ -118,19 +139,19 @@ const system = (kind: string) => [
 ].join(" ");
 
 // Images go one per request, each with its picture; text items go several to a request.
-export async function judge(items, ai, { page = null, folder = null, batch = 6 } = {}) {
-  const groups = [];
+export async function judge(items: JudgmentItem[], ai: AiSetup, { page = null, folder = null, batch = 6 }: { page?: Page | null; folder?: string | null; batch?: number } = {}) {
+  const groups: JudgmentItem[][] = [];
   const images = items.filter((item) => item.kind === "image");
   for (const item of images) groups.push([item]);
-  for (const kind of ["link", "heading", "label"]) {
+  for (const kind of ["link", "heading", "label"] as const) {
     const list = items.filter((item) => item.kind === kind);
     for (let index = 0; index < list.length; index += batch) groups.push(list.slice(index, index + batch));
   }
   if (folder) await mkdir(folder, { recursive: true });
   let failed = 0;
-  const answers = await mapLimit(groups, ai.concurrency ?? 1, async (group) => {
+  const answers = await mapLimit(groups, ai.concurrency ?? 1, async (group): Promise<JudgmentResult[]> => {
     const kind = group[0].kind;
-    const files = [];
+    const files: string[] = [];
     if (kind === "image" && page && folder) {
       const file = join(folder, `image-${items.indexOf(group[0])}.png`);
       try {
@@ -156,8 +177,8 @@ export async function judge(items, ai, { page = null, folder = null, batch = 6 }
 }
 
 // Findings for the report: only clear failures the model is fairly sure of, marked as AI findings.
-export function judgmentFindings(results, { model, minConfidence = 0.6, agreement = {} } = {}) {
-  return results.filter(({ verdict }) => verdict?.descriptive === false && verdict.confidence >= minConfidence).map(({ item, verdict }) => {
+export function judgmentFindings(results: JudgmentResult[], { model, minConfidence = 0.6, agreement = {} }: { model: string; minConfidence?: number; agreement?: Partial<Record<string, { agreement: number; cases: number }>> }) {
+  return results.flatMap(({ item, verdict }) => (verdict?.descriptive === false && verdict.confidence >= minConfidence ? [{ item, verdict }] : [])).map(({ item, verdict }) => {
     const kind = judgmentKinds[item.kind];
     const measured = agreement[item.kind];
     return {

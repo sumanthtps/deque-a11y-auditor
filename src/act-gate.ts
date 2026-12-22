@@ -4,6 +4,7 @@
 //
 //   node src/act-gate.ts --act ../wcag-act-rules/content-assets/wcag-act-rules [--thresholds act-thresholds.json]
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
@@ -12,7 +13,7 @@ import { scanState } from "./discover.ts";
 import { messageOf } from "./files.ts";
 
 // ACT rule, what it checks, and the auditor's rules that cover it.
-export const actMap = {
+export const actMap: Record<string, { name: string; rules: string[]; interact?: boolean }> = {
   "2ee8b8": { name: "Visible label is part of accessible name", rules: ["sr-label-in-name"] },
   b20e66: { name: "Links with identical accessible names have equivalent purpose", rules: ["nav-ambiguous-links", "sr-repeated-name"] },
   "80af7b": { name: "Focusable element has no keyboard trap", rules: ["kb-trap"] },
@@ -23,8 +24,26 @@ export const actMap = {
 };
 
 // tp, fn, fp, tn per rule, from [{ ruleId, expected, flagged }].
-export function actScores(results) {
-  const scores = {};
+export interface ActResult {
+  ruleId: string;
+  testcase?: string;
+  expected: string;
+  flagged: boolean;
+  raised?: string[];
+  error?: string | null;
+}
+
+export interface ActScore {
+  tp: number;
+  fn: number;
+  fp: number;
+  tn: number;
+  recall?: number | null;
+  falseAlarmRate?: number | null;
+}
+
+export function actScores(results: ActResult[]) {
+  const scores: Record<string, ActScore> = {};
   for (const { ruleId, expected, flagged } of results) {
     const score = (scores[ruleId] ??= { tp: 0, fn: 0, fp: 0, tn: 0 });
     if (expected === "failed") flagged ? score.tp++ : score.fn++;
@@ -37,8 +56,8 @@ export function actScores(results) {
   return scores;
 }
 
-export function actGate(scores, thresholds = {}) {
-  const failures = [];
+export function actGate(scores: Record<string, ActScore>, thresholds: Record<string, { minRecall?: number; maxFalseAlarms?: number }> = {}) {
+  const failures: string[] = [];
   for (const [ruleId, limit] of Object.entries(thresholds)) {
     const score = scores[ruleId];
     if (!score) continue;
@@ -48,14 +67,14 @@ export function actGate(scores, thresholds = {}) {
   return failures;
 }
 
-const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".mp3": "audio/mpeg", ".mp4": "video/mp4", ".webm": "video/webm", ".vtt": "text/vtt" };
+const types: Record<string, string> = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".mp3": "audio/mpeg", ".mp4": "video/mp4", ".webm": "video/webm", ".vtt": "text/vtt" };
 
 // Serves the test cases at the paths they use, /WAI/content-assets/wcag-act-rules/...
 export async function serveAct(folder: string) {
   const root = resolve(folder);
   const prefix = "/WAI/content-assets/wcag-act-rules/";
   const server = createServer(async (request, response) => {
-    let pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+    let pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
     if (pathname.startsWith(prefix)) pathname = `/${pathname.slice(prefix.length)}`;
     const path = normalize(join(root, pathname));
     if (path !== root && !path.startsWith(root + sep)) return response.writeHead(403).end();
@@ -65,18 +84,27 @@ export async function serveAct(folder: string) {
       response.writeHead(404).end();
     }
   });
-  await new Promise((done, fail) => server.once("error", fail).listen(0, "127.0.0.1", done));
-  return { url: `http://127.0.0.1:${server.address().port}${prefix}`, close: () => new Promise((done) => { server.closeAllConnections(); server.close(done); }) };
+  await new Promise<void>((done, fail) => server.once("error", fail).listen(0, "127.0.0.1", done));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}${prefix}`, close: () => new Promise<void>((done) => { server.closeAllConnections(); server.close(() => done()); }) };
+}
+
+// One entry of testcases.json in w3c/wcag-act-rules.
+interface ActTestcase {
+  ruleId: string;
+  testcaseTitle: string;
+  relativePath: string;
+  expected: string;
+  approved?: boolean;
 }
 
 async function main() {
   const { values } = parseArgs({ options: { act: { type: "string" }, thresholds: { type: "string" }, output: { type: "string", default: "results/act" }, rule: { type: "string" } } });
   if (!values.act) throw new Error("Pass --act with the path of content-assets/wcag-act-rules from a w3c/wcag-act-rules checkout.");
-  const { testcases } = JSON.parse(await readFile(join(values.act, "testcases.json"), "utf8"));
+  const { testcases }: { testcases: ActTestcase[] } = JSON.parse(await readFile(join(values.act, "testcases.json"), "utf8"));
   const wanted = testcases.filter((testcase) => actMap[testcase.ruleId] && testcase.approved !== false && (!values.rule || testcase.ruleId === values.rule));
   const server = await serveAct(values.act);
   const browser = await chromium.launch();
-  const results = [];
+  const results: ActResult[] = [];
   const output = resolve(values.output);
   await mkdir(output, { recursive: true });
   try {
@@ -84,8 +112,8 @@ async function main() {
       const { rules, interact = false } = actMap[testcase.ruleId];
       const url = new URL(testcase.relativePath, server.url);
       let flagged = false;
-      let raised = [];
-      let error = null;
+      let raised: string[] = [];
+      let error: string | null = null;
       try {
         const run = await scanState(browser, { name: testcase.testcaseTitle, actions: [] }, {
           url, target: testcase.relativePath, source: join(output, `${testcase.ruleId}-${index}.json`), browserName: "chromium",

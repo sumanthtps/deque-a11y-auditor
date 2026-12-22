@@ -102,7 +102,7 @@ async function watchFocus(page: Page) {
 }
 
 let probeIndex = 0;
-export async function verifyCapture(browser: Browser, reader: Reader, timing: Timing) {
+export async function verifyCapture(browser: Browser, reader: Reader, timing: Pick<Timing, "speechMs">) {
   const context = await browser.newContext({ locale: "en-US" });
   try {
     const page = await context.newPage();

@@ -14,13 +14,65 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { generateText, Output } from "ai";
+import type { LanguageModel, ModelMessage } from "ai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { z } from "zod";
 import { codeOf, messageOf } from "./files.ts";
 
 const exec = promisify(execFile);
 
-export const apiProviders = {
+// A model reached through an AI command line tool (claude, codex, gemini, ollama).
+export interface CliModel {
+  kind: "cli";
+  command: string;
+  tool: string;
+  modelId: string;
+  label: string;
+}
+
+// A model from the AI SDK (an API provider or an AI Gateway ID), or a command line tool.
+export type AiModel = LanguageModel | CliModel;
+
+export interface AiSetup {
+  model: AiModel;
+  label: string;
+  minIntervalMs: number;
+  concurrency: number;
+  reason?: undefined;
+}
+
+// What resolveAi returns when the AI checks cannot run: why not.
+export interface AiUnavailable {
+  reason: string;
+  model?: undefined;
+  label?: undefined;
+  minIntervalMs?: undefined;
+  concurrency?: undefined;
+}
+
+export type AiChoice = AiSetup | AiUnavailable;
+
+interface CliRequest {
+  model: string;
+  prompt: string;
+  images: string[];
+  folder: string;
+}
+
+interface CliTool {
+  label: string;
+  command: string;
+  build(request: CliRequest): { args: string[]; input: string };
+}
+
+interface Spawnable {
+  command: string;
+  args: string[];
+  cwd?: string;
+  shell?: boolean;
+}
+
+export const apiProviders: Record<string, { label: string; baseURL: string; keys: string[]; model: string; structured: boolean; minIntervalMs: number }> = {
   gemini: { label: "Google Gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/", keys: ["GEMINI_API_KEY", "GOOGLE_API_KEY"], model: "gemini-2.5-flash", structured: true, minIntervalMs: 4500 },
   groq: { label: "Groq", baseURL: "https://api.groq.com/openai/v1", keys: ["GROQ_API_KEY"], model: "llama-3.3-70b-versatile", structured: false, minIntervalMs: 2500 },
   ollama: { label: "Ollama", baseURL: "http://127.0.0.1:11434/v1", keys: [], model: "qwen2.5:7b", structured: true, minIntervalMs: 0 },
@@ -29,7 +81,7 @@ export const apiProviders = {
 // Each command gets the prompt and prints the answer. Images go in the way each tool accepts them:
 // Claude Code reads the files with its Read tool, Gemini CLI takes @file references, Codex takes -i,
 // and ollama run picks up image paths written in the prompt (vision models only).
-export const cliTools = {
+export const cliTools: Record<string, CliTool> = {
   claude: {
     label: "Claude Code CLI", command: "claude",
     // The prompt holds page text and diffs that anyone could have written, so Claude Code may only read.
@@ -63,14 +115,14 @@ export const cliTools = {
 
 // On Windows, npm installs claude, codex, and gemini as .cmd scripts, which only run through the shell.
 // The shell is used for those alone, and only with arguments that hold no shell characters.
-export function windowsCommand(command: string, args: string[], platform = process.platform) {
+export function windowsCommand(command: string, args: string[], platform: NodeJS.Platform = process.platform): Spawnable & { shell: boolean } {
   if (platform !== "win32" || /\.[a-z]+$/i.test(command)) return { command, args, shell: false };
   if (args.some((arg) => /["&|<>^%!\r\n]/.test(arg))) throw new Error(`Refusing to pass shell characters to ${command}.cmd.`);
   return { command: `${command}.cmd`, args: args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg)), shell: true };
 }
 
 async function commandExists(command: string) {
-  const attempt = async (spec) => {
+  const attempt = async (spec: Spawnable) => {
     await exec(spec.command, spec.args, { timeout: 15_000, shell: spec.shell });
     return true;
   };
@@ -82,7 +134,7 @@ async function commandExists(command: string) {
     try {
       return await attempt(windowsCommand(command, ["--version"]));
     } catch (shimError) {
-      return codeOf(shimError) !== "ENOENT" && codeOf(shimError) !== 1 ? true : false;
+      return codeOf(shimError) !== "ENOENT" && codeOf(shimError) !== "1";
     }
   }
 }
@@ -98,14 +150,14 @@ async function ollamaRunning(env: NodeJS.ProcessEnv) {
 }
 
 // How many AI calls may run at once. Free tiers with a rate limit always run one at a time.
-function withConcurrency(env: NodeJS.ProcessEnv, resolved, fallback) {
+function withConcurrency(env: NodeJS.ProcessEnv, resolved: Omit<AiSetup, "concurrency">, fallback: number): AiSetup {
   const asked = Number.parseInt(env.A11Y_AI_CONCURRENCY ?? "", 10);
   const concurrency = resolved.minIntervalMs > 0 ? 1 : Number.isInteger(asked) && asked > 0 ? Math.min(asked, 8) : fallback;
   return { ...resolved, concurrency };
 }
 
 // Returns { model, label, minIntervalMs, concurrency } or { reason } when the AI checks cannot run.
-export async function resolveAi(env = process.env, { exists = commandExists, reachable = ollamaRunning, autoByDefault = false } = {}) {
+export async function resolveAi(env: NodeJS.ProcessEnv = process.env, { exists = commandExists, reachable = ollamaRunning, autoByDefault = false }: { exists?: (command: string) => Promise<boolean>; reachable?: (env: NodeJS.ProcessEnv) => Promise<boolean>; autoByDefault?: boolean } = {}): Promise<AiChoice> {
   const modelId = env.A11Y_AI_MODEL || env.A11Y_JUDGE_MODEL || "";
   let provider = (env.A11Y_AI_PROVIDER || "").trim().toLowerCase();
   // Older setups gave only a gateway model ID.
@@ -150,7 +202,7 @@ export async function resolveAi(env = process.env, { exists = commandExists, rea
 // Pulls the first complete JSON object out of text that may be wrapped in a code block or prose.
 // Prose can hold a stray brace, so each opening brace is tried in turn.
 export function extractJson(text: string) {
-  let error = new Error("The AI answer held no JSON object.");
+  let error: unknown = new Error("The AI answer held no JSON object.");
   for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
     let depth = 0;
     let quoted = false;
@@ -177,8 +229,8 @@ export function extractJson(text: string) {
   throw error;
 }
 
-function spawnOnce({ command, args, cwd, shell }, input, timeoutMs) {
-  return new Promise((resolve, reject) => {
+function spawnOnce({ command, args, cwd, shell }: Spawnable, input: string, timeoutMs: number) {
+  return new Promise<string>((resolve, reject) => {
     const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], cwd, shell, windowsHide: true });
     let stdout = "";
     let stderr = "";
@@ -186,13 +238,13 @@ function spawnOnce({ command, args, cwd, shell }, input, timeoutMs) {
       child.kill();
       reject(new Error(`${command} did not answer within ${Math.round(timeoutMs / 1000)} seconds.`));
     }, timeoutMs);
-    child.stdout.on("data", (chunk) => { stdout += chunk; });
-    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    child.stdout.on("data", (chunk: Buffer) => { stdout += chunk; });
+    child.stderr.on("data", (chunk: Buffer) => { stderr += chunk; });
     // A tool that exits before reading its input (signed out, a bad option) must not crash the run.
     child.stdin.on("error", () => {});
     child.on("error", (error) => {
       clearTimeout(timer);
-      reject(error.code === "ENOENT" ? Object.assign(new Error(`${command} is not installed or not on the PATH.`), { code: "ENOENT" }) : error);
+      reject(codeOf(error) === "ENOENT" ? Object.assign(new Error(`${command} is not installed or not on the PATH.`), { code: "ENOENT" }) : error);
     });
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -203,7 +255,7 @@ function spawnOnce({ command, args, cwd, shell }, input, timeoutMs) {
   });
 }
 
-async function runCli({ command, args, cwd }, input, timeoutMs) {
+async function runCli({ command, args, cwd }: Spawnable, input: string, timeoutMs: number) {
   try {
     return await spawnOnce({ command, args, cwd, shell: false }, input, timeoutMs);
   } catch (error) {
@@ -213,8 +265,8 @@ async function runCli({ command, args, cwd }, input, timeoutMs) {
 }
 
 // Runs fn over items with at most limit calls at once, keeping the input order.
-export async function mapLimit(items, limit: number, fn) {
-  const results = new Array(items.length);
+export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
   let next = 0;
   const worker = async () => {
     while (next < items.length) {
@@ -226,18 +278,18 @@ export async function mapLimit(items, limit: number, fn) {
   return results;
 }
 
-const modelKey = (model) => (typeof model === "string" ? model : model?.kind === "cli" ? `${model.command} ${model.tool} ${model.modelId ?? ""}` : `${model?.provider} ${model?.modelId}`);
+const modelKey = (model: AiModel) => (typeof model === "string" ? model : "kind" in model ? `${model.command} ${model.tool} ${model.modelId ?? ""}` : `${model.provider} ${model.modelId}`);
 
 // Answers are kept on disk, keyed by everything that went into the request, so a rerun of an
 // unchanged page costs nothing. A11Y_AI_CACHE=off turns this off; another value moves the folder.
-export function cacheFolder(env = process.env) {
+export function cacheFolder(env: NodeJS.ProcessEnv = process.env) {
   const setting = env.A11Y_AI_CACHE ?? "";
   // Tests use mock models that must not share answers.
   if (setting.toLowerCase() === "off" || (!setting && env.NODE_TEST_CONTEXT)) return null;
   return resolve(setting || ".cache/a11y-ai");
 }
 
-async function cached(key: string, compute, folder = cacheFolder()) {
+async function cached<T>(key: string, compute: () => Promise<T>, folder = cacheFolder()): Promise<T> {
   if (!folder) return compute();
   const file = join(folder, `${key}.json`);
   try {
@@ -251,13 +303,25 @@ async function cached(key: string, compute, folder = cacheFolder()) {
 }
 
 // Only an answer that is not valid JSON or does not fit the schema is worth asking again.
-export function badAnswer(error) {
-  return error instanceof SyntaxError || error instanceof z.ZodError || /NoObjectGenerated|TypeValidation|JSONParse/.test(error?.name ?? "")
-    || /JSON object|could not parse|did not match schema/i.test(error?.message ?? "");
+export function badAnswer(error: unknown) {
+  const { name = "", message = "" } = error instanceof Error ? error : {};
+  return error instanceof SyntaxError || error instanceof z.ZodError || /NoObjectGenerated|TypeValidation|JSONParse/.test(name)
+    || /JSON object|could not parse|did not match schema/i.test(message);
 }
 
-async function askOnce({ model, system, prompt, schema, maxOutputTokens, timeoutMs, images }, shape) {
-  if (model?.kind === "cli") {
+interface JsonRequest<S extends z.ZodType> {
+  model: AiModel;
+  system: string;
+  prompt: string;
+  schema: S;
+  maxOutputTokens?: number;
+  timeoutMs?: number;
+  images?: string[];
+  cache?: string | null;
+}
+
+async function askOnce<S extends z.ZodType>({ model, system, prompt, schema, maxOutputTokens, timeoutMs = 60_000, images = [] }: JsonRequest<S>, shape: string): Promise<z.infer<S>> {
+  if (typeof model === "object" && "kind" in model) {
     const tool = cliTools[model.tool];
     // The tool runs in a folder that holds only the screenshots, or an empty one, never the project.
     const folder = images.length ? dirname(images[0]) : await mkdtemp(join(tmpdir(), "a11y-ai-"));
@@ -269,7 +333,7 @@ async function askOnce({ model, system, prompt, schema, maxOutputTokens, timeout
       if (!images.length) await rm(folder, { recursive: true, force: true });
     }
   }
-  const content = [{ type: "text", text: prompt }];
+  const content: Extract<ModelMessage, { role: "user" }>["content"] = [{ type: "text", text: prompt }];
   for (const file of images) content.push({ type: "image", image: await readFile(file), mediaType: "image/png" });
   const { output } = await generateText({
     model,
@@ -285,12 +349,12 @@ async function askOnce({ model, system, prompt, schema, maxOutputTokens, timeout
 
 // One structured answer from any of the providers above, validated against the schema. A malformed
 // answer gets one more try that says what was wrong. images are paths to PNG files.
-export async function generateJson({ model, system, prompt, schema, maxOutputTokens = 2000, timeoutMs = 60_000, images = [], cache = cacheFolder() }) {
+export async function generateJson<S extends z.ZodType>({ model, system, prompt, schema, maxOutputTokens = 2000, timeoutMs = 60_000, images = [], cache = cacheFolder() }: JsonRequest<S>): Promise<z.infer<S>> {
   const shape = `Answer with one JSON object only, with no other text, that matches this JSON Schema: ${JSON.stringify(z.toJSONSchema(schema))}`;
   const hash = createHash("sha256").update(JSON.stringify([modelKey(model), system, prompt, shape]));
   for (const file of images) hash.update(await readFile(file));
-  const request = { model, system, prompt, schema, maxOutputTokens, timeoutMs, images: images.map((file) => resolve(file)) };
-  const answer = await cached(hash.digest("hex").slice(0, 32), async () => {
+  const request: JsonRequest<S> = { model, system, prompt, schema, maxOutputTokens, timeoutMs, images: images.map((file) => resolve(file)) };
+  const answer = await cached<{ output: z.infer<S> }>(hash.digest("hex").slice(0, 32), async () => {
     try {
       return { output: await askOnce(request, shape) };
     } catch (error) {

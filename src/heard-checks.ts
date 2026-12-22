@@ -4,12 +4,38 @@
 // they compare the speech with what the browser exposes for the focused element, so each finding says
 // what the reader said and what it should have said.
 import { anyPhrase, hasText, roleWords, stateWords, withoutHints, wordsOf } from "./speech-words.ts";
-import type { Step } from "./types.ts";
+
+// The states the browser exposes for an element (accessible properties), true, false or "mixed".
+export interface ExposedStates {
+  checked?: boolean | "mixed";
+  expanded?: boolean;
+  pressed?: boolean;
+  selected?: boolean;
+  required?: boolean;
+  invalid?: boolean;
+  disabled?: boolean;
+}
+
+// What the browser exposes for the focused element, with what the reader said there.
+export interface HeardStep {
+  speech?: string;
+  name?: string;
+  visible?: string;
+  role: string | null;
+  popup?: boolean;
+  states?: ExposedStates;
+}
+
+export interface HeardFinding {
+  rule: string;
+  summary: string;
+  states?: string[];
+}
 
 // The browser's role, as axe-core names it, to the words that VoiceOver and NVDA use for it.
-const roleKey = { button: "button", link: "link", checkbox: "checkbox", radio: "radio", switch: "switch", tab: "tab", menuitem: "menuitem",
+const roleKey: Record<string, string> = { button: "button", link: "link", checkbox: "checkbox", radio: "radio", switch: "switch", tab: "tab", menuitem: "menuitem",
   combobox: "combobox", textbox: "textbox", searchbox: "textbox", slider: "slider", spinbutton: "spinbutton", heading: "heading" };
-export const spokenRole = (role: string, { popup = false } = {}) => (role === "button" && popup ? "menu button" : roleKey[role] ?? null);
+export const spokenRole = (role: string | null, { popup = false }: { popup?: boolean } = {}) => (role === "button" && popup ? "menu button" : roleKey[role ?? ""] ?? null);
 
 // Times a phrase is said, as whole words.
 export function timesSaid(speech: string, phrase: string) {
@@ -28,7 +54,7 @@ export function timesSaid(speech: string, phrase: string) {
 
 // Removes the longer phrases of other roles that contain this role's word, so "tab control" does not count
 // as the word "tab", and "radio button" does not count as "button".
-function withoutOtherRoles(speech: string, own) {
+function withoutOtherRoles(speech: string, own: string[]) {
   const ownPhrases = new Set(own);
   const longer = [...new Set(Object.values(roleWords).flat())].filter((phrase) => !ownPhrases.has(phrase)
     && own.some((word: string) => wordsOf(phrase).length > wordsOf(word).length && timesSaid(phrase, word) > 0));
@@ -39,19 +65,19 @@ function withoutOtherRoles(speech: string, own) {
 
 // The states to listen for, from what the browser exposes. Only states both readers say when focus lands
 // are listed: VoiceOver says nothing for an unselected tab or a toggle that is not pressed, so those are left out.
-export function expectedStates(role: string, states = {}) {
-  const list = [];
+export function expectedStates(role: string | null, states: ExposedStates = {}) {
+  const list: string[] = [];
   if (states.expanded === true) list.push("expanded");
   if (states.expanded === false) list.push("collapsed");
   if (role === "switch") {
     if (states.checked === true) list.push("on");
-  } else if (["checkbox", "radio", "menuitemcheckbox", "menuitemradio"].includes(role)) {
+  } else if (["checkbox", "radio", "menuitemcheckbox", "menuitemradio"].includes(role ?? "")) {
     if (states.checked === "mixed") list.push("partially checked");
     else if (states.checked === true) list.push("checked");
     else if (states.checked === false && role === "checkbox") list.push("not checked");
   }
   if (states.pressed === true) list.push("pressed");
-  if (states.selected === true && ["tab", "option", "row", "gridcell", "treeitem"].includes(role)) list.push("selected");
+  if (states.selected === true && ["tab", "option", "row", "gridcell", "treeitem"].includes(role ?? "")) list.push("selected");
   if (states.required) list.push("required");
   if (states.invalid) list.push("invalid");
   if (states.disabled) list.push("disabled");
@@ -59,8 +85,8 @@ export function expectedStates(role: string, states = {}) {
 }
 
 // Guidepup's virtual reader says "not expanded" where VoiceOver and NVDA say "collapsed".
-const alsoSaid = { collapsed: ["not expanded"] };
-const stateHeard = (speech: string, state) => {
+const alsoSaid: Record<string, string[]> = { collapsed: ["not expanded"] };
+const stateHeard = (speech: string, state: string) => {
   const { say, unless = [] } = stateWords[state];
   return anyPhrase(speech, [...say, ...(alsoSaid[state] ?? [])]) && !anyPhrase(speech, unless);
 };
@@ -91,9 +117,9 @@ const hasWords = (text: string) => /[\p{L}\p{N}]/u.test(text ?? "");
 
 // Returns the findings for one stop. `step` holds the speech and what the browser exposes:
 // { speech, name, role, states, visible, popup }. `reader` names the screen reader for the summaries.
-export function heardFindings(step: Step, { reader = "The screen reader" } = {}) {
+export function heardFindings(step: HeardStep, { reader = "The screen reader" } = {}): HeardFinding[] {
   const speech = withoutHints(step.speech ?? "");
-  const findings = [];
+  const findings: HeardFinding[] = [];
   if (!hasWords(speech)) return findings;
   const said = `${reader} said "${short(speech)}"`;
   const name = (step.name ?? "").replace(/\s+/g, " ").trim();
@@ -136,7 +162,7 @@ export function heardFindings(step: Step, { reader = "The screen reader" } = {})
 
 // After a press: the state the browser now exposes must be in what the reader said, or a person cannot
 // tell whether the press worked. `before` and `after` are the exposed states; returns null when nothing changed.
-export function pressFinding({ speech, role, before = {}, after = {}, label }, { reader = "The screen reader" } = {}) {
+export function pressFinding({ speech, role, before = {}, after = {}, label }: { speech?: string; role: string | null; before?: ExposedStates; after?: ExposedStates; label: string }, { reader = "The screen reader" } = {}): HeardFinding | null {
   const was = new Set(expectedStates(role, before));
   const now = expectedStates(role, after).filter((state) => !was.has(state) && !["required", "invalid", "disabled"].includes(state));
   // A toggle that is no longer pressed or selected says so in words neither reader uses for a focused control.

@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const osascript = async (script: string, timeout = 15000) => (await exec("/usr/bin/osascript", ["-e", script], { timeout })).stdout.trim();
 // AppleScript string literals accept the same escapes as JSON for quotes and backslashes.
-const literal = (value) => JSON.stringify(String(value).replace(/[\r\n]+/g, " "));
+const literal = (value: unknown) => JSON.stringify(String(value).replace(/[\r\n]+/g, " "));
 
 // Lets AppleScript run JavaScript in Safari. "Press Tab to highlight each item" is turned off, so plain
 // Tab reaches only form controls and Option+Tab reaches every item, links included. In December 2026 the
@@ -28,14 +28,16 @@ export async function prepareSafari() {
   }
 }
 
-const keyCodes = { Tab: 48, Space: 49, Enter: 36, Escape: 53, ArrowLeft: 123, ArrowRight: 124, ArrowDown: 125, ArrowUp: 126 };
+const keyCodes: Record<string, number> = { Tab: 48, Space: 49, Enter: 36, Escape: 53, ArrowLeft: 123, ArrowRight: 124, ArrowDown: 125, ArrowUp: 126 };
+
+export type SafariBrowser = ReturnType<typeof safariBrowser>;
 
 export function safariBrowser() {
   let version = "";
   // Safari moves to links with Option+Tab while "Press Tab to highlight each item" is off, and with
   // plain Tab while it is on. A probe decides which keys stand for Tab.
-  let tabModifier = null;
-  const run = (code) => osascript(`tell application "Safari" to do JavaScript ${literal(code)} in front document`);
+  let tabModifier: string | null = null;
+  const run = (code: string) => osascript(`tell application "Safari" to do JavaScript ${literal(code)} in front document`);
   return {
     name: "safari",
     get version() {
@@ -69,24 +71,24 @@ export function safariBrowser() {
       }
       throw new Error(`Safari did not finish loading ${url}.`);
     },
-    evaluate: (code) => run(code),
+    evaluate: (code: string) => run(code),
     async front() {
       await osascript('tell application "Safari" to activate');
     },
-    set tabModifier(value) {
+    set tabModifier(value: string | null) {
       tabModifier = value;
     },
-    get tabModifier() {
+    get tabModifier(): string | null {
       return tabModifier;
     },
     // A real key press through System Events, which VoiceOver hears like a person's.
     async press(key: string, { raw = false } = {}) {
       const parts = key.split("+");
-      const name = parts.pop();
+      const name = parts.pop() ?? "";
       if (!Object.hasOwn(keyCodes, name)) throw new Error(`Safari runs do not support the key ${key}.`);
       const modifiers = new Set(parts);
       if (name === "Tab" && tabModifier && !raw) modifiers.add(tabModifier);
-      const names = { Shift: "shift", Alt: "option", Control: "control", Meta: "command" };
+      const names: Record<string, string> = { Shift: "shift", Alt: "option", Control: "control", Meta: "command" };
       const using = modifiers.size ? ` using {${[...modifiers].map((item) => `${names[item]} down`).join(", ")}}` : "";
       await osascript(`tell application "System Events" to key code ${keyCodes[name]}${using}`);
     },

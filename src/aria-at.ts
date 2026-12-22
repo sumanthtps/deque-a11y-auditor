@@ -12,22 +12,107 @@ import { containsPhrase } from "./checkpoints.ts";
 import { maximalPhrases, readerSetup, setupLine } from "./screen-readers.ts";
 import { anyPhrase, hasText, roleWords, stateWords, withoutHints, wordsOf } from "./speech-words.ts";
 import { heardFindings } from "./heard-checks.ts";
+import type { ExposedStates, HeardFinding, HeardStep } from "./heard-checks.ts";
+import type { AiSetup } from "./ai-models.ts";
+import type { AddressInfo } from "node:net";
 import { resolveAi } from "./ai-models.ts";
 import type { Page } from "playwright";
-import type { Reader, Run } from "./types.ts";
+import type { Reader, ReaderSetup } from "./types.ts";
 import { codeOf, messageOf } from "./files.ts";
+import type { SafariBrowser } from "./safari.ts";
 
 export { maximalPhrases, roleWords, stateWords, withoutHints, wordsOf };
 
 export const ariaAtEndpoint = "https://aria-at.w3.org/api/graphql";
-export const atIds = { nvda: "2", voiceover: "3" };
-const commandFiles = { nvda: "nvda-commands.csv", voiceover: "voiceover_macos-commands.csv" };
-const keysByCommand = { tab: "Tab", "shift+tab": "Shift+Tab" };
+export const atIds: Record<string, string> = { nvda: "2", voiceover: "3" };
+const commandFiles: Record<string, string> = { nvda: "nvda-commands.csv", voiceover: "voiceover_macos-commands.csv" };
+const keysByCommand: Record<string, string> = { tab: "Tab", "shift+tab": "Shift+Tab" };
+
+type CsvRow = Record<string, string>;
+
+// One Tab or Shift+Tab scenario of a local ARIA-AT test plan.
+export interface Scenario {
+  testId: string;
+  title: string;
+  setupScript: string | null;
+  key: string;
+  page: string;
+  priorities: Record<string, number | null>;
+}
+
+export interface AriaAtPlan {
+  directory: string;
+  scenarios: Scenario[];
+}
+
+// Reports as ARIA-AT's GraphQL API returns them (only the fields the queries below ask for).
+interface ApiScenarioResult {
+  output?: string;
+  untestable?: boolean;
+  scenario?: { commands?: { text?: string; id?: string }[] };
+  assertionResults?: { passed: boolean | null; assertion: { text: string; priority?: string | null } }[];
+}
+
+export interface ApiReport {
+  id: string;
+  browser?: { key?: string } | null;
+  testPlanVersion?: { testPlan?: { directory?: string } };
+  finalizedTestResults?: {
+    test: { title: string };
+    atVersion?: { name?: string } | null;
+    browserVersion?: { name?: string } | null;
+    scenarioResults?: ApiScenarioResult[];
+  }[];
+}
+
+// What a person heard and judged for one scenario.
+export interface HumanResult {
+  output: string;
+  reportId: string;
+  browser: string | null;
+  atVersion: string | null;
+  browserVersion: string | null;
+  assertions: { text: string; priority: string | number | null; passed: boolean | null }[];
+}
+
+export interface AccuracyAssertion {
+  text: string;
+  priority: string | number | null;
+  scored: boolean;
+  human: boolean | null;
+  fromHumanOutput: boolean | null;
+  fromCapture: boolean | null;
+  fromAi: boolean | null;
+  aiReason?: string;
+}
+
+// One scenario of an accuracy run: what the person heard, what the automation captured, and the verdicts.
+export interface AccuracyRow {
+  directory: string;
+  testId: string;
+  title: string;
+  key: string;
+  human: HumanResult | null;
+  captured: string[];
+  recall: number | null;
+  assertions: AccuracyAssertion[];
+  error?: string;
+  retried?: boolean;
+  aiError?: string;
+}
+
+export type AccuracySummary = ReturnType<typeof summarizeAccuracy>;
+
+interface ListenTiming {
+  quietMs?: number;
+  maxMs?: number;
+  settleMs?: number;
+}
 
 // RFC 4180 CSV with quoted fields, doubled quotes, and line breaks inside quotes.
-export function parseCsv(text: string) {
-  const rows = [];
-  let row = [];
+export function parseCsv(text: string): CsvRow[] {
+  const rows: string[][] = [];
+  let row: string[] = [];
   let field = "";
   let quoted = false;
   for (let index = 0; index < text.length; index++) {
@@ -59,14 +144,14 @@ const statementKey = (text: string) => wordsOf((text ?? "").split("|")[0]).join(
 // ARIA-AT lowers or removes an assertion for one command, written as "3:roleHeading" (may) or
 // "0:listBoundary" (excluded). Returns the priority of each assertion statement for one scenario:
 // 1 must, 2 should, 3 may, 0 excluded.
-export function effectivePriorities(assertions, testList = "", exceptions = "") {
-  const parse = (list) => new Map((list ?? "").split(/\s+/).filter(Boolean).map((item) => {
-    const [, priority, id] = item.match(/^(?:(\d):)?(.+)$/);
+export function effectivePriorities(assertions: CsvRow[], testList = "", exceptions = "") {
+  const parse = (list: string) => new Map((list ?? "").split(/\s+/).filter(Boolean).map((item): [string, number | null] => {
+    const [, priority, id] = item.match(/^(?:(\d):)?(.+)$/) ?? [];
     return [id, priority === undefined ? null : Number(priority)];
   }));
   const fromTest = parse(testList);
   const fromCommand = parse(exceptions);
-  const result = {};
+  const result: Record<string, number | null> = {};
   for (const { assertionId, priority, assertionStatement } of assertions) {
     if (!fromTest.has(assertionId) && !fromCommand.has(assertionId)) continue;
     result[statementKey(assertionStatement)] = fromCommand.get(assertionId) ?? fromTest.get(assertionId) ?? Number(priority);
@@ -75,17 +160,17 @@ export function effectivePriorities(assertions, testList = "", exceptions = "") 
 }
 
 // ARIA-AT scores only must and should assertions, so agreement counts only those.
-export const scored = (scenario, text: string) => {
+export const scored = (scenario: Pick<Scenario, "priorities">, text: string) => {
   const priority = scenario.priorities?.[statementKey(text)];
   return priority === undefined ? true : priority === 1 || priority === 2;
 };
 
 // Reads the local ARIA-AT checkout: for each plan, the Tab and Shift+Tab scenarios and the page that runs their setup.
-export async function loadPlans(root, at) {
+export async function loadPlans(root: string, at: string) {
   const base = join(root, "tests");
-  const plans = [];
+  const plans: AriaAtPlan[] = [];
   for (const group of ["apg", "html"]) {
-    let directories = [];
+    let directories: import("node:fs").Dirent[] = [];
     try {
       directories = await readdir(join(base, group), { withFileTypes: true });
     } catch (error) {
@@ -94,10 +179,10 @@ export async function loadPlans(root, at) {
     }
     for (const entry of directories.filter((item) => item.isDirectory())) {
       const folder = join(base, group, entry.name);
-      let tests;
-      let commands;
-      let references;
-      let assertions = [];
+      let tests: CsvRow[];
+      let commands: CsvRow[];
+      let references: CsvRow[];
+      let assertions: CsvRow[] = [];
       try {
         [tests, commands, references] = await Promise.all([
           readCsv(join(folder, "data", "tests.csv")), readCsv(join(folder, "data", commandFiles[at])), readCsv(join(folder, "data", "references.csv")),
@@ -109,7 +194,7 @@ export async function loadPlans(root, at) {
       }
       const page = references.find(({ refId }) => refId === "reference")?.value;
       if (!page) continue;
-      const scenarios = [];
+      const scenarios: Scenario[] = [];
       for (const test of tests) {
         for (const { command, assertionExceptions } of commands.filter((item) => item.testId === test.testId)) {
           const key = keysByCommand[command.trim().toLowerCase()];
@@ -150,7 +235,7 @@ const reportQuery = `query AccuracyReport($id: ID!) {
   }
 }`;
 
-async function graphql(query: string, variables, { endpoint, fetcher }) {
+async function graphql(query: string, variables: Record<string, unknown>, { endpoint, fetcher }: { endpoint: string; fetcher: typeof fetch }) {
   const response = await fetcher(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -165,8 +250,8 @@ async function graphql(query: string, variables, { endpoint, fetcher }) {
 }
 
 // One report per plan: Chrome first, then the newest (highest id).
-export function chooseReports(list) {
-  const best = new Map();
+export function chooseReports(list: ApiReport[] | null | undefined) {
+  const best = new Map<string, { report: ApiReport; score: number[] }>();
   for (const report of list ?? []) {
     const directory = report.testPlanVersion?.testPlan?.directory;
     if (!directory) continue;
@@ -177,10 +262,10 @@ export function chooseReports(list) {
   return [...best.values()].map(({ report }) => report);
 }
 
-export async function fetchReports(at, { endpoint = ariaAtEndpoint, fetcher = fetch, directories = null } = {}) {
-  const { testPlanReports } = await graphql(listQuery, { atId: atIds[at] }, { endpoint, fetcher });
-  const chosen = chooseReports(testPlanReports).filter((report) => !directories || directories.includes(report.testPlanVersion.testPlan.directory));
-  const reports = [];
+export async function fetchReports(at: string, { endpoint = ariaAtEndpoint, fetcher = fetch, directories = null }: { endpoint?: string; fetcher?: typeof fetch; directories?: string[] | null } = {}): Promise<ApiReport[]> {
+  const { testPlanReports }: { testPlanReports: ApiReport[] } = await graphql(listQuery, { atId: atIds[at] }, { endpoint, fetcher });
+  const chosen = chooseReports(testPlanReports).filter((report) => !directories || directories.includes(report.testPlanVersion?.testPlan?.directory ?? ""));
+  const reports: ApiReport[] = [];
   for (const { id } of chosen) {
     const { testPlanReport } = await graphql(reportQuery, { id }, { endpoint, fetcher });
     if (testPlanReport) reports.push(testPlanReport);
@@ -188,14 +273,14 @@ export async function fetchReports(at, { endpoint = ariaAtEndpoint, fetcher = fe
   return reports;
 }
 
-const commandKey = (commands = []) => {
+const commandKey = (commands: { text?: string; id?: string }[] = []) => {
   const text = commands.map((command) => command.text ?? command.id ?? "").join(" ").toLowerCase().replace(/\(.*?\)/g, "").replace(/\s+/g, " ").trim();
   return text === "tab" ? "Tab" : text === "shift+tab" ? "Shift+Tab" : null;
 };
 
 // Picks one report per plan: Chrome first, then the report with the most results, then the highest id.
-export function humanResults(reports: Run[]) {
-  const best = new Map();
+export function humanResults(reports: ApiReport[] | null | undefined) {
+  const best = new Map<string, { report: ApiReport; score: number[] }>();
   for (const report of reports ?? []) {
     const directory = report.testPlanVersion?.testPlan?.directory;
     if (!directory || !report.finalizedTestResults?.length) continue;
@@ -209,9 +294,9 @@ export function humanResults(reports: Run[]) {
       best.set(directory, { report, score });
     }
   }
-  const results = new Map();
+  const results = new Map<string, HumanResult>();
   for (const [directory, { report }] of best) {
-    for (const result of report.finalizedTestResults) {
+    for (const result of report.finalizedTestResults ?? []) {
       for (const scenario of result.scenarioResults ?? []) {
         const key = commandKey(scenario.scenario?.commands);
         if (!key || scenario.untestable || !scenario.output?.trim()) continue;
@@ -230,19 +315,20 @@ export function humanResults(reports: Run[]) {
   return results;
 }
 
-export const scenarioKey = (directory: string, scenario) => `${directory}|${scenario.title.trim().toLowerCase()}|${scenario.key}`;
+export const scenarioKey = (directory: string, scenario: Pick<Scenario, "title" | "key">) => `${directory}|${scenario.title.trim().toLowerCase()}|${scenario.key}`;
 
 // How much of what the person heard the automation also captured, counting repeated words.
-export function recall(human, captured) {
+export function recall(human: string, captured: string) {
   const expected = wordsOf(withoutHints(human));
   if (!expected.length) return null;
-  const pool = new Map();
+  const pool = new Map<string, number>();
   for (const word of wordsOf(captured)) pool.set(word, (pool.get(word) ?? 0) + 1);
   let found = 0;
   for (const word of expected) {
-    if (pool.get(word) > 0) {
+    const left = pool.get(word) ?? 0;
+    if (left > 0) {
       found++;
-      pool.set(word, pool.get(word) - 1);
+      pool.set(word, left - 1);
     }
   }
   return found / expected.length;
@@ -250,16 +336,16 @@ export function recall(human, captured) {
 
 // A transparent stand-in for a person: decides an ARIA-AT assertion from speech text alone, the way
 // this project checks control speech. Returns null when it cannot judge the assertion.
-export function judgeAssertion(statement, spoken) {
+export function judgeAssertion(statement: string, spoken: string) {
   const speech = withoutHints(spoken);
   const text = statement.split("|")[0].trim();
   const negative = /\bis not conveyed\b/i.test(text);
   const quoted = [...text.matchAll(/'([^']+)'/g)].map(([, value]) => value.trim());
   const numbers = [...text.matchAll(/,\s*(\d+)\s*,/g)].map(([, value]) => value);
   const terms = quoted.length ? quoted : numbers;
-  let heard = null;
+  let heard: boolean | null = null;
   if (/^(?:list|group|tab list|tab panel|menu|grid|table|dialog) boundary is conveyed/i.test(text)) {
-    const role = text.match(/^(.+?) boundary/i)[1].toLowerCase().replace(/\s+/g, " ");
+    const role = (text.match(/^(.+?) boundary/i)?.[1] ?? "").toLowerCase().replace(/\s+/g, " ");
     heard = anyPhrase(speech, roleWords[role] ?? [role]);
   } else if (!terms.length) {
     return null;
@@ -289,17 +375,18 @@ export function judgeAssertion(statement, spoken) {
 }
 
 // ARIA-AT roles and states, as the browser names them, for the checks on what a reader said.
-const ariaAtRoles = { button: ["button"], link: ["link"], checkbox: ["checkbox"], "check box": ["checkbox"], "radio button": ["radio"], radio: ["radio"], tab: ["tab"],
+const ariaAtRoles: Record<string, [string, boolean?]> = { button: ["button"], link: ["link"], checkbox: ["checkbox"], "check box": ["checkbox"], "radio button": ["radio"], radio: ["radio"], tab: ["tab"],
   "menu item": ["menuitem"], menuitem: ["menuitem"], switch: ["switch"], "toggle button": ["button"], combobox: ["combobox"], "combo box": ["combobox"],
   slider: ["slider"], "spin button": ["spinbutton"], spinbutton: ["spinbutton"], "menu button": ["button", true], textbox: ["textbox"], heading: ["heading"] };
-const ariaAtStates = { checked: ["checked", true], "not checked": ["checked", false], unchecked: ["checked", false], "partially checked": ["checked", "mixed"], mixed: ["checked", "mixed"],
+const ariaAtStates: Record<string, [keyof ExposedStates, boolean | "mixed"]> = { checked: ["checked", true], "not checked": ["checked", false], unchecked: ["checked", false], "partially checked": ["checked", "mixed"], mixed: ["checked", "mixed"],
   expanded: ["expanded", true], collapsed: ["expanded", false], pressed: ["pressed", true], "not pressed": ["pressed", false], selected: ["selected", true],
   on: ["checked", true], off: ["checked", false], required: ["required", true], invalid: ["invalid", true], disabled: ["disabled", true] };
 
 // What the person confirmed was conveyed (name, role, states), as the facts a page audit would read from
 // the browser. Only assertions the person marked as passed are used, so every fact is true of the speech.
-export function heardStep(human) {
-  const step = { name: "", role: null, popup: false, states: {} };
+export function heardStep(human: HumanResult | null | undefined): HeardStep | null {
+  const states: Record<string, boolean | "mixed"> = {};
+  const step: HeardStep = { name: "", role: null, popup: false, states };
   for (const { text, passed } of human?.assertions ?? []) {
     if (passed !== true) continue;
     const statement = text.split("|")[0];
@@ -307,39 +394,40 @@ export function heardStep(human) {
     if (!quoted.length) continue;
     if (/^name\b/i.test(statement)) step.name = quoted[0];
     else if (/^role\b/i.test(statement) && ariaAtRoles[quoted[0].toLowerCase()]) [step.role, step.popup = false] = ariaAtRoles[quoted[0].toLowerCase()];
-    else if (/\bstate\b/i.test(statement)) for (const term of quoted) if (ariaAtStates[term.toLowerCase()]) step.states[ariaAtStates[term.toLowerCase()][0]] = ariaAtStates[term.toLowerCase()][1];
+    else if (/\bstate\b/i.test(statement)) for (const term of quoted) if (ariaAtStates[term.toLowerCase()]) states[ariaAtStates[term.toLowerCase()][0]] = ariaAtStates[term.toLowerCase()][1];
   }
-  if (step.role === "switch" && "checked" in step.states === false && step.states.pressed !== undefined) step.states.checked = step.states.pressed;
+  if (step.role === "switch" && "checked" in states === false && states.pressed !== undefined) states.checked = states.pressed;
   return step.role || step.name ? step : null;
 }
 
 // The checks on heard speech, run on ARIA-AT's examples, which are built to be correct. Every finding on
 // the person's own output, or on the capture of a scenario the person confirmed, is a false alarm.
-export function heardCheckSummary(rows) {
-  const count = (list) => list.reduce((totals, { rule }) => ({ ...totals, [rule]: (totals[rule] ?? 0) + 1 }), {});
-  const onHuman = [];
-  const onCapture = [];
+export function heardCheckSummary(rows: AccuracyRow[]) {
+  type Flag = HeardFinding & { row: AccuracyRow };
+  const count = (list: Flag[]) => list.reduce<Record<string, number>>((totals, { rule }) => ({ ...totals, [rule]: (totals[rule] ?? 0) + 1 }), {});
+  const onHuman: Flag[] = [];
+  const onCapture: Flag[] = [];
   let checked = 0;
   for (const row of rows) {
     const step = row.human && heardStep(row.human);
     if (!step) continue;
     checked++;
-    for (const finding of heardFindings({ ...step, speech: row.human.output })) onHuman.push({ ...finding, row });
+    for (const finding of heardFindings({ ...step, speech: row.human?.output })) onHuman.push({ ...finding, row });
     if (row.captured.length) for (const finding of heardFindings({ ...step, speech: maximalPhrases(row.captured).join(" ") })) onCapture.push({ ...finding, row });
   }
-  return { checked, onHuman: onHuman.length, onCapture: onCapture.length, onHumanByRule: count(onHuman), onCaptureByRule: count(onCapture), examples: [...onHuman.map((item) => ["person", item]), ...onCapture.map((item) => ["capture", item])] };
+  return { checked, onHuman: onHuman.length, onCapture: onCapture.length, onHumanByRule: count(onHuman), onCaptureByRule: count(onCapture), examples: [...onHuman.map((item): [string, Flag] => ["person", item]), ...onCapture.map((item): [string, Flag] => ["capture", item])] };
 }
 
-const ratio = (part: string, whole) => (whole ? part / whole : null);
-const percent = (value) => (value === null || value === undefined ? "n/a" : `${Math.round(value * 100)}%`);
+const ratio = (part: number, whole: number) => (whole ? part / whole : null);
+const percent = (value: number | null | undefined) => (value === null || value === undefined ? "n/a" : `${Math.round(value * 100)}%`);
 
-export function summarizeAccuracy(allRows) {
+export function summarizeAccuracy(allRows: AccuracyRow[]) {
   const unscored = allRows.reduce((sum, row) => sum + row.assertions.filter((item) => item.scored === false).length, 0);
   const rows = allRows.map((row) => ({ ...row, assertions: row.assertions.filter((item) => item.scored !== false) }));
   const measured = rows.filter((row) => row.human);
   const captured = measured.filter((row) => row.captured.length);
-  const verdicts = (key: string) => measured.flatMap((row) => row.assertions.filter((item) => typeof item[key] === "boolean").map((item) => item[key] === item.human));
-  const agree = (key: string) => ratio(verdicts(key).filter(Boolean).length, verdicts(key).length);
+  const verdicts = (key: "fromHumanOutput" | "fromCapture" | "fromAi") => measured.flatMap((row) => row.assertions.filter((item) => typeof item[key] === "boolean").map((item) => item[key] === item.human));
+  const agree = (key: "fromHumanOutput" | "fromCapture" | "fromAi") => ratio(verdicts(key).filter(Boolean).length, verdicts(key).length);
   const assertions = measured.flatMap((row) => row.assertions);
   const missed = measured.flatMap((row) => row.assertions.filter((item) => item.human === true && item.fromCapture === false));
   const falseAlarms = measured.flatMap((row) => row.assertions.filter((item) => item.human === false && item.fromCapture === true));
@@ -378,7 +466,7 @@ export function summarizeAccuracy(allRows) {
   };
 }
 
-export function markdownReport({ at, summary, rows, meta }) {
+export function markdownReport({ at, summary, rows, meta }: { at: string; summary: AccuracySummary; rows: AccuracyRow[]; meta: AccuracyMeta }) {
   const lines = [
     `## ARIA-AT accuracy: ${at === "nvda" ? "NVDA" : "VoiceOver"}${meta.browserName ? ` with ${meta.browserName}` : ""}`,
     "",
@@ -408,7 +496,7 @@ export function markdownReport({ at, summary, rows, meta }) {
     "| Plan | Test | Key | Human output | Captured | Recall |",
     "| --- | --- | --- | --- | --- | --- |",
     ...rows.filter((row) => row.human).sort((a, b) => (a.recall ?? 0) - (b.recall ?? 0)).slice(0, 25).map((row) =>
-      `| ${row.directory} | ${row.title} | ${row.key} | ${withoutHints(row.human.output).replace(/\s+/g, " ").replaceAll("|", "/").slice(0, 140)} | ${(row.error ? `error: ${row.error}` : row.captured.join(" / ")).replaceAll("|", "/").slice(0, 140)} | ${percent(row.recall)} |`),
+      `| ${row.directory} | ${row.title} | ${row.key} | ${withoutHints(row.human?.output ?? "").replace(/\s+/g, " ").replaceAll("|", "/").slice(0, 140)} | ${(row.error ? `error: ${row.error}` : row.captured.join(" / ")).replaceAll("|", "/").slice(0, 140)} | ${percent(row.recall)} |`),
     "",
     "</details>",
     "",
@@ -416,16 +504,16 @@ export function markdownReport({ at, summary, rows, meta }) {
   return lines.join("\n");
 }
 
-const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
+const types: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json" };
 
 // Serves the ARIA-AT tests folder, and nothing above it.
-export async function serveFolder(folder: string, extra = {}) {
+export async function serveFolder(folder: string, extra: Record<string, string> = {}) {
   const root = resolve(folder);
   const server = createServer(async (request, response) => {
-    const pathname = new URL(request.url, "http://localhost").pathname;
+    const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
     if (Object.hasOwn(extra, pathname)) return response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(extra[pathname]);
     try {
-      const path = normalize(join(root, decodeURIComponent(new URL(request.url, "http://localhost").pathname)));
+      const path = normalize(join(root, decodeURIComponent(pathname)));
       if (path !== root && !path.startsWith(root + sep)) return response.writeHead(403).end();
       const body = await readFile(path);
       response.writeHead(200, { "Content-Type": types[extname(path)] ?? "application/octet-stream" }).end(body);
@@ -433,14 +521,14 @@ export async function serveFolder(folder: string, extra = {}) {
       response.writeHead(404).end();
     }
   });
-  await new Promise((done, fail) => server.once("error", fail).listen(0, "127.0.0.1", done));
-  return { url: `http://127.0.0.1:${server.address().port}/`, close: () => new Promise((done) => { server.closeAllConnections(); server.close(done); }) };
+  await new Promise<void>((done, fail) => server.once("error", fail).listen(0, "127.0.0.1", done));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, close: () => new Promise<void>((done) => { server.closeAllConnections(); server.close(() => done()); }) };
 }
 
 // Waits until the reader has been quiet for a moment after the last new phrase.
-async function listen(reader: Reader, { quietMs = 1000, maxMs = 6000 } = {}) {
+async function listen(reader: Reader, { quietMs = 1000, maxMs = 6000 }: ListenTiming = {}) {
   const started = Date.now();
-  let heard = [];
+  let heard: string[] = [];
   let changed = Date.now();
   while (Date.now() - started < maxMs) {
     await delay(150);
@@ -453,7 +541,7 @@ async function listen(reader: Reader, { quietMs = 1000, maxMs = 6000 } = {}) {
   return maximalPhrases(heard);
 }
 
-export async function runScenario(page: Page, reader: Reader, address, scenario, timing = {}) {
+export async function runScenario(page: Page, reader: Reader, address: string, scenario: Pick<Scenario, "key">, timing: ListenTiming = {}) {
   await page.goto(address, { waitUntil: "load", timeout: 20000 });
   await page.bringToFront();
   const setup = page.locator(".button-run-test-setup");
@@ -467,7 +555,7 @@ export async function runScenario(page: Page, reader: Reader, address, scenario,
 
 // The same scenario in real Safari. The setup button runs through JavaScript, and the key goes through
 // System Events, so VoiceOver hears what a person's key press would cause.
-export async function runSafariScenario(safari, reader: Reader, address, scenario, timing = {}) {
+export async function runSafariScenario(safari: SafariBrowser, reader: Reader, address: string, scenario: Pick<Scenario, "key">, timing: ListenTiming = {}) {
   await safari.open(address);
   await safari.front();
   const focused = async () => (await safari.evaluate("String(document.hasFocus())")) === "true";
@@ -484,7 +572,7 @@ export async function runSafariScenario(safari, reader: Reader, address, scenari
 }
 
 // Finds which keys move to a link in this Safari, and checks that VoiceOver announces it.
-async function verifySafariCapture(safari, reader: Reader, serverUrl) {
+async function verifySafariCapture(safari: SafariBrowser, reader: Reader, serverUrl: string) {
   const probe = new URL("__speech-probe.html", serverUrl).href;
   await safari.reopen(probe);
   // Option+Tab first: with "Press Tab to highlight each item" off it matches what people heard (see safari.ts).
@@ -508,11 +596,11 @@ async function verifySafariCapture(safari, reader: Reader, serverUrl) {
 }
 
 // Asks the AI judge about the captured speech, a few scenarios per request, spaced out for free tiers.
-export async function judgeWithAi(rows, ai, at, batchSize = 6) {
+export async function judgeWithAi(rows: AccuracyRow[], ai: AiSetup, at: string, batchSize = 6) {
   const { judgeSpeechBatch } = await import("./ai-recipes.ts");
   const { mapLimit } = await import("./ai-models.ts");
   const pending = rows.filter((row) => row.captured.length && row.assertions.some((item) => item.scored !== false));
-  const batches = [];
+  const batches: { start: number; rows: AccuracyRow[] }[] = [];
   for (let start = 0; start < pending.length; start += batchSize) batches.push({ start, rows: pending.slice(start, start + batchSize) });
   let failures = 0;
   let next = 0;
@@ -527,7 +615,8 @@ export async function judgeWithAi(rows, ai, at, batchSize = 6) {
     } catch (error) {
       failures++;
       for (const row of batch) row.aiError = messageOf(error).slice(0, 200);
-      const detail = [error.statusCode && `HTTP ${error.statusCode}`, error.cause?.message?.slice(0, 300), typeof error.responseBody === "string" && `response: ${error.responseBody.slice(0, 400)}`].filter(Boolean).join(" | ");
+      const failure = error as { statusCode?: number; cause?: Error; responseBody?: unknown };
+      const detail = [failure.statusCode && `HTTP ${failure.statusCode}`, failure.cause?.message?.slice(0, 300), typeof failure.responseBody === "string" && `response: ${failure.responseBody.slice(0, 400)}`].filter(Boolean).join(" | ");
       console.log(`AI check failed for scenarios ${start + 1}-${start + batch.length}: ${messageOf(error).slice(0, 200)}${detail ? ` (${detail})` : ""}`);
     }
   });
@@ -543,7 +632,7 @@ async function main() {
   } });
   if (values.rejudge) return rejudge(values.rejudge, values);
   if (!values["aria-at"]) throw new Error("Pass --aria-at with the path of a w3c/aria-at checkout.");
-  const at = values.at ?? { darwin: "voiceover", win32: "nvda" }[process.platform];
+  const at = values.at ?? ({ darwin: "voiceover", win32: "nvda" } as Partial<Record<NodeJS.Platform, string>>)[process.platform] ?? "";
   if (!Object.hasOwn(atIds, at)) throw new Error("Pass --at nvda or --at voiceover.");
   if (!["chromium", "safari", "webkit"].includes(values.browser)) throw new Error("--browser must be chromium, safari or webkit.");
   if (values.browser === "safari" && (process.platform !== "darwin" || at !== "voiceover")) throw new Error("--browser safari needs VoiceOver on macOS.");
@@ -552,14 +641,14 @@ async function main() {
   const timing = { quietMs: Number(values["quiet-ms"]), maxMs: Number(values["max-ms"]) };
 
   const plans = (await loadPlans(values["aria-at"], at)).filter(({ directory }) => !wanted || wanted.some((plan) => directory.endsWith(plan)));
-  const reports = values.reports ? JSON.parse(await readFile(values.reports, "utf8")) : await fetchReports(at, { directories: plans.map(({ directory }) => directory) });
+  const reports: ApiReport[] = values.reports ? JSON.parse(await readFile(values.reports, "utf8")) : await fetchReports(at, { directories: plans.map(({ directory }) => directory) });
   if (values["save-reports"]) await writeFile(values["save-reports"], JSON.stringify(reports));
   const human = humanResults(reports);
-  const commandsSeen = new Set(reports.flatMap((report: Run) => (report.finalizedTestResults ?? []).flatMap((result) => (result.scenarioResults ?? []).map((item) => (item.scenario?.commands ?? []).map((command: string) => command.text).join(" + ")))));
+  const commandsSeen = new Set(reports.flatMap((report) => (report.finalizedTestResults ?? []).flatMap((result) => (result.scenarioResults ?? []).map((item) => (item.scenario?.commands ?? []).map((command) => command.text).join(" + ")))));
   console.log(`ARIA-AT has ${reports.length} final ${at} reports with ${human.size} Tab or Shift+Tab results. Commands seen include: ${[...commandsSeen].slice(0, 12).join(" | ")}.`);
   console.log(`Local plans: ${plans.length}. Examples: ${plans.slice(0, 2).flatMap(({ directory, scenarios }) => scenarios.slice(0, 2).map((item) => scenarioKey(directory, item))).join(" ; ")}. Human examples: ${[...human.keys()].slice(0, 4).join(" ; ")}.`);
   const queue = plans.flatMap(({ directory, scenarios }) => scenarios.map((scenario) => ({ directory, ...scenario, human: human.get(scenarioKey(directory, scenario)) ?? null })))
-    .filter((scenario) => scenario.human).slice(0, limit);
+    .filter((scenario): scenario is Scenario & { directory: string; human: HumanResult } => Boolean(scenario.human)).slice(0, limit);
   if (!queue.length) throw new Error(`No ARIA-AT scenario has both a local test page and a final ${at} result.`);
   console.log(`${queue.length} Tab and Shift+Tab scenarios from ${new Set(queue.map(({ directory }) => directory)).size} plans have a human ${at} result.`);
 
@@ -570,13 +659,13 @@ async function main() {
   const server = await serveFolder(testsFolder, {
     "/__speech-probe.html": '<!doctype html><html lang="en"><title>Speech check</title><button id="probe-start">Start probe</button><a id="probe-link" href="#probe">Speech capture probe maple</a></html>',
   });
-  const rows = [];
+  const rows: AccuracyRow[] = [];
   let browserName = "";
-  let setup = null;
+  let setup: ReaderSetup | null = null;
   const flat = (text: string) => text.replace(/\s+/g, " ").trim();
-  const runAll = async (runOne) => {
+  const runAll = async (runOne: (address: string, scenario: Scenario) => Promise<string[]>) => {
     for (const [index, scenario] of queue.entries()) {
-      const row = { directory: scenario.directory, testId: scenario.testId, title: scenario.title, key: scenario.key, human: scenario.human, captured: [], recall: null, assertions: [] };
+      const row: AccuracyRow = { directory: scenario.directory, testId: scenario.testId, title: scenario.title, key: scenario.key, human: scenario.human, captured: [], recall: null, assertions: [] };
       try {
         row.captured = await runOne(new URL(scenario.page, server.url).href, scenario);
         // Every scenario moves focus, so silence means the reader missed the key, not that it said nothing.
@@ -627,6 +716,7 @@ async function main() {
         const { browser, reader } = await session.open();
         browserName = `${values.browser === "webkit" ? "Playwright WebKit" : "Chromium"} ${browser.version()}`;
         if (values.reader !== "virtual") setup = await readerSetup(at);
+        if (!reader) throw new Error("The accuracy run needs a screen reader.");
         await verifyCapture(browser, reader, { speechMs: 6000 });
         const context = await browser.newContext({ locale: "en-US" });
         const page = await context.newPage();
@@ -654,13 +744,23 @@ async function main() {
   }
 }
 
-export function belowThresholds(summary: string, thresholds = {}) {
-  return Object.entries(thresholds).filter(([key, minimum]) => typeof summary[key] !== "number" || summary[key] < minimum)
-    .map(([key, minimum]) => `${key} is ${typeof summary[key] === "number" ? summary[key].toFixed(3) : "missing"}, below ${minimum}.`);
+export function belowThresholds(summary: Record<string, unknown>, thresholds: Record<string, number> = {}) {
+  const value = (key: string) => (typeof summary[key] === "number" ? summary[key] : null);
+  return Object.entries(thresholds).filter(([key, minimum]) => value(key) === null || (value(key) ?? 0) < minimum)
+    .map(([key, minimum]) => `${key} is ${value(key)?.toFixed(3) ?? "missing"}, below ${minimum}.`);
 }
 
 // Writes the JSON, the Markdown table, and the log lines for one reader.
-async function finish({ at, label, rows, meta, browserName, output, ai = null }) {
+interface AccuracyMeta {
+  setup: ReaderSetup | null;
+  reports: number;
+  source: string;
+  browser: string;
+  browserName?: string;
+  ai?: string | null;
+}
+
+async function finish({ at, label, rows, meta, browserName, output, ai = null }: { at: string; label: string; rows: AccuracyRow[]; meta: AccuracyMeta; browserName: string; output: string; ai?: string | null }) {
   const summary = summarizeAccuracy(rows);
   const markdown = markdownReport({ at, summary, rows, meta: { ...meta, browserName, ai } });
   await mkdir(output, { recursive: true });
@@ -670,11 +770,11 @@ async function finish({ at, label, rows, meta, browserName, output, ai = null })
   console.log(markdown);
   console.log(`ACCURACY_SUMMARY ${JSON.stringify({ at, browser: browserName, ai, ...summary })}`);
   for (const row of rows) {
-    for (const item of row.assertions.filter((entry: string) => entry.scored !== false && typeof entry.fromAi === "boolean" && entry.fromAi !== entry.human)) {
+    for (const item of row.assertions.filter((entry) => entry.scored !== false && typeof entry.fromAi === "boolean" && entry.fromAi !== entry.human)) {
       console.log(`AI_DISAGREE ${at} | ${row.directory} | ${row.title} | ${item.text} | person: ${item.human} | AI: ${item.fromAi} (${item.aiReason ?? ""}) | phrase check: ${item.fromCapture} | captured: ${row.captured.join(" / ").replace(/\s+/g, " ")}`);
     }
-    for (const item of row.assertions.filter((entry: string) => entry.scored !== false && typeof entry.fromCapture === "boolean" && entry.fromCapture !== entry.human)) {
-      console.log(`DISAGREE ${at} | ${row.directory} | ${row.title} | ${item.text} | person: ${item.human} | phrase check on their output: ${item.fromHumanOutput} | on capture: ${item.fromCapture} | AI: ${item.fromAi} | person heard: ${withoutHints(row.human.output).replace(/\s+/g, " ")} | captured: ${row.captured.join(" / ").replace(/\s+/g, " ")}`);
+    for (const item of row.assertions.filter((entry) => entry.scored !== false && typeof entry.fromCapture === "boolean" && entry.fromCapture !== entry.human)) {
+      console.log(`DISAGREE ${at} | ${row.directory} | ${row.title} | ${item.text} | person: ${item.human} | phrase check on their output: ${item.fromHumanOutput} | on capture: ${item.fromCapture} | AI: ${item.fromAi} | person heard: ${withoutHints(row.human?.output ?? "").replace(/\s+/g, " ")} | captured: ${row.captured.join(" / ").replace(/\s+/g, " ")}`);
     }
   }
   for (const [source, { row, rule, summary: said }] of heardCheckSummary(rows.filter((row) => row.human)).examples) {
@@ -684,8 +784,8 @@ async function finish({ at, label, rows, meta, browserName, output, ai = null })
 }
 
 // Adds AI verdicts to a saved run, without a screen reader. CI runs this on Linux with Ollama.
-async function rejudge(file: string, values) {
-  const saved = JSON.parse(await readFile(file, "utf8"));
+async function rejudge(file: string, values: { "ai-provider"?: string; "ai-model"?: string; "ai-batch": string; output: string }) {
+  const saved: { at: string; label?: string; browser: string; meta: AccuracyMeta; rows: AccuracyRow[] } = JSON.parse(await readFile(file, "utf8"));
   const ai = await resolveAi({ ...process.env, ...(values["ai-provider"] && { A11Y_AI_PROVIDER: values["ai-provider"] }), ...(values["ai-model"] && { A11Y_AI_MODEL: values["ai-model"] }) });
   if (!ai.model) throw new Error(`No AI checks: ${ai.reason}`);
   console.log(`AI checks with ${ai.label} on ${file}.`);

@@ -98,12 +98,12 @@ export interface Guided {
   [extra: string]: unknown;
 }
 
+// An AI second opinion on a speech check (ai-recipes.ts reviewReport).
 export interface AiReview {
-  verdict?: string;
-  confidence?: number;
-  reason?: string;
-  model?: string;
-  [extra: string]: unknown;
+  model: string;
+  assertions?: { text: string; conveyed: boolean | null; reason: string }[];
+  announcement?: { meaningful: boolean; problems: string[]; suggestion: string };
+  error?: string;
 }
 
 export interface ReaderSettings {
