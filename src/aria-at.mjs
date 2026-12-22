@@ -626,12 +626,18 @@ async function main() {
       try {
         const { browser, reader } = await session.open();
         browserName = `${values.browser === "webkit" ? "Playwright WebKit" : "Chromium"} ${browser.version()}`;
+        if (values.browser === "webkit" && process.platform === "darwin") {
+          // Playwright's WebKit runs as its own app, which macOS may leave behind other windows. VoiceOver
+          // speaks only for the app in front.
+          const { execFile } = await import("node:child_process");
+          await new Promise((done) => execFile("/usr/bin/osascript", ["-e", 'tell application "System Events" to set frontmost of (first process whose name contains "Playwright") to true'], { timeout: 10000 }, (error, stdout, stderr) => { console.log(`Brought Playwright WebKit to the front: ${error ? `no (${String(stderr || error.message).trim().slice(0, 160)})` : "yes"}.`); done(); }));
+          const apps = await new Promise((done) => execFile("/usr/bin/osascript", ["-e", 'tell application "System Events" to get name of every process whose background only is false'], { timeout: 10000 }, (error, stdout) => done(error ? "" : stdout.trim())));
+          console.log(`Apps with windows: ${apps}.`);
+        }
         await verifyCapture(browser, reader, { speechMs: 6000 });
         const context = await browser.newContext({ locale: "en-US" });
         const page = await context.newPage();
-        // VoiceOver speaks a group, table or landmark name as a separate, later phrase, in Chromium as in Safari.
-        const readerTiming = at === "voiceover" ? { ...timing, quietMs: Math.max(timing.quietMs, 1800), maxMs: Math.max(timing.maxMs, 8000) } : timing;
-        await runAll((address, scenario) => runScenario(page, reader, address, scenario, readerTiming));
+        await runAll((address, scenario) => runScenario(page, reader, address, scenario, timing));
         await context.close();
       } finally {
         await session.close().catch((error) => console.error(error.message));
