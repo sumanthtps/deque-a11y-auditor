@@ -132,20 +132,21 @@ Back to the [feature index](README.md).
 - With `openStates`, the controls inside a menu, dialog, or panel that a press opened are pressed too, each from a fresh page with the opener pressed again: at most 8 for each opener (`innerLimit`) and 40 for each page (`innerTotal`).
 - After each press it reports `sr-opened-silently` (a panel opened, or content shown in place without replacing other content, with no `aria-expanded` on what opened it), `sr-state-not-updated` (a class such as `active` or `selected` flipped with no ARIA state change), `sr-message-silent`, `sr-change-silent`, `sr-route-focus`, and `kb-focus-lost` (confirmed with a second press from the keyboard, because a mouse click can lose focus where Enter does not). `checkHoverRows()` adds `kb-hover-only` for row actions shown on hover but not on focus.
 - With `openStates` (on in `auto`), each opened panel is scanned again as its own state.
+- `sr-opened-silently` (for a pressed control), `sr-state-not-updated`, `sr-message-silent`, and `sr-change-silent` record the control that was pressed (`pressedTarget`) and the message that appeared. In `auto`, VoiceOver or NVDA then presses that control again and listens (see [screen reader runs, section 6](01-screen-reader-runs.md#6-listening-at-tab-stops-and-after-presses-and-the-readers-setup)): if it announced the change, the finding is dropped; if it said nothing about it, the finding becomes a failure with what it said.
 
 **What it uses.** Playwright, request blocking, the speech recorder.
 
 **Limitations**
 
 - The 60-control limit and the unsafe-name list leave controls untested; the evidence says how many, and how many look-alike controls were skipped.
-- Checks run on DOM and ARIA state, not on what a real reader said after the press.
+- The scan itself decides from DOM and ARIA state. What a real reader said after the press is checked only in `auto`, on the pages the reader reads, for up to 10 of these findings a page.
 - Only one press per control; toggles are not pressed twice to check the state goes back.
 
 **Possible improvements**
 
 - Press toggles twice and check the state returns.
 - Raise the limit for nightly runs and let a test site allow-list "unsafe" names.
-- Replay the pressed controls with the virtual reader to check the announcement, not only the attribute.
+- Replay the pressed controls with the virtual reader on Linux too, where no real reader runs.
 
 ## 7. Voice Control names, high contrast focus, language and right-to-left pages
 

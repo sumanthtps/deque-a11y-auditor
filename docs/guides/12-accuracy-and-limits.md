@@ -33,6 +33,19 @@ What is left:
 - **VoiceOver phrases spoken quickly**: VoiceOver's last phrase never showed a short phrase such as "Entering … table", even when read every 40 ms from one long-running AppleScript, so faster sampling was tried and left out.
 - **A missed key**: once in about 20 NVDA runs, a scenario heard nothing at all. A scenario, or a Tab step in a journey, that hears nothing now goes back to where it started and tries once more.
 
+## Checks on what the reader said at each stop
+
+Measured on 22 December 2026 in the accuracy run, with the checks that page audits now run at every Tab stop (`sr-name-not-heard`, `sr-label-not-heard`, `sr-state-not-heard`, `sr-role-in-name`, `sr-said-twice`, `sr-developer-text`). They ran on every ARIA-AT Tab and Shift+Tab scenario, with the name, role, and states the person confirmed as the facts, once on the person's recorded output and once on the automated capture. ARIA-AT's examples are built to be correct, so every finding is a false alarm.
+
+| | NVDA and Chrome, 91 scenarios | VoiceOver and Safari, 83 scenarios | VoiceOver and Playwright WebKit, 83 scenarios |
+| --- | --- | --- | --- |
+| Findings on the person's own output | 0 | 2 | 2 |
+| Findings on the automated capture | 0 | 1 | 1 |
+
+All three VoiceOver findings are in one plan, the roving radio group, where the person confirmed a name that their own recording does not hold: they marked "Thin crust" as conveyed beside the recording "Regular crust radio button, 1 of 3", and "Navigate backwards from here" beside "Navigate forwards from here". These are the disputed assertions in the list above.
+
+On the planted faults in `fixtures/heard.html` (`test/verify-heard.mjs --native`), NVDA found all five, with nothing else, and nothing on the fixed page. It also confirmed that a message outside a live region was silent and that the same message in a status region was announced, which is how `auto` decides the scan's guesses.
+
 ## Correct results
 
 - In a check with real speech on 17 websites, 24 of 31 reported failures were clearly audible. In 5 others the visible text was still spoken, so they mainly affect voice control. In 2, VoiceOver said something useful although the label was missing.
@@ -53,7 +66,7 @@ These figures are from before the keyboard pass was added.
 
 ## What needs a person
 
-Whether text matches its image, whether names, headings, and titles are descriptive, whether a different reading order changes the meaning, captions and transcripts, color as the only cue, zoom and reflow, timing, and gestures. NVDA reads whole pages on Windows, but gives no positions, so check the reading order of layouts with VoiceOver or by hand.
+Whether text matches its image, whether names, headings, and titles are descriptive, whether a different reading order changes the meaning, captions and transcripts, color as the only cue, zoom and reflow, timing, and gestures. NVDA reads whole pages on Windows but gives no positions, so its items are placed on the page by their words; text that appears more than once stays unplaced, so check those layouts with VoiceOver or by hand.
 
 ## The AI judge
 

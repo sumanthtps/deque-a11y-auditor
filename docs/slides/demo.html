@@ -310,6 +310,19 @@ npm run sign-in -- --role candidate \
   </div>
 </section>
 
+<section class="slide" aria-labelledby="h8b">
+  <div class="band b2"><b>Stage 2</b> New on December 22</div>
+  <div class="body">
+    <h2 id="h8b">It listens at every Tab stop and after every press</h2>
+    <div class="grid3">
+      <div class="card c2"><h3>Tab stops</h3><p>After reading a page, VoiceOver or NVDA presses Tab through it and listens at each stop. It flags a visible label or name it did not say, a state it did not say, a role said twice (“Submit button, button”), and file names in the speech (“IMG 2041 dot jpg”).</p></div>
+      <div class="card c2"><h3>Presses</h3><p>It presses the controls the scan guessed were silent, and toggles. If the reader announced the change, the guess is dropped; if it stayed silent, it becomes a failure with what it said. A toggle's new state, such as expanded, must be said.</p></div>
+      <div class="card c2"><h3>Setup and NVDA order</h3><p>Every report records the OS, the screen reader version and its speech settings, and a comparison says when they changed. NVDA's reading is placed on the page by its words, so backward jumps are found with NVDA too.</p></div>
+    </div>
+    <p class="small">On ARIA-AT's correct examples these checks raised 0 false alarms with NVDA (91 scenarios) and 1 with VoiceOver in Safari (83), on an assertion people dispute. On planted faults NVDA found all five and stayed silent on the fixed page. Verdict agreement is unchanged: NVDA 100%, VoiceOver in Safari 98.9%.</p>
+  </div>
+</section>
+
 <section class="slide" aria-labelledby="h9a">
   <div class="band b2"><b>Stage 2</b> In CI</div>
   <div class="body">
