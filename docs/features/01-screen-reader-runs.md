@@ -198,7 +198,7 @@ The AI judge is Ollama `qwen2.5:7b`, and its figures move a few points between r
 - Only Tab and Enter or Space are measured against people: ARIA-AT's human results cover Tab and Shift+Tab, so the press checks are tested on the planted faults only.
 - The Tab pass and presses add about a minute a page or more, so `auto` does them only on the pages the reader reads (`--read-pages`).
 - A press that loads new content with POST shows an error or nothing, because those requests are blocked.
-- The setup's VoiceOver settings are chosen by their names, because Apple does not document the preference keys.
+- The setup's VoiceOver settings are chosen by their names, because Apple does not document the preference keys, and they are left out where the preferences file cannot be read: on GitHub's macOS 15 runners only the macOS and VoiceOver versions are recorded.
 
 **Possible improvements**
 

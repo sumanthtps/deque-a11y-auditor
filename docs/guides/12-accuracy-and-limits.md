@@ -44,7 +44,7 @@ Measured on 22 December 2026 in the accuracy run, with the checks that page audi
 
 All three VoiceOver findings are in one plan, the roving radio group, where the person confirmed a name that their own recording does not hold: they marked "Thin crust" as conveyed beside the recording "Regular crust radio button, 1 of 3", and "Navigate backwards from here" beside "Navigate forwards from here". These are the disputed assertions in the list above.
 
-On the planted faults in `fixtures/heard.html` (`test/verify-heard.mjs --native`), NVDA found all five, with nothing else, and nothing on the fixed page. It also confirmed that a message outside a live region was silent and that the same message in a status region was announced, which is how `auto` decides the scan's guesses.
+On the planted faults in `fixtures/heard.html` (`test/verify-heard.mjs --native`), NVDA on Windows and VoiceOver on macOS 15 each found all five, with nothing else, and nothing on the fixed page. Both also confirmed that a message outside a live region was silent and that the same message in a status region was announced, which is how `auto` decides the scan's guesses.
 
 ## Correct results
 
