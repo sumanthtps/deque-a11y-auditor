@@ -1,4 +1,6 @@
 import axe from "axe-core";
+import type { Page } from "playwright";
+import type { Check } from "./types.ts";
 
 // Suggested fixes: for each finding, the change to the element's own code, filled in with what the
 // auditor saw, so a developer can apply it without working it out. Fixes come from fixed templates per
@@ -6,7 +8,7 @@ import axe from "axe-core";
 // to the page and runs the rule again (verifyFixes), and the fix says whether the rule then passed.
 
 // The opening tag of an element, its tag name, and its attributes.
-export function startTag(html) {
+export function startTag(html: string) {
   const match = /^\s*<([a-z][\w-]*)([^>]*)>/i.exec(html ?? "");
   if (!match) return null;
   const attributes = {};
@@ -33,10 +35,10 @@ export function buildTag(tag, attributes, inner = null) {
   return ["input", "img", "br", "hr", "meta", "link", "source"].includes(tag) ? open : `${open}${inner ?? ""}</${tag}>`;
 }
 
-const visibleFrom = (summary) => /visible label "([^"]+)"/i.exec(summary ?? "")?.[1] ?? /"([^"]+)" is not in what was announced/i.exec(summary ?? "")?.[1] ?? null;
+const visibleFrom = (summary: string) => /visible label "([^"]+)"/i.exec(summary ?? "")?.[1] ?? /"([^"]+)" is not in what was announced/i.exec(summary ?? "")?.[1] ?? null;
 
 // Returns { explanation, before, after, language } or null when the written guidance is the best help.
-export function suggestFix(check) {
+export function suggestFix(check: Check) {
   const id = check.id ?? check.rule?.id ?? "";
   const element = startTag(check.sourceCode);
   const attributes = { ...(element?.attributes ?? {}) };
@@ -111,7 +113,7 @@ export function suggestFix(check) {
 // Rules whose fix discovery can try on the page and check again with axe.
 export const checkableRules = new Set(["label", "select-name", "button-name", "link-name", "image-alt", "input-image-alt", "label-content-name-mismatch", "tabindex"]);
 
-export function addSuggestedFixes(checks) {
+export function addSuggestedFixes(checks: Check[]) {
   for (const check of checks) {
     if (!check.rule || check.suggestedFix) continue;
     const fix = suggestFix(check);
@@ -121,8 +123,8 @@ export function addSuggestedFixes(checks) {
 }
 
 // Applies each checkable fix to its element in the page, runs that one axe rule on it, and puts the page back.
-export async function verifyFixes(page, checks, { limit = 25 } = {}) {
-  const candidates = checks.filter((check) => check.suggestedFix?.after && check.foundBy === "axe-core" && checkableRules.has(check.id) && check.selector).slice(0, limit);
+export async function verifyFixes(page: Page, checks: Check[], { limit = 25 } = {}) {
+  const candidates = checks.filter((check: Check) => check.suggestedFix?.after && check.foundBy === "axe-core" && checkableRules.has(check.id) && check.selector).slice(0, limit);
   if (!candidates.length) return;
   if (!await page.evaluate(() => Boolean(window.axe?.run))) await page.evaluate(axe.source);
   for (const check of candidates) {
@@ -135,7 +137,7 @@ export async function verifyFixes(page, checks, { limit = 25 } = {}) {
     }
     if (!target) continue;
     check.suggestedFix.verified = await page.evaluate(async ({ selector, after, rule }) => {
-      const element = document.querySelector(selector);
+      const element = document.querySelector<HTMLElement>(selector);
       if (!element || !window.axe) return null;
       const template = document.createElement("template");
       template.innerHTML = after;

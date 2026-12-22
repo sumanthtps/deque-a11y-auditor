@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { speechRules } from "./speech-rules.ts";
 import { judgmentKinds } from "./ai-judgment.ts";
+import type { Check } from "./types.ts";
 
 // [criterion, title, level, status, how it is checked, extra axe-core rules not tied to a Deque checkpoint]
 export const criteria = [
@@ -85,7 +86,7 @@ export function coverageMap({ agreement = {}, automatedAt = 0.95 } = {}) {
     id, title, level, coverage, how,
     rules: rules.filter(([, rule]) => criterionOf(rule.checkpoint) === id).map(([name]) => name),
     axe,
-    ai: (aiChecks[id] ?? []).map((kind) => ({
+    ai: (aiChecks[id] ?? []).map((kind: string) => ({
       kind, rule: judgmentKinds[kind].rule,
       agreement: agreement[kind]?.agreement ?? null, cases: agreement[kind]?.cases ?? 0,
       // Worked out from the measured numbers, never read from a stored label.
@@ -103,8 +104,8 @@ export async function loadAgreement() {
 const names = { full: "Fully automated", partial: "Partly automated", judgment: "Needs judgment" };
 
 export function coverageMarkdown(map) {
-  const count = (coverage) => map.filter((entry) => entry.coverage === coverage).length;
-  const ai = (entry) => entry.ai.map((check) => `${check.rule}: ${check.agreement === null ? "not measured yet" : `${Math.round(check.agreement * 100)}% of ${check.cases} cases`}, ${check.status}`).join("; ");
+  const count = (coverage) => map.filter((entry: string) => entry.coverage === coverage).length;
+  const ai = (entry: string) => entry.ai.map((check: Check) => `${check.rule}: ${check.agreement === null ? "not measured yet" : `${Math.round(check.agreement * 100)}% of ${check.cases} cases`}, ${check.status}`).join("; ");
   return [
     "# What the auditor covers",
     "",
@@ -118,7 +119,7 @@ export function coverageMarkdown(map) {
     "",
     "| Criterion | Level | Coverage | How | Rules | AI check |",
     "|---|---|---|---|---|---|",
-    ...map.map((entry) => `| ${entry.id} ${entry.title} | ${entry.level} | ${names[entry.coverage]} | ${entry.how} | ${[...entry.rules, ...entry.axe].map((rule) => `\`${rule}\``).join(", ") || "none"} | ${ai(entry) || "none"} |`),
+    ...map.map((entry: string) => `| ${entry.id} ${entry.title} | ${entry.level} | ${names[entry.coverage]} | ${entry.how} | ${[...entry.rules, ...entry.axe].map((rule) => `\`${rule}\``).join(", ") || "none"} | ${ai(entry) || "none"} |`),
     "",
   ].join("\n");
 }

@@ -6,6 +6,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { listen } from "./heard-tab.ts";
 import { messageHeard, pressFinding } from "./heard-checks.ts";
 import { anyPhrase, wordsOf } from "./speech-words.ts";
+import type { Page } from "playwright";
+import type { Reader } from "./types.ts";
 
 // The scan's findings that a press can confirm, and the words that would mean the reader did announce it.
 export const pressRules = {
@@ -19,7 +21,7 @@ export const pressRules = {
 const unsafe = /\b(?:delete|remove|trash|discard|destroy|log ?out|sign ?out|power|unsubscribe|pay|buy|checkout|send|submit|publish|share|upload|download|save|post|confirm|accept|reject|decline|archive|cancel)\b/i;
 
 // What the browser exposes about a control's state. Runs in the page.
-export function stateOf(element) {
+export function stateOf(element: HTMLElement) {
   if (!element?.isConnected) return null;
   const tri = (value) => (value === "true" ? true : value === "false" ? false : value === "mixed" ? "mixed" : undefined);
   const native = "checked" in element && ["checkbox", "radio"].includes(element.type);
@@ -37,9 +39,9 @@ export function stateControls({ limit, unsafeSource }) {
   try {
     const found = [];
     const seen = new Set();
-    for (const element of document.querySelectorAll("[aria-expanded],[aria-pressed],[role=switch],[role=checkbox]:not(input),input[type=checkbox],[role=tab][aria-selected=false],summary")) {
+    for (const element of document.querySelectorAll<HTMLElement>("[aria-expanded],[aria-pressed],[role=switch],[role=checkbox]:not(input),input[type=checkbox],[role=tab][aria-selected=false],summary")) {
       if (found.length >= limit) break;
-      if (element.closest("[aria-hidden=true],[inert]") || element.matches(":disabled,[aria-disabled=true]")) continue;
+      if (element.closest<HTMLElement>("[aria-hidden=true],[inert]") || element.matches(":disabled,[aria-disabled=true]")) continue;
       if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
       const box = element.getBoundingClientRect();
       if (box.width < 2 || box.height < 2) continue;
@@ -63,7 +65,7 @@ export const unsafeSource = unsafe.source;
 
 // Presses each target once on a freshly opened page and records what the reader said. `open` opens the
 // page and returns once it is ready. A target is { selector, label, role, message }.
-export async function pressAndListen(page, reader, targets, { open }) {
+export async function pressAndListen(page: Page, reader: Reader, targets, { open }) {
   const results = [];
   for (const target of targets) {
     await open();
@@ -104,14 +106,14 @@ export async function pressAndListen(page, reader, targets, { open }) {
     const speech = await listen(reader, { ms: 5000, quietMs: 1200 });
     const again = page.locator(target.selector).first();
     const after = await again.evaluate(stateOf).catch(() => null);
-    const shown = target.message ? await page.evaluate((text) => document.body.innerText.replace(/\s+/g, " ").includes(text.replace(/\s+/g, " ").slice(0, 40)), target.message).catch(() => false) : null;
+    const shown = target.message ? await page.evaluate((text: string) => document.body.innerText.replace(/\s+/g, " ").includes(text.replace(/\s+/g, " ").slice(0, 40)), target.message).catch(() => false) : null;
     results.push({ ...target, role, key, before, after, speech, focusSpeech, shown, outcome: "pressed" });
   }
   return results;
 }
 
 // What a press shows about a scan finding: "announced" clears it, "silent" confirms it, null leaves it.
-export function confirmFinding(rule, result) {
+export function confirmFinding(rule: string, result) {
   const kind = pressRules[rule]?.kind;
   if (!kind || result.outcome !== "pressed") return null;
   if (kind === "message") {

@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 import { acceptCookies, bannerNote, grantPermissions, mediaArguments, passCookieNotice } from "./consent.ts";
 import { recordSpeech, runRecord } from "./discover.ts";
 import { evidenceMode, redactEvidence } from "./evidence.ts";
-import { targetUrl, writeJson } from "./files.ts";
+import { messageOf, targetUrl, writeJson } from "./files.ts";
 import { sessionForRole } from "./sign-in.ts";
 import { findJumps } from "./order.ts";
 import { writeHtmlReport } from "./reporting.ts";
@@ -17,6 +17,8 @@ import { confirmFinding, pressAndListen, stateControls, stateFindings, unsafeSou
 import { speechLedger } from "./speech-rules.ts";
 import { waitForQuietDom } from "./speech-scan.ts";
 import { writeViolations } from "./violations.ts";
+import type { Page } from "playwright";
+import type { Reader, Step } from "./types.ts";
 
 // Finds the element VoiceOver is on, with a position that does not change when the page scrolls.
 function locateItem({ left, top, right, bottom }) {
@@ -54,19 +56,19 @@ export function silentItems({ heard, whole, positions = true }) {
   window.axe.teardown();
   window.axe.setup(document);
   const { text, dom } = window.axe.commons;
-  const known = (element) => window.axe.utils.getNodeFromTree(element);
-  const exposed = (element) => Boolean(known(element)) && dom.isVisibleToScreenReaders(element);
+  const known = (element: HTMLElement) => window.axe.utils.getNodeFromTree(element);
+  const exposed = (element: HTMLElement) => Boolean(known(element)) && dom.isVisibleToScreenReaders(element);
   const read = heard.map(({ index, text: said }) => ({ element: window.__readElements[index], said: squashText(said), raw: said })).filter(({ element }) => element?.isConnected);
   const spoken = heard.map(({ text: said }) => squashText(said)).join("|");
   const ordered = read.map(({ element }) => element).sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   const result = [];
-  const covered = (element) => {
+  const covered = (element: HTMLElement) => {
     if (whole) return true;
     if (ordered.length < 2) return false;
     return Boolean(ordered[0].compareDocumentPosition(element) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY)
       && ordered.at(-1).compareDocumentPosition(element) & (Node.DOCUMENT_POSITION_PRECEDING | Node.DOCUMENT_POSITION_CONTAINS));
   };
-  const seen = (element) => {
+  const seen = (element: HTMLElement) => {
     const box = element.getBoundingClientRect();
     if (box.width < 4 || box.height < 4 || !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
     for (let item = element; item && item !== document.body; item = item.parentElement) {
@@ -81,30 +83,30 @@ export function silentItems({ heard, whole, positions = true }) {
   const spokenRole = { textbox: /edit text|text field|search/i, searchbox: /search|edit text|text field/i, checkbox: /tick ?box|check ?box/i, radio: /radio/i, combobox: /pop-?up|combo|edit text/i,
     listbox: /pop-?up|list ?box/i, button: /button/i, link: /link/i, switch: /switch/i, slider: /slider/i, spinbutton: /stepper|edit text/i };
   const placed = new Map();
-  const onControl = (element) => element?.isConnected && Boolean(element.closest(controls));
+  const onControl = (element: HTMLElement) => element?.isConnected && Boolean(element.closest<HTMLElement>(controls));
   for (let at = 0; at < heard.length; at++) {
     if (onControl(window.__readElements[heard[at].index])) continue;
-    const near = (step) => {
+    const near = (step: Step) => {
       for (let index = at + step; heard[index]; index += step) if (window.__readElements[heard[index].index]?.isConnected) return window.__readElements[heard[index].index];
       return null;
     };
     const [before, after] = [near(-1), near(1)];
-    const match = [...document.querySelectorAll(controls)].find((element) => !placed.has(element) && exposed(element)
+    const match = [...document.querySelectorAll<HTMLElement>(controls)].find((element) => !placed.has(element) && exposed(element)
       && !read.some(({ element: item }) => item === element || element.contains(item))
       && spokenRole[window.axe.commons.aria.getRole(element)]?.test(heard[at].text)
       && (!before || before.contains(element) || before.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
       && (!after || after.contains(element) || after.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING));
     if (match) placed.set(match, { element: match, said: squashText(heard[at].text), raw: heard[at].text });
   }
-  const visits = (element) => placed.has(element) ? [placed.get(element)] : read.filter(({ element: item }) => item === element || element.contains(item));
-  const add = (kind, element, label, more = {}) => {
+  const visits = (element: HTMLElement) => placed.has(element) ? [placed.get(element)] : read.filter(({ element: item }) => item === element || element.contains(item));
+  const add = (kind: string, element: HTMLElement, label: string, more = {}) => {
     window.__readElements.push(element);
     result.push({ kind, index: window.__readElements.length - 1, label: clean(label).slice(0, 60), hidden: !exposed(element), ...more });
   };
 
   const silent = [];
-  for (const element of document.querySelectorAll(controls)) {
-    if (!seen(element) || !covered(element) || element.parentElement.closest(controls) || element.closest("[inert]")) continue;
+  for (const element of document.querySelectorAll<HTMLElement>(controls)) {
+    if (!seen(element) || !covered(element) || element.parentElement.closest<HTMLElement>(controls) || element.closest<HTMLElement>("[inert]")) continue;
     const name = known(element) ? clean(text.accessibleText(element)) : "";
     const label = name || clean(element.innerText) || element.title || element.getAttribute("placeholder") || "unnamed";
     const reached = visits(element);
@@ -117,8 +119,8 @@ export function silentItems({ heard, whole, positions = true }) {
     }
   }
 
-  for (const element of document.querySelectorAll("body *")) {
-    if (element.closest("script,style,noscript,template,select,option,svg,[contenteditable],textarea") || silent.some((item) => item.contains(element))) continue;
+  for (const element of document.querySelectorAll<HTMLElement>("body *")) {
+    if (element.closest<HTMLElement>("script,style,noscript,template,select,option,svg,[contenteditable],textarea") || silent.some((item) => item.contains(element))) continue;
     if (!seen(element) || !covered(element)) continue;
     // Links split a sentence into parts that are spoken one by one.
     const parts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => squashText(node.data)).filter(Boolean);
@@ -127,25 +129,25 @@ export function silentItems({ heard, whole, positions = true }) {
       // A short word inside a longer sentence is not a badge.
       if (squashText(element.innerText) !== part) return false;
       // A badge such as "3" must be spoken with the item it belongs to, not just somewhere on the page.
-      const near = element.closest(controls) ?? element.parentElement;
+      const near = element.closest<HTMLElement>(controls) ?? element.parentElement;
       // The badge counts as spoken when its control was read with it, such as "Inbox 3 button". A reader
       // without positions cannot show more, and with positions the item's place can land on a neighbor.
       if (spoken.includes(squashText(near.innerText))) return false;
       if (!positions) return true;
       return !read.some(({ element: item, raw }) => (item === element || near.contains(item) || item.contains(element))
-        && (raw.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some((word) => word === part || (part.length > 1 && word.includes(part))));
+        && (raw.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some((word: string) => word === part || (part.length > 1 && word.includes(part))));
     });
     if (missed) add("text", element, element.innerText);
   }
 
-  for (const element of document.querySelectorAll("img,svg,[role=img],canvas")) {
+  for (const element of document.querySelectorAll<HTMLElement>("img,svg,[role=img],canvas")) {
     const box = element.getBoundingClientRect();
-    if (element.parentElement?.closest("svg,[role=img]") || box.width < 16 || box.height < 16 || !seen(element) || !covered(element) || silent.some((item) => item.contains(element))) continue;
+    if (element.parentElement?.closest<HTMLElement>("svg,[role=img]") || box.width < 16 || box.height < 16 || !seen(element) || !covered(element) || silent.some((item) => item.contains(element))) continue;
     const name = known(element) ? clean(text.accessibleText(element)) : "";
-    const owner = element.closest(controls);
+    const owner = element.closest<HTMLElement>(controls);
     // The control around an icon already says what the icon means.
     // The page already says that this small picture is decorative.
-    if (!name && (box.width < 40 || box.height < 40) && (element.getAttribute("alt") === "" || element.closest("[aria-hidden=true],[role=presentation],[role=none]"))) continue;
+    if (!name && (box.width < 40 || box.height < 40) && (element.getAttribute("alt") === "" || element.closest<HTMLElement>("[aria-hidden=true],[role=presentation],[role=none]"))) continue;
     if (visits(element).length || (name && spoken.includes(squashText(name))) || (owner && known(owner) && squashText(text.accessibleText(owner)))) continue;
     add("image", element, name || element.getAttribute("src")?.split(/[?#]/)[0].split("/").pop() || "unnamed graphic", { named: Boolean(name) });
   }
@@ -154,7 +156,7 @@ export function silentItems({ heard, whole, positions = true }) {
 }
 
 // Puts VoiceOver on a known button at the top, and returns the offset between the screen and the page.
-export async function startReading(page, reader) {
+export async function startReading(page: Page, reader: Reader) {
   await page.evaluate(() => {
     const start = document.createElement("button");
     start.id = "audit-reading-start";
@@ -187,9 +189,9 @@ export function placeByText(texts) {
   const squash = (value) => (value ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   // Words NVDA adds around content: roles, states, list sizes, and landmark names.
   const said = /\b(?:heading\s+level\s+\d|heading|level\s+\d|clickable|visited|link|button|edit|check\s*box|radio\s+button|toggle\s+button|menu\s+button|list\s+with\s+\d+\s+items?|out\s+of\s+list|list|graphic|image|banner\s+landmark|main\s+landmark|navigation\s+landmark|complementary\s+landmark|content\s*info\s+landmark|landmark|region|not\s+checked|checked|expanded|collapsed|selected|unavailable|required|blank|table|row\s+\d+|column\s+\d+|\d+\s+of\s+\d+)\b/gi;
-  const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getBoundingClientRect().width > 0;
-  const own = (element) => squash(element.matches("img,[role=img]") ? element.getAttribute("alt") ?? element.getAttribute("aria-label") : element.innerText);
-  const elements = [...document.body.querySelectorAll("*")].filter((element) => !element.closest("script,style,noscript,template") && visible(element));
+  const visible = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getBoundingClientRect().width > 0;
+  const own = (element: HTMLElement) => squash(element.matches("img,[role=img]") ? element.getAttribute("alt") ?? element.getAttribute("aria-label") : element.innerText);
+  const elements = [...document.body.querySelectorAll<HTMLElement>("*")].filter((element) => !element.closest<HTMLElement>("script,style,noscript,template") && visible(element));
   const byText = new Map();
   for (const element of elements) {
     const key = own(element);
@@ -198,7 +200,7 @@ export function placeByText(texts) {
     byText.set(key, [...(byText.get(key) ?? []), element]);
   }
   window.__readElements ??= [];
-  return texts.map((text) => {
+  return texts.map((text: string) => {
     const key = squash(text.replace(said, " "));
     const found = byText.get(key);
     if (!found || found.length !== 1) return null;
@@ -219,7 +221,7 @@ export function placeByText(texts) {
 
 // Reads a page with a reader that gives no positions, such as NVDA through Guidepup. A visible
 // button at the end marks the end of the page, because NVDA says nothing more at the bottom.
-async function readPageByText(page, reader, { limit }) {
+async function readPageByText(page: Page, reader: Reader, { limit }) {
   await page.evaluate(() => {
     for (const [id, text, where] of [["audit-reading-start", "Reading check starts", "prepend"], ["audit-reading-before", "Reading check", "prepend"], ["audit-reading-end", "Reading check ends", "append"]]) {
       const marker = document.createElement("button");
@@ -231,7 +233,7 @@ async function readPageByText(page, reader, { limit }) {
   await page.bringToFront();
   // Guidepup records only the speech of its own commands. From the button before it, its Tab lands on the
   // start marker, NVDA announces it, and the browse cursor follows focus there.
-  const heard = async (pattern) => (await reader.spokenPhraseLog()).some((phrase) => pattern.test(phrase));
+  const heard = async (pattern: RegExp) => (await reader.spokenPhraseLog()).some((phrase: string) => pattern.test(phrase));
   let started = false;
   const sample = [];
   for (let attempt = 0; attempt < 3 && !started; attempt++) {
@@ -272,13 +274,13 @@ async function readPageByText(page, reader, { limit }) {
     }
     items.push({ text, phrase: "", box: null, index: null });
   }
-  await page.evaluate(() => document.querySelectorAll("#audit-reading-before, #audit-reading-start, #audit-reading-end").forEach((marker) => marker.remove()));
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>("#audit-reading-before, #audit-reading-start, #audit-reading-end").forEach((marker) => marker.remove()));
   const places = await page.evaluate(placeByText, items.map(({ text }) => text)).catch(() => []);
-  places.forEach((place, index) => { if (place) Object.assign(items[index], place); });
+  places.forEach((place, index: number) => { if (place) Object.assign(items[index], place); });
   return { items, end, placed: places.filter(Boolean).length };
 }
 
-export async function readPage(page, reader, { limit = 200 } = {}) {
+export async function readPage(page: Page, reader: Reader, { limit = 200 } = {}) {
   if (reader.positions === false) return readPageByText(page, reader, { limit });
   const start = await startReading(page, reader);
   const { offset } = start;
@@ -304,17 +306,17 @@ export async function readPage(page, reader, { limit = 200 } = {}) {
     if (box && (box.bottom < 0 || box.top > size.height) && !/\S/.test(next.text)) continue;
     items.push({ text: next.text, phrase: next.phrase, ...(box ? await page.evaluate(locateItem, box) : { box: null, index: null }) });
   }
-  await page.evaluate(() => document.querySelector("#audit-reading-start")?.remove());
+  await page.evaluate(() => document.querySelector<HTMLElement>("#audit-reading-start")?.remove());
   return { items, end };
 }
 
-export async function readingFindings(page, items, end, { readerName = "VoiceOver", positions = true } = {}) {
+export async function readingFindings(page: Page, items, end, { readerName = "VoiceOver", positions = true } = {}) {
   await page.evaluate(axe.source);
   const describe = (indexes) => page.evaluate((list) => {
     window.axe.teardown();
     window.axe.setup(document);
-    const elements = list.map((index) => window.__readElements?.[index]).filter((element) => element?.isConnected);
-    const result = { targets: elements.map((element) => window.axe.utils.getSelector(element)), html: elements[0]?.cloneNode(false).outerHTML.slice(0, 1200) ?? "" };
+    const elements = list.map((index: number) => window.__readElements?.[index]).filter((element: HTMLElement) => element?.isConnected);
+    const result = { targets: elements.map((element: HTMLElement) => window.axe.utils.getSelector(element)), html: elements[0]?.cloneNode(false).outerHTML.slice(0, 1200) ?? "" };
     window.axe.teardown();
     return result;
   }, indexes);
@@ -334,10 +336,10 @@ export async function readingFindings(page, items, end, { readerName = "VoiceOve
   const silent = await page.evaluate(([source, input]) => new Function(`return (${source})`)()(input),
     [silentItems.toString(), { heard: items.map(({ text, phrase, index }) => ({ index, text: `${text} ${phrase}`.replace(/You are currently on[\s\S]*$/i, "") })), whole: end === "end-of-page", positions }]);
   const names = (list) => list.slice(0, 6).map(({ label }) => `"${label}"`).join(", ");
-  const add = async (rule, list, summary, options = {}) => findings.push({
+  const add = async (rule: string, list, summary: string, options = {}) => findings.push({
     rule, summary, count: list.length, frame: page.mainFrame(), ...await describe(list.slice(0, 10).map(({ index }) => index)), ...options,
   });
-  const ofKind = (kind) => silent.filter((item) => item.kind === kind);
+  const ofKind = (kind: string) => silent.filter((item) => item.kind === kind);
   // Each control is a separate task for someone, so each gets its own entry and picture.
   for (const item of ofKind("control").slice(0, 20)) {
     await add("sr-control-not-read", [item], `"${item.label}" is visible, but ${readerName} never announced it${item.hidden ? ", and the page hides it from screen readers" : ""}.`, item.hidden ? { result: "fail" } : {});
@@ -446,7 +448,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     if (items.length <= 1) run.errors.push(`${label} read no content.`);
   } catch (error) {
     run.result = "blocked";
-    run.errors.push(error.message.replaceAll(url.href, target));
+    run.errors.push(messageOf(error).replaceAll(url.href, target));
   } finally {
     await reader.stop().catch((error) => run.errors.push(error.message));
     await browser.close();

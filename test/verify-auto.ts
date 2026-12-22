@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { describeChange } from "../src/auto.ts";
 import { isUnsafeLink, pageAddress, sectionOf } from "../src/crawl.ts";
 import { readJson, writeJson } from "../src/files.ts";
+import type { Check } from "../src/types.ts";
 
 const site = "https://example.com";
 assert.equal(pageAddress(`${site}/a/?utm_source=x&b=2&a=1#top`, site), `${site}/a?a=1&b=2`);
@@ -24,7 +25,7 @@ assert.match(describeChange("Tab order", ["A", "B"], ["A", "C"])[0], /Added: "C"
 let version = 1;
 const requests = [];
 const header = '<header><nav aria-label="Main"><a href="/">Home</a> <a href="/about">About</a> <a href="/items/1">Item 1</a> <a href="/items/2">Item 2</a> <a href="/items/3">Item 3</a> <a href="/gone">Old page</a> <a href="/guide.pdf">Guide</a> <a href="/logout">Leave</a> <a href="https://example.org/">Partner</a></nav><button class="bell"></button></header>';
-const page = (title, body) => `<!doctype html><html lang="en"><title>${title}</title><body>${header}<main><h1>${title}</h1>${body}</main></body></html>`;
+const page = (title: string, body: string) => `<!doctype html><html lang="en"><title>${title}</title><body>${header}<main><h1>${title}</h1>${body}</main></body></html>`;
 const home = () => page("Home", `
   <button id="open">Settings</button><button id="more" aria-expanded="false">More details</button>
   ${version === 1 ? "<button>First</button><button>Second</button>" : "<button>Second</button><button>First</button>"}
@@ -50,12 +51,12 @@ const server = createServer((request, response) => {
 await once(server.listen(0, "127.0.0.1"), "listening");
 const base = `http://127.0.0.1:${server.address().port}/`;
 const temporary = await mkdtemp(join(tmpdir(), "deque-auto-"));
-async function auto(folder, ...options) {
+async function auto(folder: string, ...options) {
   const child = spawn(process.execPath, ["src/auto.ts", "--output", join(temporary, folder), ...options], { stdio: "inherit" });
   const [code] = await once(child, "close");
   return code;
 }
-const run = (folder, number) => readJson(join(temporary, folder, `page-${number}.json`));
+const run = (folder: string, number) => readJson(join(temporary, folder, `page-${number}.json`));
 try {
   // No screen reader, so the test does not start VoiceOver or NVDA on a developer's Mac or PC.
   const scan = ["--url", base, "--per-section", "2", "--keep-cookies", "--no-screen-reader"];
@@ -128,7 +129,7 @@ try {
     const [code] = await once(child, "close");
     assert.equal(code, 1, "The practice app has failures");
     const result = await readJson(join(temporary, "app", "page-1.json"));
-    const has = (id, test = () => true) => result.checks.some((check) => check.id === id && test(check));
+    const has = (id: string, test = () => true) => result.checks.some((check: Check) => check.id === id && test(check));
     assert.equal(result.role, "interviewer", "The interviewer was signed in from .env");
     assert.ok(has("image-alt", ({ state }) => state === "Past"), "The chart behind the Past tab, a div with a click handler, was found");
     assert.ok(has("sr-state-not-updated", ({ selector }) => /record/.test(selector)), "The switch inside the dialog was pressed");

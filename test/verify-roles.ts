@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { createAuditSession, runAudit } from "../src/audit.ts";
 import { serveFolder } from "../src/aria-at.ts";
 import { sessionForRole } from "../src/sign-in.ts";
+import type { Check } from "../src/types.ts";
 
 const native = process.argv.includes("--native");
 const virtual = process.argv.includes("--virtual");
@@ -34,7 +35,7 @@ const env = {
   HR_INTERVIEWER_SESSION: join(folder, "interviewer.json"),
 };
 Object.assign(process.env, env);
-const leaks = (text) => Object.entries(secrets).filter(([, value]) => text.includes(value)).map(([name]) => name);
+const leaks = (text: string) => Object.entries(secrets).filter(([, value]) => text.includes(value)).map(([name]) => name);
 
 try {
   // 1. The interviewer signs in once, the session is saved without the password, and the next call reuses it.
@@ -68,13 +69,13 @@ try {
   assert.deepEqual(report.roles.map(({ name, signIn }) => [name, signIn]), [["interviewer", "interviewer"], ["candidate", "candidate"]]);
   assert.deepEqual(report.captures, [{ step: 3, role: "interviewer", name: "interviewLink" }]);
   assert.equal(report.evidenceMode, "restricted", "signed-in roles keep their evidence private");
-  const focus = report.checks.filter((check) => check.id === "2.4.3.a");
+  const focus = report.checks.filter((check: Check) => check.id === "2.4.3.a");
   assert.deepEqual(focus.map(({ step, role, result: outcome }) => [step, role, outcome]),
     [[1, "interviewer", "pass"], [2, "interviewer", "pass"], [4, "candidate", "pass"], [5, "candidate", "pass"], [6, "interviewer", "pass"]],
     "each role's focus is where its own steps left it");
   if (native || virtual) {
-    const speech = report.checks.filter((check) => ["4.1.2.a", "4.1.3.a"].includes(check.id));
-    assert.ok(speech.every((check) => check.result === "pass"), `every announcement was heard in the right window: ${JSON.stringify(speech.map(({ step, id, result: outcome, announcements }) => ({ step, id, outcome, announcements })))}`);
+    const speech = report.checks.filter((check: Check) => ["4.1.2.a", "4.1.3.a"].includes(check.id));
+    assert.ok(speech.every((check: Check) => check.result === "pass"), `every announcement was heard in the right window: ${JSON.stringify(speech.map(({ step, id, result: outcome, announcements }) => ({ step, id, outcome, announcements })))}`);
     assert.equal(report.result, "pass");
   } else {
     assert.equal(report.result, "browser-only");

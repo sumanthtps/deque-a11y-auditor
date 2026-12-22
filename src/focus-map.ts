@@ -5,6 +5,9 @@ import { basename, dirname, join } from "node:path";
 import { decodePng, encodePng } from "./png.ts";
 import { segmentKey, stepContext } from "./sequence.ts";
 import { screenshotMasks, screenshotStyle } from "./evidence.ts";
+import type { BrowserContext, Page } from "playwright";
+import type { Check, NavStep, Run, Step, StepContext } from "./types.ts";
+import { messageOf } from "./files.ts";
 
 // 3x5 digits, one row per string.
 const digits = {
@@ -22,20 +25,20 @@ function dot({ width, height, pixels }, x, y, color) {
   if (x >= 0 && y >= 0 && x < width && y < height) pixels.set(color, (y * width + x) * 3);
 }
 
-export function fillRect(image, { x, y, width, height }, color) {
+export function fillRect(image: HTMLElement, { x, y, width, height }, color) {
   for (let row = Math.max(0, y); row < Math.min(image.height, y + height); row++) {
     for (let column = Math.max(0, x); column < Math.min(image.width, x + width); column++) dot(image, column, row, color);
   }
 }
 
-export function strokeRect(image, { x, y, width, height }, color, thickness = 3) {
+export function strokeRect(image: HTMLElement, { x, y, width, height }, color, thickness = 3) {
   fillRect(image, { x, y, width, height: thickness }, color);
   fillRect(image, { x, y: y + height - thickness, width, height: thickness }, color);
   fillRect(image, { x, y, width: thickness, height }, color);
   fillRect(image, { x: x + width - thickness, y, width: thickness, height }, color);
 }
 
-export function line(image, from, to, color, thickness = 3) {
+export function line(image: HTMLElement, from, to, color, thickness = 3) {
   const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y)));
   const half = Math.floor(thickness / 2);
   for (let index = 0; index <= steps; index++) {
@@ -45,7 +48,7 @@ export function line(image, from, to, color, thickness = 3) {
   }
 }
 
-export function arrow(image, from, to, color, thickness = 3) {
+export function arrow(image: HTMLElement, from, to, color, thickness = 3) {
   line(image, from, to, color, thickness);
   const angle = Math.atan2(to.y - from.y, to.x - from.x);
   for (const side of [-0.5, 0.5]) {
@@ -54,7 +57,7 @@ export function arrow(image, from, to, color, thickness = 3) {
 }
 
 // A dark box with the number in white, scale pixels per font dot.
-export function badge(image, x, y, number, color = mapColors.badge, scale = 3) {
+export function badge(image: HTMLElement, x, y, number, color = mapColors.badge, scale = 3) {
   const text = String(number);
   const width = text.length * 4 * scale + scale * 2;
   const height = 5 * scale + scale * 4;
@@ -83,9 +86,9 @@ function edgePoint(box, toward) {
 }
 
 // points: [{ number, box: { left, top, right, bottom } in image pixels, jump }], in the order focus visited them.
-export function drawFocusMap(image, points) {
+export function drawFocusMap(image: HTMLElement, points) {
   const shown = points.filter((point) => point.box);
-  shown.forEach((point, index) => {
+  shown.forEach((point, index: number) => {
     const next = shown[index + 1];
     if (!next) return;
     const from = edgePoint(point.box, center(next.box));
@@ -108,7 +111,7 @@ export function drawFocusMap(image, points) {
 }
 
 // Shrinks by averaging blocks, so text stays as readable as the size allows.
-export function downscale(image, maxSide) {
+export function downscale(image: HTMLElement, maxSide) {
   const factor = Math.max(image.width, image.height) / maxSide;
   if (factor <= 1) return image;
   const width = Math.max(1, Math.floor(image.width / factor));
@@ -128,7 +131,7 @@ export function downscale(image, maxSide) {
 }
 
 // A view of the map around a group of boxes, at least minWidth by minHeight, kept inside the image.
-export function viewAround(image, boxes, { margin = 60, minWidth = 640, minHeight = 400 } = {}) {
+export function viewAround(image: HTMLElement, boxes, { margin = 60, minWidth = 640, minHeight = 400 } = {}) {
   const shown = boxes.filter(Boolean);
   if (!shown.length) return null;
   let left = Math.min(...shown.map((box) => box.left)) - margin;
@@ -146,7 +149,7 @@ export function viewAround(image, boxes, { margin = 60, minWidth = 640, minHeigh
 
 // Scrolls once through the page so lazy content loads, then returns to where it was and takes one
 // full-page image. Chromium draws fixed and sticky headers once, at their place for the top of the page.
-export async function takeOverview(page, { maxScrolls = 30, scroll = true } = {}) {
+export async function takeOverview(page: Page, { maxScrolls = 30, scroll = true } = {}) {
   const start = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
   try {
     for (let index = 0; scroll && index < maxScrolls; index++) {
@@ -167,16 +170,16 @@ export async function takeOverview(page, { maxScrolls = 30, scroll = true } = {}
 
 // Keeps the full-page shots for one journey. A new page, or a dialog opening or closing, starts a new
 // segment with a fresh full-page shot, so each map shows the page the way it looked for those steps.
-export function focusMapRecorder(page, { enabled = true, log = () => {} } = {}) {
+export function focusMapRecorder(page: Page, { enabled = true, log = () => {} } = {}) {
   const segments = [];
   // Only the first shot scrolls to load lazy content. Later shots come mid-journey, often with a menu or
   // dialog open, and scrolling then could close it and change the journey being audited.
-  async function open(context, scroll) {
+  async function open(context: StepContext | null | undefined, scroll) {
     let image = null;
     try {
       image = await takeOverview(page, { scroll });
     } catch (error) {
-      log(`Full-page screenshot failed: ${error.message}`);
+      log(`Full-page screenshot failed: ${messageOf(error)}`);
     }
     segments.push({ key: segmentKey(context), url: context?.url, dialog: context?.dialog?.name ?? null, image, steps: [] });
   }
@@ -185,22 +188,22 @@ export function focusMapRecorder(page, { enabled = true, log = () => {} } = {}) 
     async start() {
       if (enabled) await open(await stepContext(page), true);
     },
-    async step(entry) {
+    async step(entry: string) {
       if (!enabled || !entry.context?.focused) return;
       if (!segments.length || segments.at(-1).key !== segmentKey(entry.context)) await open(entry.context, false);
       segments.at(-1).steps.push(entry.number);
     },
     // Draws the maps, writes them next to the step screenshots, and records where each step's box sits on its map.
-    async save(report, reportPath) {
+    async save(report: Run, reportPath) {
       if (!enabled || report.evidenceMode === "restricted") return;
-      const flagged = new Set(report.checks.filter((check) => check.id === "sequence-direction").map((check) => check.step));
+      const flagged = new Set(report.checks.filter((check: Check) => check.id === "sequence-direction").map((check: Check) => check.step));
       const folder = `${basename(reportPath, ".json")}-screenshots/${report.runId}`;
       await mkdir(join(dirname(reportPath), folder), { recursive: true });
       report.focusMap = [];
       for (const segment of segments) {
         if (!segment.image || !segment.steps.length) continue;
         const points = segment.steps.map((number) => {
-          const entry = report.navigation.find((step) => step.number === number);
+          const entry = report.navigation.find((step: NavStep) => step.number === number);
           const box = entry?.context?.box;
           if (box) entry.mapBox = box;
           return { number, box, jump: flagged.has(number) };

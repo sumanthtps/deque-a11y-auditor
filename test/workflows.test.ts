@@ -8,9 +8,9 @@ import { readdirSync, readFileSync } from "node:fs";
 
 const folder = new URL("../.github/workflows/", import.meta.url);
 
-function jobsOf(text) {
+function jobsOf(text: string) {
   const lines = text.split("\n");
-  const start = lines.findIndex((line) => /^jobs:\s*$/.test(line));
+  const start = lines.findIndex((line: string) => /^jobs:\s*$/.test(line));
   const jobs = new Map();
   if (start < 0) return jobs;
   let job = null;

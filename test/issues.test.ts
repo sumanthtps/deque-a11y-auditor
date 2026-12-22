@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { issueList, issueTotals, markupPattern } from "../src/issues.ts";
+import type { Check } from "../src/types.ts";
 
 const rule = (help, severity = "Serious") => ({ help, severity });
 const check = (fields) => ({ step: 1, result: "fail", foundBy: "axe-core", rule: rule(fields.help ?? fields.id), ...fields });
-const run = (name, checks, extra = {}) => ({ run: { case: name, checks, navigation: [], ...extra }, source: "x.json" });
+const run = (name, checks: Check[], extra = {}) => ({ run: { case: name, checks, navigation: [], ...extra }, source: "x.json" });
 
 test("markup that differs only in ids, numbers, and text is one pattern", () => {
   assert.equal(markupPattern('<button class="kebab" id="row-1" aria-label="Menu 1">⋮</button>'), markupPattern('<button class="kebab" id="row-12" aria-label="Menu 12">⋮</button>'));

@@ -2,11 +2,30 @@ import { crc32, deflateSync, inflateSync } from "node:zlib";
 
 const signature = Buffer.from("89504e470d0a1a0a", "hex");
 
+// An 8-bit RGB image, three bytes a pixel, row by row.
+export interface Image {
+  width: number;
+  height: number;
+  pixels: Buffer;
+}
+
+// A rectangle in pixels.
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type Rgb = [number, number, number];
+
 // Reads the 8-bit RGB and RGBA images that browsers produce.
-export function decodePng(bytes) {
+export function decodePng(bytes: Buffer): Image {
   if (!bytes.subarray(0, 8).equals(signature)) throw new Error("Invalid PNG.");
-  const parts = [];
-  let width, height, channels;
+  const parts: Buffer[] = [];
+  let width = 0;
+  let height = 0;
+  let channels: number | undefined;
   for (let offset = 8; offset < bytes.length;) {
     const length = bytes.readUInt32BE(offset);
     const type = bytes.toString("latin1", offset + 4, offset + 8);
@@ -14,11 +33,13 @@ export function decodePng(bytes) {
     if (type === "IHDR") {
       width = data.readUInt32BE(0);
       height = data.readUInt32BE(4);
-      channels = { 2: 3, 6: 4 }[data[9]];
+      channels = ({ 2: 3, 6: 4 } as Record<number, number>)[data[9]];
       if (data[8] !== 8 || !channels || data[12] !== 0) throw new Error("Unsupported PNG format.");
     } else if (type === "IDAT") parts.push(data);
     offset += length + 12;
   }
+  if (!channels) throw new Error("Invalid PNG: no IHDR chunk.");
+  if (!channels) throw new Error("Invalid PNG: no IHDR chunk.");
   const raw = inflateSync(Buffer.concat(parts));
   const stride = width * channels;
   const rows = Buffer.alloc(stride * height);
@@ -45,7 +66,7 @@ export function decodePng(bytes) {
   return { width, height, pixels };
 }
 
-function chunk(type, data) {
+function chunk(type: string, data: Buffer) {
   const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
   const result = Buffer.alloc(body.length + 8);
   result.writeUInt32BE(data.length, 0);
@@ -54,7 +75,7 @@ function chunk(type, data) {
   return result;
 }
 
-export function encodePng({ width, height, pixels }) {
+export function encodePng({ width, height, pixels }: Image) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -81,7 +102,7 @@ export function encodePng({ width, height, pixels }) {
   return Buffer.concat([signature, chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-export function crop({ width, pixels }, box) {
+export function crop({ width, pixels }: Image, box: Rect): Image {
   const result = Buffer.alloc(box.width * box.height * 3);
   for (let y = 0; y < box.height; y++) {
     const start = ((box.y + y) * width + box.x) * 3;
@@ -91,7 +112,7 @@ export function crop({ width, pixels }, box) {
 }
 
 // Draws the frame inside the edges of the box.
-export function drawFrame({ width, pixels }, box, color, thickness) {
+export function drawFrame({ width, pixels }: Image, box: Rect, color: Rgb, thickness: number) {
   for (let y = box.y; y < box.y + box.height; y++) {
     for (let x = box.x; x < box.x + box.width; x++) {
       const edge = Math.min(x - box.x, box.x + box.width - 1 - x, y - box.y, box.y + box.height - 1 - y);

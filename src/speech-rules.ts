@@ -1,5 +1,6 @@
+import type { Check } from "./types.ts";
 // Page numbers refer to the axe Auditor Checkpoint Guidelines (October 2023).
-const understanding = (slug) => `https://www.w3.org/WAI/WCAG22/Understanding/${slug}`;
+const understanding = (slug: string) => `https://www.w3.org/WAI/WCAG22/Understanding/${slug}`;
 
 // `at` says whether the guideline requires a screen reader for the checkpoint.
 export const speechCheckpoints = {
@@ -67,7 +68,7 @@ const axeCheckpoints = {
     "aria-valid-attr", "aria-valid-attr-value", "aria-dialog-name", "aria-tooltip-name", "aria-meter-name", "aria-progressbar-name"],
 };
 const byAxeRule = new Map(Object.entries(axeCheckpoints).flatMap(([id, rules]) => rules.map((rule) => [rule, id])));
-export const checkpointForAxeRule = (rule) => byAxeRule.get(rule);
+export const checkpointForAxeRule = (rule: string) => byAxeRule.get(rule);
 
 // result: "fail" is reserved for a contradiction the page proves by itself.
 export const speechRules = {
@@ -631,7 +632,7 @@ export const speechRules = {
   },
 };
 
-export function speechRule(id, checkpoint = speechRules[id].checkpoint) {
+export function speechRule(id: string, checkpoint = speechRules[id].checkpoint) {
   const { help, severity } = speechRules[id];
   const { title, slug, page, level, listed } = speechCheckpoints[checkpoint];
   return {
@@ -641,10 +642,10 @@ export function speechRule(id, checkpoint = speechRules[id].checkpoint) {
 }
 
 // A checkpoint without a finding stays "manual-required": silence is not a pass.
-export function speechLedger(checks, untested = "manual-required") {
+export function speechLedger(checks: Check[], untested = "manual-required") {
   return Object.entries(speechCheckpoints).filter(([, { extra }]) => !extra).map(([id, { title, at }]) => {
     const found = checks.filter(({ checkpoint }) => checkpoint === id);
-    const result = ["fail", "needs-review"].find((value) => found.some((check) => check.result === value)) ?? untested;
+    const result = ["fail", "needs-review"].find((value) => found.some((check: Check) => check.result === value)) ?? untested;
     return { id, title: `${title}. Screen reader ${at}.`, result, checks: found.length };
   });
 }

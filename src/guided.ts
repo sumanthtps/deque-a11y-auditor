@@ -1,3 +1,4 @@
+import type { Check, Run } from "./types.ts";
 // Guided checks: short yes or no questions for the findings that a script cannot decide, such as whether
 // captions match the speech, whether alt text fits the image, whether a link makes sense in its sentence,
 // or whether a page title names the page. The HTML report shows each question next to its finding, and the
@@ -68,7 +69,7 @@ export const guidedQuestions = {
 const general = ask("Is this a real problem for screen reader or keyboard users?", "yes");
 
 // The question for a finding, or null when it needs none: only findings that a person must decide get one.
-export function guidedQuestion(check) {
+export function guidedQuestion(check: Check) {
   if (!check?.rule || !["needs-review", "advisory", "inconclusive"].includes(check.result)) return null;
   const id = check.id ?? check.rule.id;
   return guidedQuestions[id] ?? (check.result === "advisory" ? null : general);
@@ -77,13 +78,13 @@ export function guidedQuestion(check) {
 export const answers = ["yes", "no", "not-sure"];
 
 // A saved answer reads as a problem, no problem, or not decided.
-export function verdictOf(answer, problemIf) {
+export function verdictOf(answer: string, problemIf) {
   if (!answers.includes(answer) || answer === "not-sure") return "not-sure";
   return answer === problemIf ? "problem" : "no-problem";
 }
 
 // What the guided checks of some runs came to, for the report's summary and the MCP answer.
-export function guidedSummary(runs) {
+export function guidedSummary(runs: Run[]) {
   let asked = 0;
   let answered = 0;
   let problems = 0;

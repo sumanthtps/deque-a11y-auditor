@@ -6,8 +6,10 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { runAudit } from "../src/audit.ts";
 import { writeJson } from "../src/files.ts";
+import type { Page } from "playwright";
+import type { Check, Reader, Step } from "../src/types.ts";
 
-const html = (body) => `<!doctype html><html lang="en"><title>Accuracy fixture</title>${body}</html>`;
+const html = (body: string) => `<!doctype html><html lang="en"><title>Accuracy fixture</title>${body}</html>`;
 const routes = {
   "/focus": html(`<button autofocus id="first">Start</button><button id="transient">Transient</button>
     <button id="danger">Unintended activation</button><p id="effect" hidden>Activated</p>
@@ -43,7 +45,7 @@ function simulatedReader({ brokenAfterProbe = false } = {}) {
     captureKind: "simulated events",
     clearSpokenPhraseLog() { speech = []; },
     spokenPhraseLog() { return speech; },
-    async press(page, key) {
+    async press(page: Page, key: string) {
       await page.keyboard.press(key);
       if (await page.title() === "Speech check") {
         if (++probes > 1 && brokenAfterProbe) return;
@@ -54,7 +56,7 @@ function simulatedReader({ brokenAfterProbe = false } = {}) {
   };
 }
 
-async function run(name, route, steps, reader) {
+async function run(name, route, steps: Step[], reader: Reader) {
   const plan = { name, steps };
   const saved = await writeJson(join(temporary, `${name}.json`), plan);
   const settings = {
@@ -71,7 +73,7 @@ try {
   ]);
   assert.equal(unsafe.result, "fail");
   assert.equal(unsafe.navigation.length, 1, "A transiently focused target must not trigger the next Enter");
-  assert.ok(unsafe.checks.some((check) => check.step === 2 && check.result === "blocked"));
+  assert.ok(unsafe.checks.some((check: Check) => check.step === 2 && check.result === "blocked"));
 
   const scoped = await run("scoped", "/frame", [{ key: "Tab", focus: { frames: ["#outer"], selector: "#shadow" } }]);
   assert.equal(scoped.checks[0].result, "pass");
@@ -99,7 +101,7 @@ try {
     { key: "Tab", focus: "#email", error: { field: "#email", message: "#error", text: "Enter a work email." } },
   ]);
   for (const id of ["2.1.1.a", "2.4.7.a", "2.1.2.a", "3.3.1.b"]) {
-    assert.equal(widget.checkpoints.find((check) => check.id === id).result, "pass");
+    assert.equal(widget.checkpoints.find((check: Check) => check.id === id).result, "pass");
   }
   console.log("Verified stable focus, guarded actions, nested focus, repeat announcements, reader interruption, and scoped keyboard checks.");
 } finally {

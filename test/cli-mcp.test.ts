@@ -10,8 +10,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { commands, doctor, run, usage, version } from "../src/cli.ts";
 import { checkUrl, createServer, exclusive, explain, findingsOf, hideSecrets, insideFolder, missingFor, privateHost, runFolder, runScript, settings, signInStatus, summaryOf } from "../src/mcp-server.ts";
+import { codeOf } from "../src/files.ts";
 
-const src = (file) => fileURLToPath(new URL(`../src/${file}`, import.meta.url));
+const src = (file: string) => fileURLToPath(new URL(`../src/${file}`, import.meta.url));
 
 test("every CLI command points at a script that exists", () => {
   for (const [name, { script }] of Object.entries(commands)) assert.ok(existsSync(src(`${script}.ts`)), `${name} -> ${script}`);
@@ -41,7 +42,7 @@ test("doctor flags an old Node and reports the platform's reader", async () => {
 
 test("run passes the arguments through and returns the child's exit code", async () => {
   const calls = [];
-  const fake = (command, args, options) => {
+  const fake = (command: string, args: string[], options) => {
     calls.push({ command, args, options });
     const child = new EventEmitter();
     child.kill = () => {};
@@ -166,7 +167,7 @@ test("runFolder makes a sortable, file-safe name", () => {
 
 test("exclusive runs one task at a time and survives a failure", async () => {
   const order = [];
-  const slow = (name, ms, fail = false) => () => new Promise((done, reject) => {
+  const slow = (name, ms: number, fail = false) => () => new Promise((done, reject) => {
     order.push(`start ${name}`);
     setTimeout(() => { order.push(`end ${name}`); fail ? reject(new Error(name)) : done(name); }, ms);
   });
@@ -189,7 +190,7 @@ test("runScript kills a child that ignores the stop, and the call still ends", a
   const child = stubborn();
   const started = Date.now();
   const result = await runScript("discover", [], { timeoutMs: 30, graceMs: 30, spawnFn: () => child, platform: "linux" });
-  assert.equal(result.code, 2);
+  assert.equal(codeOf(result), 2);
   assert.match(result.output, /Stopped after/);
   assert.deepEqual(child.signals, ["SIGTERM", "SIGKILL"]);
   assert.ok(Date.now() - started < 5_000);
@@ -202,12 +203,12 @@ test("runScript stops the child when the assistant cancels, and skips a run canc
   controller.abort();
   setImmediate(() => child.emit("close", null, "SIGTERM"));
   const result = await pending;
-  assert.equal(result.code, 2);
+  assert.equal(codeOf(result), 2);
   assert.match(result.output, /Cancelled by the assistant/);
   let spawned = false;
   const skipped = await runScript("discover", [], { timeoutMs: 60_000, spawnFn: () => { spawned = true; return stubborn(); }, signal: AbortSignal.abort() });
   assert.equal(spawned, false);
-  assert.equal(skipped.code, 2);
+  assert.equal(codeOf(skipped), 2);
 });
 
 test("runScript ends a Windows run with taskkill, which stops the whole process tree", async () => {
@@ -225,7 +226,7 @@ test("runScript ends a Windows run with taskkill, which stops the whole process 
 test("runScript sends progress while a run goes on", async () => {
   const child = stubborn();
   const ticks = [];
-  const pending = runScript("discover", [], { timeoutMs: 60_000, spawnFn: () => child, onTick: (seconds) => ticks.push(seconds), tickMs: 10 });
+  const pending = runScript("discover", [], { timeoutMs: 60_000, spawnFn: () => child, onTick: (seconds: number) => ticks.push(seconds), tickMs: 10 });
   await new Promise((done) => setTimeout(done, 45));
   child.emit("close", 0, null);
   assert.equal((await pending).code, 0);

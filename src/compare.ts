@@ -11,6 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { writeJson } from "./files.ts";
 import { setupChange } from "./screen-readers.ts";
+import type { Check, Run } from "./types.ts";
 
 // What a person would act on: the results the Excel workbook lists, plus what could not be decided.
 export const comparedResults = ["fail", "needs-review", "advisory", "inconclusive"];
@@ -20,17 +21,17 @@ const unfinished = new Set(["blocked", "runner-error"]);
 // Generated numbers in ids change on every load and must not look like a new problem.
 const steady = (value) => String(value ?? "").replace(/\d{3,}/g, "#");
 
-export const journeyOf = (run) => `${run.case ?? ""}\u0000${run.role ?? ""}\u0000${run.screenReader ?? "browser-only"}`;
+export const journeyOf = (run: Run) => `${run.case ?? ""}\u0000${run.role ?? ""}\u0000${run.screenReader ?? "browser-only"}`;
 
 // The same problem on the same element, in the same state or at the same step of a journey.
-export function findingKey(check) {
+export function findingKey(check: Check) {
   const where = check.rule ? [steady(check.selector), steady(check.state)] : [check.step ?? "", check.key ?? "", steady(check.expected)];
   return [check.id ?? check.rule?.id ?? "", check.checkpoint ?? "", ...where].join("|");
 }
 
-const shorten = (text, size = 300) => (typeof text === "string" && text.length > size ? `${text.slice(0, size - 1)}…` : text ?? null);
+const shorten = (text: string, size = 300) => (typeof text === "string" && text.length > size ? `${text.slice(0, size - 1)}…` : text ?? null);
 
-export function describe(check, run) {
+export function describe(check: Check, run: Run) {
   return {
     page: run.case ?? null,
     id: check.id ?? check.rule?.id ?? null,
@@ -47,7 +48,7 @@ export function describe(check, run) {
 // matched by count: the first matches are still open, extra ones on the current side are new, extra ones on
 // the baseline side were fixed.
 export function compareJourney(before, after) {
-  const wanted = (run) => (run.checks ?? []).filter((check) => comparedResults.includes(check.result));
+  const wanted = (run: Run) => (run.checks ?? []).filter((check: Check) => comparedResults.includes(check.result));
   const old = Map.groupBy(wanted(before), findingKey);
   const now = Map.groupBy(wanted(after), findingKey);
   const added = [];
@@ -65,9 +66,9 @@ export function compareJourney(before, after) {
 }
 
 // Two runs with one name on the same side (two states of one page, say) are told apart by their order.
-function byJourney(runs) {
+function byJourney(runs: Run[]) {
   const seen = new Map();
-  return new Map(runs.map((run) => {
+  return new Map(runs.map((run: Run) => {
     const key = journeyOf(run);
     const count = (seen.get(key) ?? 0) + 1;
     seen.set(key, count);
@@ -144,8 +145,8 @@ export async function loadEntries(path) {
   const json = JSON.parse(await readFile(full, "utf8"));
   if (Array.isArray(json) && json.length && json.every((run) => Array.isArray(run?.checks))) return json.map((run) => ({ run, source: full }));
   if (Array.isArray(json?.checks)) return [{ run: json, source: full }];
-  if (Array.isArray(json?.runs) && json.runs.length && json.runs.every((run) => typeof run?.evidence === "string")) {
-    return (await Promise.all(json.runs.map((run) => loadEntries(resolve(dirname(full), run.evidence.replaceAll("\\", "/")))))).flat();
+  if (Array.isArray(json?.runs) && json.runs.length && json.runs.every((run: Run) => typeof run?.evidence === "string")) {
+    return (await Promise.all(json.runs.map((run: Run) => loadEntries(resolve(dirname(full), run.evidence.replaceAll("\\", "/")))))).flat();
   }
   throw new Error(`${path} is not evidence JSON from the auditor.`);
 }

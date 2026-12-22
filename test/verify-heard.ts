@@ -26,7 +26,7 @@ try {
   assert.equal(await page.evaluate(focusedFacts), null, "Nothing focused gives nothing");
 
   // Toggles to press: the disclosure and the link with a state, never a control that could send data.
-  await page.evaluate(() => document.querySelector("main").insertAdjacentHTML("beforeend", '<button aria-pressed="false">Delete row</button>'));
+  await page.evaluate(() => document.querySelector<HTMLElement>("main").insertAdjacentHTML("beforeend", '<button aria-pressed="false">Delete row</button>'));
   const toggles = await page.evaluate(stateControls, { limit: 10, unsafeSource });
   assert.deepEqual(toggles.map(({ selector }) => selector), ["#bold", "#more"]);
   await page.locator("#more").click();

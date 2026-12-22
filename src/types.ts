@@ -6,7 +6,11 @@ import type { planSchema } from "./checkpoints.ts";
 
 // A case file (cases/*.json) after validation, and one of its steps.
 export type Plan = z.infer<typeof planSchema>;
-export type Step = Plan["steps"][number];
+type StepKind = Plan["steps"][number];
+type Merged<T> = (T extends unknown ? (value: T) => void : never) extends (value: infer I) => void ? I : never;
+// A step of any kind (keyboard, virtual reader, capture), with every field optional, so code can test
+// step.virtual or step.capture before it uses them.
+export type Step = Partial<Merged<StepKind>>;
 // A step target: a selector, or a selector inside nested frames.
 export type Target = string | { selector: string; frames: string[] };
 
@@ -141,14 +145,88 @@ export interface Run {
   artifactBaseUrl?: string;
   checks: Check[];
   checkpoints?: Checkpoint[];
-  navigation?: unknown[];
+  navigation?: NavStep[];
   errors?: string[];
   review?: unknown;
   coverage?: unknown;
   vision?: unknown;
   video?: unknown;
-  focusMap?: unknown;
+  focusMap?: FocusMapSegment[];
   [extra: string]: unknown;
+}
+
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+// Where focus was after a step, read in the page (sequence.ts readContext).
+export interface StepContext {
+  url: string;
+  focused: boolean;
+  modalOpen?: boolean;
+  tag?: string;
+  id?: string;
+  html?: string;
+  role?: string;
+  visibleLabel?: string;
+  accessibleName?: string;
+  box?: Box;
+  viewport?: { width: number; height: number; scrollX: number; scrollY: number };
+  pinned?: boolean;
+  rtl?: boolean;
+  hidden?: boolean;
+  dialog?: { name: string } | null;
+  insideModal?: boolean;
+  group?: { name: string } | null;
+  list?: { position: number; count: number } | null;
+  column?: string | null;
+}
+
+// One step of a run as the report lists it: a key press, a page visit, or an action, with its screenshots.
+export interface NavStep {
+  number: number;
+  key: string;
+  result?: string;
+  startedAt?: string;
+  durationMs?: number;
+  before?: string | null;
+  after?: string | null;
+  role?: string | null;
+  context?: StepContext | null;
+  heard?: string[];
+  videoAt?: number | null;
+  screenshot?: string;
+  elementScreenshot?: string;
+  screenshotError?: string;
+  elementError?: string;
+  error?: string;
+  name?: string;
+  element?: string | null;
+  box?: Box | null;
+  mapBox?: unknown;
+  player?: unknown;
+  vision?: unknown;
+  [extra: string]: unknown;
+}
+
+// One focus map image: the page or dialog a run of steps happened in.
+export interface FocusMapSegment {
+  segment: number;
+  url: string;
+  dialog?: string | null;
+  image: string;
+  steps: number[];
+  width: number;
+  height: number;
+}
+
+// A run and the file it was read from, as the report writers take them.
+export interface RunEntry {
+  run: Run;
+  source: string;
 }
 
 export interface Checkpoint {
@@ -190,4 +268,5 @@ export interface Reader {
   cursorNext?(): Promise<unknown>;
   cursorItem?(): Promise<CursorItem>;
   captureDiagnostics?(): Record<string, unknown>;
+  focusPage?(page: Page): Promise<void>;
 }

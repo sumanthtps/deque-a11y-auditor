@@ -4,6 +4,8 @@
 import { readScreenshot } from "./screenshot.ts";
 import { writeText } from "./files.ts";
 import { issueTotals } from "./issues.ts";
+import type { Page } from "playwright";
+import type { Check, Step } from "./types.ts";
 
 const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const hidden = (value) => value == null || value === "" || value === "Restricted evidence";
@@ -39,27 +41,27 @@ async function image(place, alt) {
 }
 
 // What the browser hands a screen reader for the element: its role and name.
-function exposed(check) {
+function exposed(check: Check) {
   const { name, role } = check.computed ?? {};
   if (hidden(role) || !role) return "";
   return name ? `${role}, "${name}"` : `${role}, with no name`;
 }
 
 // axe-core lists every way a rule could pass ("Fix any of the following: ..."); the first says enough.
-const firstLine = (text) => {
+const firstLine = (text: string) => {
   if (hidden(text)) return "";
   const lines = String(text).split("\n").map((line) => line.trim()).filter(Boolean);
   return /^Fix (?:any|all) of the following:?$/i.test(lines[0] ?? "") ? `${lines[1] ?? ""}${lines.length > 2 ? "." : ""}`.replace(/\.\.$/, ".") : lines.join(" ");
 };
 
-function placeRow(place, index) {
+function placeRow(place, index: number) {
   const { check } = place;
   const where = selector(check.selector);
   return `<tr><td>${index + 1}</td><td>${where ? `<code>${escape(where)}</code>` : "—"}${check.component && !hidden(check.component) ? `<br><span class="quiet">in ${escape(check.component)}</span>` : ""}</td>
     <td>${place.pages.map(escape).join("<br>")}</td><td>${place.states.length ? place.states.map(escape).join("<br>") : "—"}</td></tr>`;
 }
 
-async function issueCard(issue, index, { pages, details, restricted }) {
+async function issueCard(issue, index: number, { pages, details, restricted }) {
   const { lead } = issue;
   const { check } = lead;
   const title = issue.rule?.help ?? issue.id;
@@ -90,7 +92,7 @@ async function issueCard(issue, index, { pages, details, restricted }) {
       ${ai ? `<p><span class="label">AI check</span> ${escape(ai)}</p>` : ""}
       ${review ? `<p><span class="label">AI second opinion</span> ${escape(review)}</p>` : ""}
       <p class="quiet">Found by ${escape(issue.foundBy.join(", ") || "the scan")}.${issue.rule?.url ? ` <a href="${escape(issue.rule.url)}">About this rule<span class="sr-only">: ${escape(title)}</span></a>.` : ""}${details ? ` <a href="${escape(details)}#run-${run}">Evidence<span class="sr-only"> for ${escape(title)}</span></a>.` : ""}</p>
-      ${issue.fix?.length ? `<details class="fix"><summary>How to fix</summary><ol>${issue.fix.map((step) => `<li>${escape(step)}</li>`).join("")}</ol>${issue.verify?.length ? `<p class="label">Then check with a screen reader</p><ul>${issue.verify.map((step) => `<li>${escape(step)}</li>`).join("")}</ul>` : ""}</details>` : ""}
+      ${issue.fix?.length ? `<details class="fix"><summary>How to fix</summary><ol>${issue.fix.map((step: Step) => `<li>${escape(step)}</li>`).join("")}</ol>${issue.verify?.length ? `<p class="label">Then check with a screen reader</p><ul>${issue.verify.map((step: Step) => `<li>${escape(step)}</li>`).join("")}</ul>` : ""}</details>` : ""}
       ${fixCode && !restricted ? `<details class="fix"><summary>Suggested code change${fixCode.verified === true ? " (checked: the rule passes with it)" : ""}</summary><p>${escape(fixCode.explanation)}</p>${fixCode.before ? `<p class="label">Now</p><pre tabindex="0">${escape(fixCode.before)}</pre>` : ""}<p class="label">Change to</p><pre tabindex="0">${escape(fixCode.after)}</pre></details>` : ""}
     </div>
   </div>
@@ -162,9 +164,9 @@ search.addEventListener('input', apply);
 `;
 
 // entries: the runs as the detailed report takes them. issues: issueList(entries). overview: the pages table.
-export async function writeIssueReport(output, { title, issues, entries, overview = null, details = null, workbook = null, ran = "", meta = "", restricted = false }) {
+export async function writeIssueReport(output: string, { title, issues, entries, overview = null, details = null, workbook = null, ran = "", meta = "", restricted = false }) {
   const totals = issueTotals(issues);
-  const raw = entries.reduce((total, { run }) => total + (run.checks ?? []).filter((check) => check.rule).length, 0);
+  const raw = entries.reduce((total, { run }) => total + (run.checks ?? []).filter((check: Check) => check.rule).length, 0);
   const pages = overview?.pages?.length ?? new Set(entries.map(({ run }) => run.page ?? run.case)).size;
   const cards = [];
   for (const [index, issue] of issues.entries()) cards.push(await issueCard(issue, index, { pages, details, restricted }));
@@ -173,7 +175,7 @@ export async function writeIssueReport(output, { title, issues, entries, overvie
   const onPage = (name, result) => issues.filter((issue) => issue.result === result && issue.pages.includes(name)).length;
   const pagesTable = overview?.pages?.length ? `<section aria-labelledby="pages-title"><h2 id="pages-title">Pages</h2>
     <table><thead><tr><th scope="col">Page</th><th scope="col">Must fix</th><th scope="col">Check by hand</th>${overview.compared ? '<th scope="col">New</th><th scope="col">No longer found</th>' : ""}<th scope="col">Notes</th></tr></thead>
-    <tbody>${overview.pages.map((page) => `<tr><th scope="row">${escape(page.name)}${page.title ? `<br><span class="quiet">${escape(page.title)}</span>` : ""}</th><td>${onPage(page.name, "fail")}</td><td>${onPage(page.name, "needs-review")}</td>${overview.compared ? `<td>${page.added ?? "—"}</td><td>${page.gone ?? "—"}</td>` : ""}<td>${page.result === "blocked" ? "Could not be fully tested. See the evidence." : escape([...(page.behavior ?? [])].join(" ")) || "—"}</td></tr>`).join("")}</tbody></table>
+    <tbody>${overview.pages.map((page: Page) => `<tr><th scope="row">${escape(page.name)}${page.title ? `<br><span class="quiet">${escape(page.title)}</span>` : ""}</th><td>${onPage(page.name, "fail")}</td><td>${onPage(page.name, "needs-review")}</td>${overview.compared ? `<td>${page.added ?? "—"}</td><td>${page.gone ?? "—"}</td>` : ""}<td>${page.result === "blocked" ? "Could not be fully tested. See the evidence." : escape([...(page.behavior ?? [])].join(" ")) || "—"}</td></tr>`).join("")}</tbody></table>
     ${overview.untested?.length ? `<details><summary>${plural(overview.untested.length, "page")} found but not tested</summary><ul>${overview.untested.map(({ url, reason }) => `<li>${escape(url)}: ${escape(reason)}</li>`).join("")}</ul></details>` : ""}</section>` : "";
   await writeText(output, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

@@ -3,14 +3,15 @@
 // review: a redesign changes the order on purpose, and then the baseline is updated.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { NavStep, Run, Step } from "./types.ts";
 
 const far = 160;
 
-export function focusSignature(report) {
+export function focusSignature(report: Run) {
   return {
     case: report.case,
     savedAt: new Date().toISOString(),
-    steps: (report.navigation ?? []).filter((step) => step.context?.focused).map((step) => ({
+    steps: (report.navigation ?? []).filter((step: NavStep) => step.context?.focused).map((step: NavStep) => ({
       number: step.number, key: step.key, element: step.after, name: step.context.accessibleName,
       box: step.context.box && { left: Math.round(step.context.box.left), top: Math.round(step.context.box.top) },
     })),
@@ -19,7 +20,7 @@ export function focusSignature(report) {
 
 export function baselineDrift(baseline, current) {
   const findings = [];
-  const before = new Map(baseline.steps.map((step) => [step.number, step]));
+  const before = new Map(baseline.steps.map((step: NavStep) => [step.number, step]));
   for (const step of current.steps) {
     const old = before.get(step.number);
     if (!old || old.key !== step.key) continue;
@@ -29,7 +30,7 @@ export function baselineDrift(baseline, current) {
       findings.push({ step: step.number, key: step.key, kind: "moved", summary: `Step ${step.number} (${step.key}) focuses the same "${step.name || step.element}", but it moved ${Math.round(Math.hypot(old.box.left - step.box.left, old.box.top - step.box.top))} pixels on the page since the baseline.` });
     }
   }
-  const missing = baseline.steps.filter((step) => !current.steps.some((now) => now.number === step.number));
+  const missing = baseline.steps.filter((step: NavStep) => !current.steps.some((now) => now.number === step.number));
   if (missing.length) findings.push({ step: missing[0].number, key: missing[0].key, kind: "missing", summary: `${missing.length} step${missing.length === 1 ? "" : "s"} that took focus in the baseline did not this time, starting at step ${missing[0].number}.` });
   return findings;
 }
@@ -43,7 +44,7 @@ export function driftChecks(findings) {
 }
 
 // Compares with the baseline file if there is one, and writes it if there is none (or when asked to update).
-export async function checkBaseline(report, file, { update = false } = {}) {
+export async function checkBaseline(report: Run, file: string, { update = false } = {}) {
   const current = focusSignature(report);
   let saved = null;
   try {

@@ -20,7 +20,7 @@ await once(server.listen(0, "127.0.0.1"), "listening");
 const temporary = await mkdtemp(join(tmpdir(), "deque-interact-"));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
-async function discover(name, query, ...options) {
+async function discover(name, query: string, ...options) {
   const report = join(temporary, `${name}.json`);
   const child = spawn(process.execPath, ["src/discover.ts", "--url", base + query, "--report", report, ...options], { stdio: "inherit" });
   const [code] = await once(child, "close");

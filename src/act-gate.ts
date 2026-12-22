@@ -9,6 +9,7 @@ import { extname, join, normalize, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { scanState } from "./discover.ts";
+import { messageOf } from "./files.ts";
 
 // ACT rule, what it checks, and the auditor's rules that cover it.
 export const actMap = {
@@ -50,7 +51,7 @@ export function actGate(scores, thresholds = {}) {
 const types = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".mp3": "audio/mpeg", ".mp4": "video/mp4", ".webm": "video/webm", ".vtt": "text/vtt" };
 
 // Serves the test cases at the paths they use, /WAI/content-assets/wcag-act-rules/...
-export async function serveAct(folder) {
+export async function serveAct(folder: string) {
   const root = resolve(folder);
   const prefix = "/WAI/content-assets/wcag-act-rules/";
   const server = createServer(async (request, response) => {
@@ -94,7 +95,7 @@ async function main() {
         flagged = raised.some((id) => rules.includes(id));
         if (run.errors.length) error = run.errors.join("; ");
       } catch (caught) {
-        error = caught.message;
+        error = messageOf(caught);
       }
       results.push({ ruleId: testcase.ruleId, testcase: testcase.testcaseTitle, expected: testcase.expected, flagged, raised, error });
       console.log(`${index + 1}/${wanted.length} ${testcase.ruleId} ${testcase.testcaseTitle} (${testcase.expected}): ${flagged ? "flagged" : "not flagged"}${error ? ` [error: ${error.slice(0, 120)}]` : ""}`);

@@ -39,7 +39,7 @@ test("an AI check counts as automated only at the measured bar, and its status s
 });
 
 test("a page fails when the model is sure an item fails, and no answer is no verdict", () => {
-  const item = (kind, descriptive, confidence = 0.9) => ({ item: { kind, name: "x", target: "#x" }, verdict: descriptive === undefined ? null : { descriptive, confidence, problem: "", evidence: "" } });
+  const item = (kind: string, descriptive, confidence = 0.9) => ({ item: { kind, name: "x", target: "#x" }, verdict: descriptive === undefined ? null : { descriptive, confidence, problem: "", evidence: "" } });
   assert.equal(pageVerdict([item("link", true), item("link", false)], "link"), "failed");
   assert.equal(pageVerdict([item("link", true), item("link", false, 0.3)], "link"), "passed");
   assert.equal(pageVerdict([item("link", true), item("link")], "link"), null);

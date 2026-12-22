@@ -4,6 +4,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import XlsxPopulate from "xlsx-populate";
 import { checkpoints, impactLevels } from "./checkpoints.ts";
 import { verdictOf } from "./guided.ts";
+import type { Check, NavStep, Run, Step } from "./types.ts";
 
 export const headers = [
   "Rule ID", "Description", "Help", "Help URL", "Impact", "Manual SR", "Needs Review SR", "IGT",
@@ -26,7 +27,7 @@ function webLink(value, display) {
   }
 }
 
-function screenshotLink(run, step, source, exportPath) {
+function screenshotLink(run: Run, step: NavStep, source: string, exportPath) {
   const image = step?.screenshot ?? step?.elementScreenshot;
   if (!image) return null;
   if (run.artifactBaseUrl) {
@@ -46,7 +47,7 @@ function display(value) {
   return value == null ? "none" : JSON.stringify(value);
 }
 
-function issueSummary(check) {
+function issueSummary(check: Check) {
   if (check.summary) {
     return [check.summary, check.state && `Shown after pressing: ${(check.states ?? [check.state]).join(", ")}.`, check.pages && `Found on: ${check.pages.join(", ")}.`].filter(Boolean).join("\n");
   }
@@ -69,10 +70,10 @@ function guidedComment(guided) {
 
 function fixSteps({ fix, verify, checkpoint }) {
   if (!fix) return checkpoint ? `Deque checkpoint ${checkpoint}` : null;
-  return [`Deque checkpoint ${checkpoint}`, "Fix", ...fix.map((step, index) => `${index + 1}. ${step}`), "Verify", ...verify].join("\n");
+  return [`Deque checkpoint ${checkpoint}`, "Fix", ...fix.map((step: string, index: number) => `${index + 1}. ${step}`), "Verify", ...verify].join("\n");
 }
 
-export async function writeViolations(output, entries, { buffer = false, links } = {}) {
+export async function writeViolations(output: string, entries, { buffer = false, links } = {}) {
   const path = resolve(output);
   const workbook = await XlsxPopulate.fromBlankAsync();
   const sheet = workbook.sheet(0).name("Violations").freezePanes(1, 1);
@@ -89,7 +90,7 @@ export async function writeViolations(output, entries, { buffer = false, links }
       if (!["fail", "advisory", "needs-review"].includes(check.result)) continue;
       const rule = rules.get(check.id) ?? check.rule;
       if (!rule) continue;
-      const step = run.navigation?.find((entry) => entry.number === check.step);
+      const step = run.navigation?.find((entry: string) => entry.number === check.step);
       const created = new Date(step?.startedAt ?? run.startedAt);
       const detectedBy = check.foundBy ?? (check.id === checkpoints.focus.id || !["voiceover", "nvda"].includes(run.screenReader)
         ? "Playwright keyboard" : `${run.screenReader === "nvda" ? "NVDA" : "VoiceOver"} automation`);

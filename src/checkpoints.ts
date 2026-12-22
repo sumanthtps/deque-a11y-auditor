@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Check, Checkpoint } from "./types.ts";
 
 export const checkpoints = {
   focus: { id: "2.4.3.a", title: "Focus Order", description: "Keyboard focus follows an order that preserves meaning and operation.", help: "Keep tab order logical and move focus to the appropriate target after an interaction.", url: "https://media.dequeuniversity.com/public/en/docs/deque_web_accessibility_checklist.pdf#page=13", severity: "Serious", tags: ["wcag2a", "wcag243", "keyboard"] },
@@ -38,6 +39,8 @@ const control = z.strictObject({
 }).refine(({ name, role, state, value }) => name || role || state || value, {
   message: "A control check needs a name, role, state, or value expectation.",
 });
+// What a step expects the screen reader to say about a control.
+export type ControlExpectation = z.infer<typeof control>;
 
 // In a journey with roles, each step names the role whose window it runs in.
 const roleName = z.string().regex(/^[a-z][a-z0-9-]*$/, "Role names use lowercase letters, digits, and dashes.");
@@ -95,60 +98,60 @@ export const planSchema = z.strictObject({
   for (const [index, step] of plan.steps.entries()) {
     if (plan.roles && !step.role) context.addIssue({ code: "custom", path: ["steps", index, "role"], message: "In a journey with roles, every step names its role." });
     if (step.role && !names.includes(step.role)) context.addIssue({ code: "custom", path: ["steps", index, "role"], message: `"${step.role}" is not one of the roles.` });
-    if (step.capture && !plan.roles) context.addIssue({ code: "custom", path: ["steps", index, "capture"], message: "A capture step needs roles." });
+    if ("capture" in step && !plan.roles) context.addIssue({ code: "custom", path: ["steps", index, "capture"], message: "A capture step needs roles." });
   }
   // A role's address may use only values captured before that role's first step.
   for (const name of names) {
     const first = plan.steps.findIndex((step) => step.role === name);
     if (first < 0) continue;
-    const before = new Set(plan.steps.slice(0, first).filter((step) => step.capture).map((step) => step.capture.name));
-    for (const [, used] of plan.roles[name].url.matchAll(/\{([A-Za-z][A-Za-z0-9]*)\}/g)) {
+    const before = new Set(plan.steps.slice(0, first).flatMap((step) => ("capture" in step ? [step.capture.name] : [])));
+    for (const [, used] of (plan.roles?.[name]?.url ?? "").matchAll(/\{([A-Za-z][A-Za-z0-9]*)\}/g)) {
       if (!before.has(used)) context.addIssue({ code: "custom", path: ["roles", name, "url"], message: `{${used}} is not captured before the first ${name} step.` });
     }
   }
 });
 
-function words(text) {
+function words(text: string) {
   return ` ${text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
 }
 
-export function containsPhrase(utterances, phrase) {
+export function containsPhrase(utterances: string[], phrase: string) {
   const expected = words(phrase).trim();
-  return Boolean(expected) && utterances.some((utterance) => words(utterance).includes(` ${expected} `));
+  return Boolean(expected) && utterances.some((utterance: string) => words(utterance).includes(` ${expected} `));
 }
 
 // A reader can report one batch of announcements both whole and in parts. A control's name, role, and
 // state must come from one announcement, so a whole batch whose parts are all listed is left out here.
-export function withoutBatches(utterances) {
-  const listed = new Set(utterances.map((utterance) => utterance.trim()));
-  return utterances.filter((utterance) => {
-    const parts = utterance.split(/\.\s+/u).map((part) => part.trim()).filter(Boolean);
-    return parts.length < 2 || !parts.every((part) => listed.has(part));
+export function withoutBatches(utterances: string[]) {
+  const listed = new Set(utterances.map((utterance: string) => utterance.trim()));
+  return utterances.filter((utterance: string) => {
+    const parts = utterance.split(/\.\s+/u).map((part: string) => part.trim()).filter(Boolean);
+    return parts.length < 2 || !parts.every((part: string) => listed.has(part));
   });
 }
 
-export function matchesControlSpeech(utterances, { reject = [], semantics: _semantics, ...expected }) {
-  return withoutBatches(utterances).some((utterance) => Object.values(expected).every((alternatives) =>
-    alternatives.some((phrase) => containsPhrase([utterance], phrase)),
+export function matchesControlSpeech(utterances: string[], { reject = [], semantics: _semantics, ...expected }: ControlExpectation) {
+  return withoutBatches(utterances).some((utterance: string) => Object.values(expected).every((alternatives) =>
+    (alternatives ?? []).some((phrase: string) => containsPhrase([utterance], phrase)),
   ) && reject.every((phrase) => !containsPhrase([utterance], phrase)));
 }
 
-export function summarize(checks) {
+export function summarize(checks: Check[]): Checkpoint[] {
   return Object.values(checkpoints).map(({ id, title }) => {
-    const results = checks.filter((check) => check.id === id);
+    const results = checks.filter((check: Check) => check.id === id);
     let result = "not-tested";
-    if (results.some((check) => check.result === "fail")) result = "fail";
-    else if (results.some((check) => check.result === "blocked")) result = "blocked";
-    else if (results.some((check) => check.result === "inconclusive")) result = "inconclusive";
+    if (results.some((check: Check) => check.result === "fail")) result = "fail";
+    else if (results.some((check: Check) => check.result === "blocked")) result = "blocked";
+    else if (results.some((check: Check) => check.result === "inconclusive")) result = "inconclusive";
     else if (results.length > 0) result = "pass";
     return { id, title, result, checks: results.length };
   });
 }
 
-export function auditResult({ errors, checkpoints }, required, browserOnly) {
+export function auditResult({ errors, checkpoints }: { errors: unknown[]; checkpoints: Checkpoint[] }, required: string[], browserOnly: boolean) {
   if (errors.length) return "runner-error";
   if (checkpoints.some(({ result }) => result === "fail")) return "fail";
   if (browserOnly) return "browser-only";
-  return required.every((id) => checkpoints.some((check) => check.id === id && check.result === "pass"))
+  return required.every((id: string) => checkpoints.some((check) => check.id === id && check.result === "pass"))
     ? "pass" : "incomplete";
 }

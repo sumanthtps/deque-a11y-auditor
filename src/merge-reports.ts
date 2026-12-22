@@ -4,7 +4,7 @@ import { copyFile, mkdir, readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
-import { writeJson } from "./files.ts";
+import { messageOf, writeJson } from "./files.ts";
 import { writeHtmlReport } from "./reporting.ts";
 import { writeViolations } from "./violations.ts";
 import { appendHistory } from "./history.ts";
@@ -42,7 +42,7 @@ if (import.meta.main) {
               report.video[key] = relative(dirname(source), to).split(sep).join("/");
             }
           } catch (error) {
-            console.error(`Video for ${report.case} not copied: ${error.message}`);
+            console.error(`Video for ${report.case} not copied: ${messageOf(error)}`);
             delete report.video;
           }
         }
@@ -58,7 +58,7 @@ if (import.meta.main) {
     await writeHtmlReport(join(values.output, "index.html"), entries, name, { workbook, history });
     console.log(`Merged ${entries.length} runs from ${positionals.length} shards: ${result}. Open ${join(values.output, "index.html")}.`);
   } catch (error) {
-    console.error(error.message);
+    console.error(messageOf(error));
     process.exitCode = 2;
   }
 }

@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { messageOf } from "./files.ts";
 
 const here = (file: string) => fileURLToPath(new URL(file, import.meta.url));
 // .ts when run from src/ in this repository, .js when run from the built dist/ folder (npx, the Action).
@@ -78,7 +79,7 @@ export async function doctor({ platform = process.platform, node = process.versi
       lines.push(webkitFound ? "ok: WebKit for Playwright, used with VoiceOver" : "info: VoiceOver audits need WebKit for Playwright (run: npx playwright install webkit)");
     }
   } catch (error) {
-    lines.push(`missing: Playwright (${error.message})`);
+    lines.push(`missing: Playwright (${messageOf(error)})`);
     ok = false;
   }
   const setup = {
@@ -92,12 +93,12 @@ export async function doctor({ platform = process.platform, node = process.versi
     const ai = await resolveAi(env);
     lines.push(ai.reason ? `info: AI checks off: ${ai.reason}` : `ok: AI checks use ${ai.label}`);
   } catch (error) {
-    lines.push(`info: AI checks could not be checked (${error.message})`);
+    lines.push(`info: AI checks could not be checked (${messageOf(error)})`);
   }
   return { ok, lines };
 }
 
-export function run(name, args, { spawnFn = spawn, exit = (code) => { process.exitCode = code; } } = {}) {
+export function run(name, args: string[], { spawnFn = spawn, exit = (code) => { process.exitCode = code; } } = {}) {
   const command = commands[name];
   const child = spawnFn(process.execPath, [scriptPath(command.script), ...args], { stdio: "inherit" });
   const forward = (signal) => child.kill(signal);
@@ -115,7 +116,7 @@ export function run(name, args, { spawnFn = spawn, exit = (code) => { process.ex
   });
 }
 
-async function main(argv) {
+async function main(argv: string[]) {
   const [name, ...args] = argv;
   if (!name || ["help", "--help", "-h"].includes(name)) {
     console.log(usage());

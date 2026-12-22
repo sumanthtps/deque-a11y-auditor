@@ -9,7 +9,7 @@ export function setRedaction(on) {
   redaction = Boolean(on);
 }
 
-export function pixelate(image, block = 12) {
+export function pixelate(image: HTMLElement, block = 12) {
   const { width, height, pixels } = image;
   for (let top = 0; top < height; top += block) {
     for (let left = 0; left < width; left += block) {
@@ -26,7 +26,7 @@ export function pixelate(image, block = 12) {
   return image;
 }
 
-export async function readScreenshot(source, screenshot) {
+export async function readScreenshot(source: string, screenshot) {
   const root = await realpath(dirname(resolve(source)));
   const file = await realpath(resolve(root, screenshot));
   const inside = relative(root, file);

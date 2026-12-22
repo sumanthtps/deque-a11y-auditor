@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-export function loadDotEnv({ env = process.env, file = env.A11Y_ENV_FILE || ".env", entry = process.argv[1] } = {}) {
-  let started;
+export function loadDotEnv({ env = process.env, file = env.A11Y_ENV_FILE || ".env", entry = process.argv[1] }: { env?: NodeJS.ProcessEnv; file?: string; entry?: string } = {}) {
+  let started: string | undefined;
   try {
     started = entry && dirname(realpathSync(entry));
   } catch {

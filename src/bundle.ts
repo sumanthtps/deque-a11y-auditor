@@ -1,8 +1,9 @@
 import JSZip from "jszip";
 import { readScreenshot } from "./screenshot.ts";
 import { writeViolations } from "./violations.ts";
+import type { RunEntry } from "./types.ts";
 
-export async function evidenceBundle(entries) {
+export async function evidenceBundle(entries: RunEntry[]) {
   const zip = new JSZip();
   const links = new Map();
   for (const [index, { run, source }] of entries.entries()) {

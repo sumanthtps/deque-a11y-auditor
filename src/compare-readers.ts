@@ -9,11 +9,13 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { containsPhrase } from "./checkpoints.ts";
+import type { Check, Run } from "./types.ts";
+import { messageOf } from "./files.ts";
 
 // What each reader conveyed for one check: name, role, state, or message, each true or false.
-export function conveyed(check) {
+export function conveyed(check: Check) {
   const heard = check.announcements ?? [];
-  const has = (alternatives) => (alternatives?.length ? alternatives.some((phrase) => containsPhrase(heard, phrase)) : null);
+  const has = (alternatives) => (alternatives?.length ? alternatives.some((phrase: string) => containsPhrase(heard, phrase)) : null);
   if (check.id === "4.1.2.a") {
     const expected = check.expected ?? {};
     return { name: has(expected.name), role: has(expected.role), state: has(expected.state), value: has(expected.value) };
@@ -26,7 +28,7 @@ const label = { name: "the name", role: "the role", state: "the state", value: "
 
 export function compareRuns(a, b) {
   const findings = [];
-  const readerName = (run) => (run.screenReader === "nvda" ? "NVDA" : run.screenReader === "voiceover" ? "VoiceOver" : run.screenReader ?? "reader");
+  const readerName = (run: Run) => (run.screenReader === "nvda" ? "NVDA" : run.screenReader === "voiceover" ? "VoiceOver" : run.screenReader ?? "reader");
   for (const check of a.checks ?? []) {
     if (!["4.1.2.a", "4.1.3.a"].includes(check.id) || !check.announcements?.length) continue;
     const other = (b.checks ?? []).find((item) => item.id === check.id && item.step === check.step);
@@ -34,7 +36,7 @@ export function compareRuns(a, b) {
     const [first, second] = [conveyed(check), conveyed(other)];
     const differ = Object.keys(first).filter((part) => typeof first[part] === "boolean" && typeof second[part] === "boolean" && first[part] !== second[part]);
     if (!differ.length) continue;
-    const said = (run, item) => `${readerName(run)} said "${item.announcements.filter(Boolean).slice(0, 2).join(" / ")}"`;
+    const said = (run: Run, item) => `${readerName(run)} said "${item.announcements.filter(Boolean).slice(0, 2).join(" / ")}"`;
     const missing = differ.map((part) => `${first[part] ? readerName(b) : readerName(a)} did not convey ${label[part]}`).join("; ");
     findings.push({
       step: check.step, key: check.key, parts: differ,
@@ -52,11 +54,11 @@ export function crossReaderChecks(findings) {
   }));
 }
 
-async function loadRuns(file) {
+async function loadRuns(file: string) {
   const value = JSON.parse(await readFile(file, "utf8"));
   if (!value.runs) return [value];
   // A suite summary: read each run it lists.
-  return Promise.all(value.runs.map(async (entry) => JSON.parse(await readFile(resolve(dirname(file), entry.evidence.replaceAll("\\", "/")), "utf8"))));
+  return Promise.all(value.runs.map(async (entry: string) => JSON.parse(await readFile(resolve(dirname(file), entry.evidence.replaceAll("\\", "/")), "utf8"))));
 }
 
 if (import.meta.main) {
@@ -76,7 +78,7 @@ if (import.meta.main) {
     if (process.env.GITHUB_STEP_SUMMARY) await writeFile(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`, { flag: "a" });
     console.log(markdown);
   } catch (error) {
-    console.error(error.message);
+    console.error(messageOf(error));
     process.exitCode = 2;
   }
 }

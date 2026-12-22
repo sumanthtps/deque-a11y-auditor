@@ -1,16 +1,17 @@
 import { setTimeout as delay } from "node:timers/promises";
+import type { Frame, Locator, Page } from "playwright";
 
-export function targetScope(page, target) {
+export function targetScope(page: Page, target) {
   if (typeof target === "string") return { scope: page, selector: target };
-  return { scope: target.frames.reduce((scope, frame) => scope.frameLocator(frame), page), selector: target.selector };
+  return { scope: target.frames.reduce((scope, frame: Frame) => scope.frameLocator(frame), page), selector: target.selector };
 }
 
-export function locate(page, target) {
+export function locate(page: Page, target) {
   const { scope, selector } = targetScope(page, target);
   return scope.locator(selector);
 }
 
-export async function activeFocus(page) {
+export async function activeFocus(page: Page) {
   let frame = page.mainFrame();
   while (frame) {
     const data = await frame.evaluate(() => {
@@ -50,20 +51,20 @@ export async function activeFocus(page) {
   return null;
 }
 
-export async function hasTargetFocus(page, target) {
+export async function hasTargetFocus(page: Page, target) {
   const locator = locate(page, target);
   if (await locator.count() !== 1) return false;
-  return locator.evaluate((element) =>
+  return locator.evaluate((element: HTMLElement) =>
     element.ownerDocument.hasFocus() && element.getRootNode().activeElement === element,
   ).catch(() => false);
 }
 
-export async function stableFocus(page, target, { focusMs, settleMs }) {
+export async function stableFocus(page: Page, target, { focusMs, settleMs }) {
   const end = Date.now() + focusMs;
   do {
     if (await hasTargetFocus(page, target)) {
       const locator = locate(page, target);
-      const stable = await locator.evaluate((element, quiet) => new Promise((resolve) => {
+      const stable = await locator.evaluate((element: HTMLElement, quiet) => new Promise((resolve) => {
         const doc = element.ownerDocument;
         const ownsFocus = () => doc.hasFocus() && element.isConnected && element.getRootNode().activeElement === element;
         if (!ownsFocus()) return resolve(false);
@@ -85,17 +86,17 @@ export async function stableFocus(page, target, { focusMs, settleMs }) {
   return false;
 }
 
-export async function ariaEvidence(locator, timeout) {
+export async function ariaEvidence(locator: Locator, timeout: number) {
   return locator.ariaSnapshot({ timeout }).then((value) => value.slice(0, 1500)).catch(() => null);
 }
 
-export async function checkSemantics(page, target, { role, name, value, ...state }) {
+export async function checkSemantics(page: Page, target, { role, name, value, ...state }) {
   const { scope, selector } = targetScope(page, target);
   const location = scope.locator(selector);
   const expected = scope.getByRole(role, { name, exact: true, ...state });
   if (await location.and(expected).count() !== 1) return false;
   if (value === undefined) return true;
-  return location.evaluate((element, expectedValue) => {
+  return location.evaluate((element: HTMLElement, expectedValue) => {
     const current = element.getAttribute("aria-valuetext") ?? element.getAttribute("aria-valuenow") ?? element.value;
     return current != null && String(current) === String(expectedValue);
   }, value);

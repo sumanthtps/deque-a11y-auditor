@@ -23,7 +23,7 @@ test("the diff is cut into chunks with new-file line numbers, and only code file
   const { chunks, commentable } = diffChunks(diff);
   assert.equal(chunks.length, 1);
   assert.equal(chunks[0].file, "src/a.ts");
-  assert.deepEqual(chunks[0].lines.map((line) => line.trim()), ["10   const x = 1;", "11 + const y = 3;", "12 + const z = 4;", "13   return x;"]);
+  assert.deepEqual(chunks[0].lines.map((line: string) => line.trim()), ["10   const x = 1;", "11 + const y = 3;", "12 + const z = 4;", "13   return x;"]);
   assert.deepEqual([...commentable.get("src/a.ts")], [10, 11, 12, 13]);
   assert.ok(!commentable.has("docs/b.md"));
 });
@@ -50,7 +50,7 @@ test("added lines that look like headers, a missing final newline, and the trail
 \\ No newline at end of file
 `;
   const { chunks, commentable } = diffChunks(tricky);
-  assert.deepEqual(chunks[0].lines.map((line) => line.trim()), ["1   one", "2 + ++ counter;", "3 + --- also code"]);
+  assert.deepEqual(chunks[0].lines.map((line: string) => line.trim()), ["1   one", "2 + ++ counter;", "3 + --- also code"]);
   assert.deepEqual([...commentable.get("src/c.ts")], [1, 2, 3]);
 });
 

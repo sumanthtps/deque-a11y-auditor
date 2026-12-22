@@ -1,10 +1,11 @@
 import "./env.ts";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { readJson, writeJson } from "./files.ts";
+import { messageOf, readJson, writeJson } from "./files.ts";
 import { writeHtmlReport } from "./reporting.ts";
 import { writeViolations } from "./violations.ts";
 import { compareRuns, loadRuns, sentence } from "./compare.ts";
+import type { Run } from "./types.ts";
 
 try {
   const { positionals, values } = parseArgs({
@@ -22,7 +23,7 @@ try {
   }
   // A file holds one run, or a list of runs: the HTML report's Download JSON, `discover`, and --format json write lists.
   const entries = (await Promise.all(positionals.map(async (source) => {
-    const json = await readJson(source);
+    const json = await readJson<Run | Run[]>(source);
     const runs = Array.isArray(json) ? json : [json];
     if (!runs.length || !runs.every((run) => Array.isArray(run?.checks))) throw new Error(`Expected audit evidence in ${source}.`);
     return runs.map((run) => {
@@ -44,6 +45,6 @@ try {
   else await writeJson(output, entries.map(({ run }) => run));
   console.log(resolve(output));
 } catch (error) {
-  console.error(error.message);
+  console.error(messageOf(error));
   process.exitCode = 2;
 }

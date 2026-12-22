@@ -4,14 +4,15 @@
 // they compare the speech with what the browser exposes for the focused element, so each finding says
 // what the reader said and what it should have said.
 import { anyPhrase, hasText, roleWords, stateWords, withoutHints, wordsOf } from "./speech-words.ts";
+import type { Step } from "./types.ts";
 
 // The browser's role, as axe-core names it, to the words that VoiceOver and NVDA use for it.
 const roleKey = { button: "button", link: "link", checkbox: "checkbox", radio: "radio", switch: "switch", tab: "tab", menuitem: "menuitem",
   combobox: "combobox", textbox: "textbox", searchbox: "textbox", slider: "slider", spinbutton: "spinbutton", heading: "heading" };
-export const spokenRole = (role, { popup = false } = {}) => (role === "button" && popup ? "menu button" : roleKey[role] ?? null);
+export const spokenRole = (role: string, { popup = false } = {}) => (role === "button" && popup ? "menu button" : roleKey[role] ?? null);
 
 // Times a phrase is said, as whole words.
-export function timesSaid(speech, phrase) {
+export function timesSaid(speech: string, phrase: string) {
   const words = wordsOf(speech);
   const target = wordsOf(phrase);
   if (!target.length) return 0;
@@ -27,10 +28,10 @@ export function timesSaid(speech, phrase) {
 
 // Removes the longer phrases of other roles that contain this role's word, so "tab control" does not count
 // as the word "tab", and "radio button" does not count as "button".
-function withoutOtherRoles(speech, own) {
+function withoutOtherRoles(speech: string, own) {
   const ownPhrases = new Set(own);
   const longer = [...new Set(Object.values(roleWords).flat())].filter((phrase) => !ownPhrases.has(phrase)
-    && own.some((word) => wordsOf(phrase).length > wordsOf(word).length && timesSaid(phrase, word) > 0));
+    && own.some((word: string) => wordsOf(phrase).length > wordsOf(word).length && timesSaid(phrase, word) > 0));
   let text = ` ${wordsOf(speech).join(" ")} `;
   for (const phrase of longer.sort((a, b) => b.length - a.length)) text = text.replaceAll(` ${wordsOf(phrase).join(" ")} `, " ");
   return text;
@@ -38,7 +39,7 @@ function withoutOtherRoles(speech, own) {
 
 // The states to listen for, from what the browser exposes. Only states both readers say when focus lands
 // are listed: VoiceOver says nothing for an unselected tab or a toggle that is not pressed, so those are left out.
-export function expectedStates(role, states = {}) {
+export function expectedStates(role: string, states = {}) {
   const list = [];
   if (states.expanded === true) list.push("expanded");
   if (states.expanded === false) list.push("collapsed");
@@ -59,7 +60,7 @@ export function expectedStates(role, states = {}) {
 
 // Guidepup's virtual reader says "not expanded" where VoiceOver and NVDA say "collapsed".
 const alsoSaid = { collapsed: ["not expanded"] };
-const stateHeard = (speech, state) => {
+const stateHeard = (speech: string, state) => {
   const { say, unless = [] } = stateWords[state];
   return anyPhrase(speech, [...say, ...(alsoSaid[state] ?? [])]) && !anyPhrase(speech, unless);
 };
@@ -73,7 +74,7 @@ const developerText = [
   /\bunlabell?ed\b/i,
   /\b(?:undefined|NaN)\b|\[object Object\]|\bobject Object\b/,
 ];
-export function developerWords(speech) {
+export function developerWords(speech: string) {
   for (const pattern of developerText) {
     const match = (speech ?? "").match(pattern);
     if (match) return match[0];
@@ -81,16 +82,16 @@ export function developerWords(speech) {
   return null;
 }
 
-const short = (text, size = 120) => {
+const short = (text: string, size = 120) => {
   const clean = (text ?? "").replace(/\s+/g, " ").trim();
   return clean.length > size ? `${clean.slice(0, size - 1)}…` : clean;
 };
-const firstWords = (text, count = 8) => (text ?? "").replace(/\s+/g, " ").trim().split(" ").slice(0, count).join(" ");
-const hasWords = (text) => /[\p{L}\p{N}]/u.test(text ?? "");
+const firstWords = (text: string, count = 8) => (text ?? "").replace(/\s+/g, " ").trim().split(" ").slice(0, count).join(" ");
+const hasWords = (text: string) => /[\p{L}\p{N}]/u.test(text ?? "");
 
 // Returns the findings for one stop. `step` holds the speech and what the browser exposes:
 // { speech, name, role, states, visible, popup }. `reader` names the screen reader for the summaries.
-export function heardFindings(step, { reader = "The screen reader" } = {}) {
+export function heardFindings(step: Step, { reader = "The screen reader" } = {}) {
   const speech = withoutHints(step.speech ?? "");
   const findings = [];
   if (!hasWords(speech)) return findings;
@@ -101,16 +102,16 @@ export function heardFindings(step, { reader = "The screen reader" } = {}) {
   const own = spoken ? roleWords[spoken] : [];
 
   // The name holds the role's own word, so the reader says it twice: "Submit button, button".
-  const roleInName = own.find((word) => timesSaid(name, word) > 0);
-  const roleTimes = Math.max(0, ...own.map((word) => timesSaid(withoutOtherRoles(speech, own), word)));
+  const roleInName = own.find((word: string) => timesSaid(name, word) > 0);
+  const roleTimes = Math.max(0, ...own.map((word: string) => timesSaid(withoutOtherRoles(speech, own), word)));
   if (roleInName && timesSaid(speech, roleInName) >= 2) {
     findings.push({ rule: "sr-role-in-name", summary: `The name "${short(name, 60)}" already says "${roleInName}", so ${said}.` });
-  } else if (spoken && roleTimes >= 2 && !own.some((word) => timesSaid(`${name} ${visible}`, word) > 0)) {
+  } else if (spoken && roleTimes >= 2 && !own.some((word: string) => timesSaid(`${name} ${visible}`, word) > 0)) {
     findings.push({ rule: "sr-said-twice", summary: `${said}, with the role "${own[0]}" twice.` });
   }
   // A state said twice, such as "checked, checked", comes from two elements that each expose it.
   for (const state of expectedStates(step.role, step.states)) {
-    const word = stateWords[state].say.find((phrase) => timesSaid(speech, phrase) > 0);
+    const word = stateWords[state].say.find((phrase: string) => timesSaid(speech, phrase) > 0);
     if (!word) continue;
     const longer = Object.values(stateWords).flatMap(({ say }) => say).filter((phrase) => phrase !== word && timesSaid(phrase, word) > 0);
     const extra = longer.reduce((total, phrase) => total + timesSaid(speech, phrase), 0);
@@ -153,7 +154,7 @@ export function pressFinding({ speech, role, before = {}, after = {}, label }, {
 }
 
 // Whether the reader announced a message that appeared after a press: its first words, as whole words.
-export function messageHeard(speech, message) {
+export function messageHeard(speech: string, message: string) {
   const words = wordsOf(message).slice(0, 6).join(" ");
   return Boolean(words) && hasText(withoutHints(speech ?? ""), words);
 }

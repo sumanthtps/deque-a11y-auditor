@@ -18,7 +18,7 @@ const variants = [
   ] : []),
 ];
 
-async function checkBorders({ navigation }, source) {
+async function checkBorders({ navigation }, source: string) {
   const colors = ["pass", "fail", "blocked", "observed"].map((result) => borderColor(result).join());
   for (const step of navigation) {
     assert.ok(step.elementScreenshot, `Step ${step.number} needs an element screenshot: ${step.screenshotError}`);
@@ -46,7 +46,7 @@ try {
       }, session);
       entries.push({ run: report, source: reportPath });
       assert.equal(code, variant.code, `${variant.name}: unexpected runner exit`);
-      assert.deepEqual(defaultCoverage.map((id) => report.checkpoints.find((entry) => entry.id === id).result), variant.results, variant.name);
+      assert.deepEqual(defaultCoverage.map((id) => report.checkpoints.find((entry: string) => entry.id === id).result), variant.results, variant.name);
       if (variant.fault !== "status") await checkBorders(report, reportPath);
       if (variant.fault) assert.ok(report.navigation.some(({ screenshot }) => screenshot), `${variant.name}: missing failure screenshot`);
     } catch (error) {

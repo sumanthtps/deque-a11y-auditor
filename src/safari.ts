@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
-const osascript = async (script, timeout = 15000) => (await exec("/usr/bin/osascript", ["-e", script], { timeout })).stdout.trim();
+const osascript = async (script: string, timeout = 15000) => (await exec("/usr/bin/osascript", ["-e", script], { timeout })).stdout.trim();
 // AppleScript string literals accept the same escapes as JSON for quotes and backslashes.
 const literal = (value) => JSON.stringify(String(value).replace(/[\r\n]+/g, " "));
 
@@ -59,7 +59,7 @@ export function safariBrowser() {
         throw new Error("Safari does not allow JavaScript from AppleScript. Run prepareSafari, or turn on Develop > Allow JavaScript from Apple Events.", { cause: error });
       }
     },
-    async open(url) {
+    async open(url: string | URL) {
       await osascript(`tell application "Safari"\nactivate\nset URL of front document to ${literal(url)}\nend tell`);
       const deadline = Date.now() + 20000;
       while (Date.now() < deadline) {
@@ -80,7 +80,7 @@ export function safariBrowser() {
       return tabModifier;
     },
     // A real key press through System Events, which VoiceOver hears like a person's.
-    async press(key, { raw = false } = {}) {
+    async press(key: string, { raw = false } = {}) {
       const parts = key.split("+");
       const name = parts.pop();
       if (!Object.hasOwn(keyCodes, name)) throw new Error(`Safari runs do not support the key ${key}.`);
@@ -91,7 +91,7 @@ export function safariBrowser() {
       await osascript(`tell application "System Events" to key code ${keyCodes[name]}${using}`);
     },
     // Closes every window and opens the address in a new one, whose page gets keyboard focus.
-    async reopen(url) {
+    async reopen(url: string | URL) {
       await osascript(`tell application "Safari"\nactivate\nclose every window\nmake new document with properties {URL:${literal(url)}}\nend tell`);
       await delay(500);
       await this.open(url);

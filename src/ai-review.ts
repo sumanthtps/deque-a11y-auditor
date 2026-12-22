@@ -2,9 +2,10 @@
 // npm run ai-review -- results/nvda.json [more.json ...]
 import "./env.ts";
 import { parseArgs } from "node:util";
-import { readJson, writeJson } from "./files.ts";
+import { messageOf, readJson, writeJson } from "./files.ts";
 import { reviewReport } from "./ai-recipes.ts";
 import { resolveAi } from "./ai-models.ts";
+import type { Check } from "./types.ts";
 
 try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { model: { type: "string" }, provider: { type: "string" }, limit: { type: "string", default: "40" } } });
@@ -16,13 +17,13 @@ try {
     const report = await readJson(file);
     const reviewed = await reviewReport(report, { model: ai.model, label: ai.label, limit: Number(values.limit), concurrency: ai.concurrency, minIntervalMs: ai.minIntervalMs });
     await writeJson(file, report);
-    const disagreements = (report.checks ?? []).filter((check) => check.aiReview?.assertions?.some(({ conveyed }) => conveyed === false));
+    const disagreements = (report.checks ?? []).filter((check: Check) => check.aiReview?.assertions?.some(({ conveyed }) => conveyed === false));
     console.log(`${file}: reviewed ${reviewed} speech checks. The AI says ${disagreements.length} miss an expected part of the announcement.`);
     for (const check of disagreements) {
       console.log(`  step ${check.step} ${check.id} (${check.result}): ${check.aiReview.assertions.filter(({ conveyed }) => !conveyed).map(({ text, reason }) => `${text}: ${reason}`).join("; ")}`);
     }
   }
 } catch (error) {
-  console.error(error.message);
+  console.error(messageOf(error));
   process.exitCode = 2;
 }

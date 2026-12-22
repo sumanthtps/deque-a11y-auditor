@@ -6,6 +6,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import type { Page } from "playwright";
 
 const run = promisify(execFile);
 
@@ -20,12 +21,12 @@ const MAX_BYTES = 30 * 1024 * 1024;
 // On Windows veraPDF is a .bat file, which needs cmd.exe. Node's shell option joins arguments without
 // quotes, so a path with a space breaks; here every part is quoted. The command check above rules out
 // quotes and shell characters, and Windows paths cannot contain a double quote.
-export function commandLine(command, args, platform = process.platform, env = process.env) {
+export function commandLine(command: string, args: string[], platform = process.platform, env = process.env) {
   if (platform !== "win32") return { file: command, args, options: {} };
   return { file: env.ComSpec ?? "cmd.exe", args: ["/d", "/s", "/c", `"${[command, ...args].map((part) => `"${part}"`).join(" ")}"`], options: { windowsVerbatimArguments: true } };
 }
 
-const runVerapdf = (command, args, options) => {
+const runVerapdf = (command: string, args: string[], options) => {
   const line = commandLine(command, args);
   return run(line.file, line.args, { ...options, ...line.options });
 };
@@ -58,14 +59,14 @@ export function readVerapdf(json) {
   return { compliant, failedRules, clauses: [...new Set(clauses)].slice(0, 8) };
 }
 
-export async function pdfLinks(page, limit = 3) {
-  return page.evaluate((most) => [...document.querySelectorAll("a[href]")]
+export async function pdfLinks(page: Page, limit = 3) {
+  return page.evaluate((most) => [...document.querySelectorAll<HTMLElement>("a[href]")]
     .filter((link) => link.checkVisibility() && /\.pdf(?:$|[?#])/i.test(link.getAttribute("href")) && new URL(link.href).origin === location.origin)
     .slice(0, most).map((link) => ({ href: link.href, text: (link.innerText || link.getAttribute("aria-label") || "").trim().slice(0, 80), target: `a[href="${CSS.escape(link.getAttribute("href"))}"]` })), limit);
 }
 
 // Returns findings in the shape the scan records, and a note for the coverage line.
-export async function checkPdfs(page, { env = process.env, limit = 3 } = {}) {
+export async function checkPdfs(page: Page, { env = process.env, limit = 3 } = {}) {
   const links = await pdfLinks(page, limit);
   if (!links.length) return { findings: [], note: "" };
   if (!await verapdfAvailable(env)) return { findings: [], note: ` ${links.length} linked PDF${links.length === 1 ? " was" : "s were"} not checked: veraPDF is not installed.` };

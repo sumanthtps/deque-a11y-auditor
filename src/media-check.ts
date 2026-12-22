@@ -1,12 +1,13 @@
+import type { Page } from "playwright";
 // Captions on the page's videos (WCAG 1.2.2). A video with no captions track is found by axe-core
 // (video-caption). This reads each captions file the page links and finds one that cannot be loaded,
 // is empty, or stops long before the video does. Whether the words are right still needs a person.
 
 // Reads cue times from WebVTT or SRT text, in seconds.
-export function parseCaptions(text) {
+export function parseCaptions(text: string) {
   const time = (value) => {
     const parts = value.trim().replace(",", ".").split(":").map(Number);
-    return parts.reduce((total, part) => total * 60 + part, 0);
+    return parts.reduce((total, part: string) => total * 60 + part, 0);
   };
   const cues = [];
   for (const match of String(text ?? "").matchAll(/((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})/g)) {
@@ -16,7 +17,7 @@ export function parseCaptions(text) {
   return cues;
 }
 
-const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 
 // Says what is wrong with one captions file, or returns null. duration is the video's length, if known.
 export function captionProblem({ status, cues, duration }) {
@@ -37,9 +38,9 @@ export function captionProblem({ status, cues, duration }) {
   return null;
 }
 
-export async function checkCaptions(page, { limit = 5 } = {}) {
+export async function checkCaptions(page: Page, { limit = 5 } = {}) {
   const videos = await page.evaluate(async (most) => {
-    const selector = (element) => {
+    const selector = (element: HTMLElement) => {
       if (element.id) return `#${CSS.escape(element.id)}`;
       const path = [];
       for (let item = element; item && item !== document.documentElement; item = item.parentElement) {
@@ -47,13 +48,13 @@ export async function checkCaptions(page, { limit = 5 } = {}) {
       }
       return path.join(" > ");
     };
-    const found = [...document.querySelectorAll("video")].filter((video) => video.checkVisibility()).slice(0, most);
+    const found = [...document.querySelectorAll<HTMLElement>("video")].filter((video) => video.checkVisibility()).slice(0, most);
     return Promise.all(found.map(async (video) => {
       // The length is known once the metadata has loaded; a video set to preload nothing may never say.
       if (video.readyState < 1 && video.preload !== "none") {
         await new Promise((resolve) => { video.addEventListener("loadedmetadata", resolve, { once: true }); setTimeout(resolve, 3000); });
       }
-      const tracks = [...video.querySelectorAll("track")].filter((track) => /^(?:captions|subtitles)$/i.test(track.kind || "subtitles") && track.src);
+      const tracks = [...video.querySelectorAll<HTMLElement>("track")].filter((track) => /^(?:captions|subtitles)$/i.test(track.kind || "subtitles") && track.src);
       const clone = video.cloneNode(false);
       return { target: selector(video), html: clone.outerHTML.slice(0, 1200), duration: Number.isFinite(video.duration) ? video.duration : null, tracks: tracks.map((track) => ({ src: track.src, label: track.label || track.srclang || "captions" })) };
     }));

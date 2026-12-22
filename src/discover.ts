@@ -16,7 +16,7 @@ import { loadAgreement } from "./coverage-map.ts";
 import { resolveAi } from "./ai-models.ts";
 import { finishVideo, startVideo, videoSettings } from "./video.ts";
 import { evidenceMode, redactEvidence } from "./evidence.ts";
-import { readJson, targetUrl, writeJson } from "./files.ts";
+import { messageOf, readJson, targetUrl, writeJson } from "./files.ts";
 import { sessionForRole } from "./sign-in.ts";
 import { keyboardMarkup, keyboardPass, reflowPass, skipLinkCheck, startAtTop } from "./keyboard.ts";
 import { quickNavFindings, quickNavLists } from "./quick-nav.ts";
@@ -28,10 +28,12 @@ import { acceptCookies, bannerNote, grantPermissions, mediaArguments, passCookie
 import { checkpointForAxeRule, speechLedger, speechRule, speechRules } from "./speech-rules.ts";
 import { scanSpeech, startStatusRecording, waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
 import { writeViolations } from "./violations.ts";
+import type { Browser, Frame, Locator, Page } from "playwright";
+import type { Run } from "./types.ts";
 
 // Runs whose findings are compared across pages need a position that does not depend on the rest of the page.
 const placed = new WeakSet();
-async function placeOf(locator) {
+async function placeOf(locator: Locator) {
   if (!locator || !await locator.count().catch(() => 0)) return null;
   return locator.evaluate((element) => {
     const path = [];
@@ -43,21 +45,21 @@ async function placeOf(locator) {
 
 // The shared part of the page a finding sits in, such as the site header or a named form. A problem in a
 // part that every page shares is fixed once, so the report says which part it is.
-async function componentOf(locator) {
+async function componentOf(locator: Locator) {
   if (!locator || !await locator.count().catch(() => 0)) return null;
   return locator.evaluate((element) => {
     const name = (node) => (node.getAttribute("aria-label") || document.getElementById(node.getAttribute("aria-labelledby") ?? "")?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 40);
-    const part = element.closest("dialog,[role=dialog],[role=alertdialog]");
+    const part = element.closest<HTMLElement>("dialog,[role=dialog],[role=alertdialog]");
     if (part) return `the dialog${name(part) ? ` "${name(part)}"` : ""}`;
-    const header = element.closest("header:not(main header, article header, section header),[role=banner]");
+    const header = element.closest<HTMLElement>("header:not(main header, article header, section header),[role=banner]");
     if (header) return "the site header";
-    const footer = element.closest("footer:not(main footer, article footer, section footer),[role=contentinfo]");
+    const footer = element.closest<HTMLElement>("footer:not(main footer, article footer, section footer),[role=contentinfo]");
     if (footer) return "the site footer";
-    const nav = element.closest("nav,[role=navigation]");
+    const nav = element.closest<HTMLElement>("nav,[role=navigation]");
     if (nav) return `the navigation${name(nav) ? ` "${name(nav)}"` : ""}`;
-    const aside = element.closest("aside,[role=complementary]");
+    const aside = element.closest<HTMLElement>("aside,[role=complementary]");
     if (aside) return `the sidebar${name(aside) ? ` "${name(aside)}"` : ""}`;
-    const form = element.closest("form,[role=search],search");
+    const form = element.closest<HTMLElement>("form,[role=search],search");
     if (form && (name(form) || form.id || form.matches("[role=search],search"))) return form.matches("[role=search],search") ? "the search form" : `the form "${name(form) || form.id}"`;
     return null;
   }, undefined, { timeout: 1000 }).catch(() => null);
@@ -65,9 +67,9 @@ async function componentOf(locator) {
 
 // The video of each scan, so findings can be marked at the moment they were found.
 const videos = new WeakMap();
-const videoAt = (run) => (videos.has(run) ? { videoAt: videos.get(run).now() } : {});
+const videoAt = (run: Run) => (videos.has(run) ? { videoAt: videos.get(run).now() } : {});
 
-async function recordFinding(page, run, output, { key, result, locator, ...check }) {
+async function recordFinding(page: Page, run: Run, output: string, { key, result, locator, ...check }) {
   const number = run.navigation.length + 1;
   const evidence = { number, key, startedAt: new Date().toISOString(), result, durationMs: 0, ...videoAt(run) };
   await captureStep(page, evidence, { locator, run, report: output, viewport: result === "fail" && !placed.has(run) });
@@ -76,7 +78,7 @@ async function recordFinding(page, run, output, { key, result, locator, ...check
   run.checks.push({ step: number, key, result, ...check, ...(component && { component }), ...(placed.has(run) ? { place: await placeOf(locator) } : {}) });
 }
 
-export async function recordSpeech(page, run, output, finding) {
+export async function recordSpeech(page: Page, run: Run, output: string, finding) {
   const { rule, summary, targets, count, html, computed, frame } = finding;
   const { fix, verify, result: usual, checkpoint: usualCheckpoint } = speechRules[rule];
   const { result = usual, checkpoint = usualCheckpoint } = finding;
@@ -91,16 +93,16 @@ export async function recordSpeech(page, run, output, finding) {
   });
 }
 
-async function recordAxe(page, run, output, violations, state) {
+async function recordAxe(page: Page, run: Run, output: string, violations, state) {
   for (const finding of violations) {
     const { id, description, help, helpUrl, impact, tags } = finding;
     const bestPractice = tags.includes("best-practice");
     for (const node of finding.nodes) {
       const severity = node.impact ?? impact;
-      const locator = node.target.every((part) => typeof part === "string")
-        ? node.target.slice(0, -1).reduce((scope, frame) => scope.frameLocator(frame), page).locator(node.target.at(-1)).first() : null;
+      const locator = node.target.every((part: string) => typeof part === "string")
+        ? node.target.slice(0, -1).reduce((scope, frame: Frame) => scope.frameLocator(frame), page).locator(node.target.at(-1)).first() : null;
       // The role and name the browser hands a screen reader, as the report shows them.
-      const computed = locator ? await locator.evaluate((element) => {
+      const computed = locator ? await locator.evaluate((element: HTMLElement) => {
         try {
           window.axe.setup(document);
           return { name: window.axe.commons.text.accessibleText(element), role: window.axe.commons.aria.getRole(element) };
@@ -123,12 +125,12 @@ async function recordAxe(page, run, output, violations, state) {
 }
 
 // Scans only what a menu, dialog, tab, or section just revealed. The page around it has its own scan.
-async function scanOpened(page, run, output, state) {
+async function scanOpened(page: Page, run: Run, output: string, state) {
   const speech = await scanSpeech(page);
   await page.evaluate(axe.source);
   const violations = await page.evaluate(() => window.axe.run({ include: window.__opened.filter((element) => element.isConnected) }, { resultTypes: ["violations"] }).then((result) => result.violations));
   const inside = await page.evaluate((targets) => targets.map((target) => {
-    const element = typeof target === "string" && document.querySelector(target);
+    const element = typeof target === "string" && document.querySelector<HTMLElement>(target);
     return Boolean(element) && window.__opened.some((root) => root.contains(element));
   }), speech.findings.map(({ targets, frame }) => (frame === page.mainFrame() ? targets[0] : null)));
   await recordAxe(page, run, output, violations, state);
@@ -137,9 +139,9 @@ async function scanOpened(page, run, output, state) {
 
 // What each page's scan listed for the checks that compare pages (site-checks.ts). Kept out of the saved report.
 const sites = new WeakMap();
-export const pageSite = (run) => sites.get(run) ?? null;
+export const pageSite = (run: Run) => sites.get(run) ?? null;
 
-async function scanPage(page, run, output) {
+async function scanPage(page: Page, run: Run, output: string) {
   // Inspect speech first: axe.run and screenshots can scroll or change the page.
   const speech = await scanSpeech(page);
   if (speech.site) sites.set(run, { ...speech.site, url: page.url() });
@@ -166,7 +168,7 @@ async function scanPage(page, run, output) {
   return speech.failed ? "blocked" : undefined;
 }
 
-async function trace(page, run, output, limit, activation) {
+async function trace(page: Page, run: Run, output: string, limit: number, activation) {
   const visited = new Set();
   const frameIds = new Map();
   const focusId = ({ path, frame }) => {
@@ -218,7 +220,7 @@ async function trace(page, run, output, limit, activation) {
   return !activation;
 }
 
-export function runRecord(name, target, browser, browserName, restricted, role) {
+export function runRecord(name, target, browser: Browser, browserName, restricted, role: string) {
   return {
     schemaVersion: 2, runId: randomUUID(), evidenceMode: restricted ? "restricted" : "masked", review: [], startedAt: new Date().toISOString(), case: name, screenReader: "browser-only",
     role, target, browser: `${browserName} ${browser.version()}`, checks: [], navigation: [], checkpoints: [], errors: [],
@@ -238,7 +240,7 @@ export function requireTestSite(session, testSite, address) {
 }
 
 // Scans one page in one state. The caller saves the result.
-export async function scanState(browser, state, { url, target, source, browserName, restricted, role, session, live = true, ready, tabLimit = 120,
+export async function scanState(browser: Browser, state, { url, target, source, browserName, restricted, role, session, live = true, ready, tabLimit = 120,
   keepCookies = false, denyPermissions = false, interact = false, submitForms = false, openStates = false, waivers = [], video: videoConfig = videoSettings(), explore: presses = 0, exploreSeed = 1, ariaBaseline = null, updateAria = false, aiJudgment = null }) {
   const run = runRecord(state.name, target, browser, browserName, restricted, role);
   if (openStates) placed.add(run);
@@ -246,7 +248,7 @@ export async function scanState(browser, state, { url, target, source, browserNa
   const permissions = live && !denyPermissions ? await grantPermissions(context, url.href) : [];
   const page = await context.newPage();
   // No step titles are drawn on a scan's video, so screenshots taken along the way stay clean.
-  const video = restricted ? null : await startVideo(page, { ...videoConfig, overlays: "off" }, { file: source.replace(/\.json$/i, "-video.webm"), log: (message) => run.errors.push(message) });
+  const video = restricted ? null : await startVideo(page, { ...videoConfig, overlays: "off" }, { file: source.replace(/\.json$/i, "-video.webm"), log: (message: string) => run.errors.push(message) });
   if (video) videos.set(run, video);
   try {
     video?.phase("Opening the page");
@@ -368,7 +370,7 @@ export async function scanState(browser, state, { url, target, source, browserNa
     run.result = run.checks.some(({ result }) => result === "fail") ? "fail" : run.errors.length ? "blocked" : "scan-complete";
   } catch (error) {
     run.result = "blocked";
-    run.errors.push(error.message.replaceAll(url.href, target));
+    run.errors.push(messageOf(error).replaceAll(url.href, target));
     run.coverage = "No results are claimed for the unavailable portion of this state. Authentication, model responses, and scripted application states outside this scan remain untested.";
   } finally {
     await finishVideo(video, run, source, videoConfig).catch((error) => run.errors.push(`Video: ${error.message}`));

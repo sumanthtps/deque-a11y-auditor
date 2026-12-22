@@ -9,7 +9,7 @@ import { exploreOptions, judgmentModels, pageSite, requireTestSite, scanState } 
 import { addSiteFindings, siteFindings } from "./site-checks.ts";
 import { evidenceMode, redactEvidence } from "./evidence.ts";
 export { evidenceMode };
-import { readJson, targetUrl, writeJson } from "./files.ts";
+import { codeOf, readJson, targetUrl, writeJson } from "./files.ts";
 import { roles, sessionForRole } from "./sign-in.ts";
 import { readThrough } from "./reading-order.ts";
 import { pressRules } from "./heard-press.ts";
@@ -19,6 +19,7 @@ import { issueList } from "./issues.ts";
 import { writeIssueReport } from "./issue-report.ts";
 import { writeViolations } from "./violations.ts";
 import { loadWaivers } from "./verdicts.ts";
+import type { Check, Run } from "./types.ts";
 
 // One tree baseline file per page. Pages can differ only by query string, and /a/b and /a_b read the same
 // once cleaned, so a short hash of the whole path and query keeps every name apart.
@@ -32,14 +33,14 @@ const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one :
 
 // Generated numbers in ids change on every load and must not look like a new problem.
 const steady = (value) => String(value ?? "").replace(/\d{3,}/g, "#");
-export const findingKey = (check) => [check.id, steady(check.selector), steady(check.state)].join("|");
+export const findingKey = (check: Check) => [check.id, steady(check.selector), steady(check.state)].join("|");
 
 // A header problem appears on every page, and a dialog problem after every button that opens it. Show each once.
-export function mergeRepeated(runs) {
+export function mergeRepeated(runs: Run[]) {
   const seen = new Map();
   for (const run of runs) {
     const repeated = new Set();
-    run.checks = run.checks.filter((check) => {
+    run.checks = run.checks.filter((check: Check) => {
       if (!check.rule) return true;
       // The shortest selector differs from page to page, so compare the position and the markup.
       const key = [check.id, check.place ?? steady(check.selector), steady(check.sourceCode), Boolean(check.state), check.result].join("|");
@@ -66,7 +67,7 @@ export function mergeRepeated(runs) {
 }
 
 // Describes how two recorded lists differ, in words a person can check.
-export function describeChange(label, before, after) {
+export function describeChange(label: string, before, after) {
   if (!before || !after || before.join("\n") === after.join("\n")) return [];
   const count = (list) => list.reduce((totals, item) => totals.set(item, (totals.get(item) ?? 0) + 1), new Map());
   const [old, current] = [count(before), count(after)];
@@ -74,17 +75,17 @@ export function describeChange(label, before, after) {
   const [added, removed] = [extra(current, old), extra(old, current)];
   const brief = (list) => `${list.slice(0, 5).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`;
   if (!added.length && !removed.length) {
-    const at = before.findIndex((item, index) => item !== after[index]);
+    const at = before.findIndex((item, index: number) => item !== after[index]);
     return [`${label} has a different order. Position ${at + 1} was "${before[at]}" and is now "${after[at]}".`];
   }
   return [`${label} changed.${added.length ? ` Added: ${brief(added)}.` : ""}${removed.length ? ` Missing: ${brief(removed)}.` : ""}`];
 }
 
-const load = async (file) => {
+const load = async (file: string) => {
   try {
     return await readJson(file);
   } catch (error) {
-    if (error.code === "ENOENT") return null;
+    if (codeOf(error) === "ENOENT") return null;
     throw error;
   }
 };
@@ -126,8 +127,8 @@ function countOrZero(values, name, most) {
 
 // The scan's findings that the screen reader can confirm by pressing the control again: each one names
 // the control it pressed. Their place in the list lets the verdict find them again.
-export function pressable(run, most = 10) {
-  return (run?.checks ?? []).flatMap((check, ref) => (check.pressedTarget && pressRules[check.id]
+export function pressable(run: Run, most = 10) {
+  return (run?.checks ?? []).flatMap((check: Check, ref) => (check.pressedTarget && pressRules[check.id]
     ? [{ rule: check.id, pressedTarget: check.pressedTarget, messageText: check.messageText ?? null, ref,
       label: check.pressedTarget === JSON.parse(check.selector ?? "[]")[0] && check.computed?.name ? `"${check.computed.name.slice(0, 60)}"` : `the control at ${check.pressedTarget}` }] : [])).slice(0, most);
 }
@@ -151,7 +152,7 @@ export function applyPressVerdicts(scan, spoken, readerName) {
     }
   }
   if (!dropped.length) return 0;
-  scan.checks = scan.checks.filter((check) => !check.clearedBy);
+  scan.checks = scan.checks.filter((check: Check) => !check.clearedBy);
   scan.review.push(`${readerName} announced ${dropped.length === 1 ? "a change" : `${dropped.length} changes`} that the scan expected to be silent, so ${dropped.length === 1 ? "that finding was" : "those findings were"} dropped: ${dropped.map((check) => check.id).join(", ")}.`);
   return dropped.length;
 }
@@ -213,7 +214,7 @@ async function main() {
   const restricted = evidence === "private";
   const role = values.role ?? "signed out";
   // Restricted runs keep only a fingerprint of names and addresses, which is enough to notice a change.
-  const kept = (text) => (restricted ? createHash("sha256").update(text).digest("hex").slice(0, 12) : text);
+  const kept = (text: string) => (restricted ? createHash("sha256").update(text).digest("hex").slice(0, 12) : text);
   const common = { session, ready: values["landing-ready"], role, restricted, keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"] };
   if (listen) console.log(`${readerName} will read ${readPages === 1 ? "the first page" : `up to ${readPages} pages`} after the scan. Add --no-screen-reader to skip it.`);
 
@@ -260,7 +261,7 @@ async function main() {
       const run = await readThrough({ ...common, url: address, target: address.origin + address.pathname, source: join(folder, `spoken-${index + 1}.json`), limit: items,
         tabStops, presses, stateLimit: interact ? pressToggles : 0 });
       heardDropped += applyPressVerdicts(runs[index], run, readerName);
-      heardConfirmed += runs[index].checks.filter((check) => check.confirmedBy).length;
+      heardConfirmed += runs[index].checks.filter((check: Check) => check.confirmedBy).length;
       run.case = `${runs[index].case} read by ${readerName}`;
       run.page = runs[index].case;
       spoken[index] = run;
@@ -282,10 +283,10 @@ async function main() {
   const observed = { schemaVersion: 1, at: new Date().toISOString(), site: kept(url.origin), role, pages: {} };
   const pages = runs.map((run, index) => {
     const key = kept(`${role} ${found.pages[index].url}`);
-    const findings = run.checks.filter((check) => check.rule);
+    const findings = run.checks.filter((check: Check) => check.rule);
     const usable = run.result !== "blocked";
     const before = usable && previous?.pages[key]?.usable ? new Set(previous.pages[key].findings) : null;
-    const keys = [...new Set(findings.map((check) => kept(findingKey(check))))];
+    const keys = [...new Set(findings.map((check: Check) => kept(findingKey(check))))];
     if (before) for (const check of findings) if (!before.has(kept(findingKey(check)))) check.change = "new";
     const heard = spoken[index]?.heard?.length ? spoken[index].heard.map(({ text }) => kept(text)) : null;
     // Only a complete pass can be compared, because a partial one always looks different.

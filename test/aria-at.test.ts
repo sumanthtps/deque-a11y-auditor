@@ -11,6 +11,7 @@ import {
 } from "../src/aria-at.ts";
 import { containsPhrase } from "../src/checkpoints.ts";
 import { splitBatches } from "../src/screen-readers.ts";
+import type { Browser } from "playwright";
 
 test("a Guidepup batch keeps its parts and the whole, so a two-sentence message can still match", () => {
   const phrases = splitBatches(["Report saved. Undo available.", "Save, button"]);
@@ -45,7 +46,7 @@ test("the plan loader finds Tab scenarios and the page that runs their setup", a
   }
 });
 
-const report = (id, browser, outputs) => ({
+const report = (id: string, browser: Browser, outputs) => ({
   id, browser: { key: browser }, testPlanVersion: { testPlan: { directory: "apg/checkbox" } },
   finalizedTestResults: [{
     test: { title: "Navigate forwards to a checkbox" }, atVersion: { name: "2025.2" }, browserVersion: { name: "140" },
@@ -184,7 +185,7 @@ test("the test page server stays inside its folder", async () => {
   }
 });
 
-function mocked(output) {
+function mocked(output: string) {
   return new MockLanguageModelV3({
     doGenerate: async () => ({
       content: [{ type: "text", text: JSON.stringify(output) }],
@@ -232,7 +233,7 @@ test("a full accuracy run below a threshold fails the gate", async () => {
 });
 
 test("the checks on heard speech are measured on ARIA-AT's correct examples, from what the person confirmed", () => {
-  const human = (output, assertions) => ({ output, assertions: assertions.map(([text, passed = true]) => ({ text, passed })) });
+  const human = (output: string, assertions) => ({ output, assertions: assertions.map(([text, passed = true]) => ({ text, passed })) });
   const checkbox = human("Lettuce, check box, not checked", [["Role 'checkbox' is conveyed"], ["Name 'Lettuce' is conveyed"], ["State of the checkbox, 'not checked', is conveyed"]]);
   assert.deepEqual(heardStep(checkbox), { name: "Lettuce", role: "checkbox", popup: false, states: { checked: false } });
   // A fact the person did not confirm is left out, so it cannot raise a finding.

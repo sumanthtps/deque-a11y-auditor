@@ -7,6 +7,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { observe } from "./audit.ts";
 import { heardFindings } from "./heard-checks.ts";
 import { maximalPhrases } from "./screen-readers.ts";
+import type { Page } from "playwright";
+import type { Reader, Step } from "./types.ts";
 
 // What the browser exposes for the focused element. Runs in the page, with axe-core loaded.
 export function focusedFacts() {
@@ -45,23 +47,23 @@ export function focusedFacts() {
 const markerText = "Tab check starts";
 
 // VoiceOver speaks for the app in front. Speech from any other app is private and never belongs in a report.
-async function browserInFront(reader) {
+async function browserInFront(reader: Reader) {
   if (!reader.cursorItem) return;
   const { app } = await reader.cursorItem().catch(() => ({ app: "" }));
   if (app && !/chrom|webkit|playwright|safari/i.test(app)) throw new Error("Another app came to the front, so the screen reader pass stopped and nothing it heard was saved. Keep the browser window in front while the screen reader speaks.");
 }
 
 // Listens until the reader has spoken and then stayed quiet, or until the time runs out.
-export async function listen(reader, { ms = 4000, quietMs = 900 } = {}) {
+export async function listen(reader: Reader, { ms = 4000, quietMs = 900 } = {}) {
   const { actual } = await observe(() => reader.spokenPhraseLog(), () => false, ms, { quietMs });
   await browserInFront(reader);
   return maximalPhrases(actual ?? []).filter((phrase) => !phrase.toLowerCase().includes(markerText.toLowerCase())).join(" ").replace(/\s+/g, " ").trim();
 }
 
 // Tab stops from a marker at the top of the page, until focus comes back round, leaves the page, or the limit.
-export async function tabWalk(page, reader, { limit = 60 } = {}) {
+export async function tabWalk(page: Page, reader: Reader, { limit = 60 } = {}) {
   await page.evaluate(axe.source);
-  await page.evaluate((text) => {
+  await page.evaluate((text: string) => {
     document.getElementById("audit-tab-start")?.remove();
     const start = document.createElement("button");
     start.id = "audit-tab-start";
@@ -109,7 +111,7 @@ export async function tabWalk(page, reader, { limit = 60 } = {}) {
 }
 
 // One finding per rule and control, each with what was said.
-export function tabFindings(steps, { reader = "The screen reader" } = {}) {
+export function tabFindings(steps: Step[], { reader = "The screen reader" } = {}) {
   const findings = [];
   for (const step of steps) {
     if (step.frame) continue;

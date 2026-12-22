@@ -9,13 +9,13 @@ import { fileURLToPath } from "node:url";
 import { commands } from "../src/cli.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const read = (file) => readFileSync(join(root, file), "utf8");
+const read = (file: string) => readFileSync(join(root, file), "utf8");
 const pkg = JSON.parse(read("package.json"));
 
 // Hand-written guides; the KT session notes are lecture notes about manual testing, not about this tool.
 function guides() {
   const files = ["README.md"];
-  const walk = (folder) => {
+  const walk = (folder: string) => {
     for (const name of readdirSync(join(root, folder))) {
       const path = join(folder, name);
       if (statSync(join(root, path)).isDirectory()) {
@@ -31,7 +31,7 @@ function guides() {
 
 // The options each script's parseArgs accepts, read from its source.
 const optionCache = new Map();
-export function optionsOf(script) {
+export function optionsOf(script: string) {
   if (optionCache.has(script)) return optionCache.get(script);
   const source = read(join("src", script));
   const options = new Set();
@@ -51,14 +51,14 @@ export function optionsOf(script) {
 const npmScripts = Object.fromEntries(Object.entries(pkg.scripts).map(([name, command]) => [name, command.match(/^node src\/([a-z-]+\.ts)$/)?.[1] ?? null]));
 
 // Every command line in code: inside fences, and in inline code.
-function commandLines(text) {
+function commandLines(text: string) {
   const lines = [];
   for (const [, block] of text.matchAll(/```[a-z]*\n([\s\S]*?)```/g)) lines.push(...block.split("\n"));
   for (const [, inline] of text.replace(/```[\s\S]*?```/g, "").matchAll(/`([^`\n]+)`/g)) lines.push(inline);
   return lines.map((line) => line.replace(/\s+#.*$/, "").trim()).filter(Boolean);
 }
 
-export function parseCommand(line) {
+export function parseCommand(line: string) {
   let match = line.match(/(?:^|\s)npm run ([a-z0-9:-]+)(?:\s+--\s+(.*))?$/);
   if (match) return { kind: "npm", name: match[1], script: npmScripts[match[1]], args: match[2] ?? "" };
   match = line.match(/(?:^|\s)node src\/([a-z-]+\.ts)(?:\s+(.*))?$/);
@@ -68,7 +68,7 @@ export function parseCommand(line) {
   return null;
 }
 
-const flagsIn = (args) => [...args.matchAll(/(?:^|\s)--([a-z][a-z0-9-]*)/g)].map(([, flag]) => flag);
+const flagsIn = (args: string[]) => [...args.matchAll(/(?:^|\s)--([a-z][a-z0-9-]*)/g)].map(([, flag]) => flag);
 
 test("every npm script, CLI command, and option in the guides exists", () => {
   const problems = [];

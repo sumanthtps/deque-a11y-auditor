@@ -3,6 +3,8 @@
 // a pass: an AI verdict is a second opinion that a person confirms.
 import { z } from "zod";
 import { generateJson, mapLimit } from "./ai-models.ts";
+import type { Run } from "./types.ts";
+import { messageOf } from "./files.ts";
 
 const verdictSchema = z.strictObject({
   verdicts: z.array(z.strictObject({
@@ -31,7 +33,7 @@ const batchSchema = z.strictObject({
 
 const inOrder = (assertions, verdicts) => {
   const byIndex = new Map((verdicts ?? []).map((verdict) => [verdict.index, verdict]));
-  return assertions.map((_, index) => {
+  return assertions.map((_, index: number) => {
     const verdict = byIndex.get(index);
     return verdict ? { conveyed: verdict.holds ?? verdict.conveyed ?? null, reason: verdict.reason } : { conveyed: null, reason: "The model gave no answer." };
   });
@@ -46,7 +48,7 @@ export async function judgeSpeechBatch({ model, screenReader, items, timeoutMs =
     system: `${judgeSystem} Each numbered item is a separate announcement with its own assertions. Answer every item.`,
     prompt: JSON.stringify({
       screenReader: readerNames[screenReader] ?? screenReader,
-      items: items.map(({ speech, assertions }, item) => ({ item, announcement: speech, assertions: assertions.map((text, index) => ({ index, text })) })),
+      items: items.map(({ speech, assertions }, item) => ({ item, announcement: speech, assertions: assertions.map((text: string, index: number) => ({ index, text })) })),
     }),
   });
   const byItem = new Map(output.results.map((result) => [result.item, result.verdicts]));
@@ -63,7 +65,7 @@ export async function judgeSpeech({ model, screenReader, speech, assertions, tim
     prompt: JSON.stringify({
       screenReader: readerNames[screenReader] ?? screenReader,
       announcement: speech,
-      assertions: assertions.map((text, index) => ({ index, text })),
+      assertions: assertions.map((text: string, index: number) => ({ index, text })),
     }),
   });
   return inOrder(assertions, output.verdicts);
@@ -72,7 +74,7 @@ export async function judgeSpeech({ model, screenReader, speech, assertions, tim
 // Builds plain-language assertions from a control expectation in a test plan.
 export function controlAssertions(expected = {}) {
   const list = [];
-  const describe = (label, phrases) => phrases?.length && list.push(`${label} ${phrases.map((phrase) => `'${phrase}'`).join(" or ")} is conveyed`);
+  const describe = (label: string, phrases: string[]) => phrases?.length && list.push(`${label} ${phrases.map((phrase: string) => `'${phrase}'`).join(" or ")} is conveyed`);
   describe("Name", expected.name);
   describe("Role", expected.role);
   describe("State", expected.state);
@@ -120,7 +122,7 @@ export async function reviewAnnouncement({ model, screenReader, speech, context 
         "List concrete problems such as a missing or vague name, a name that repeats the role, or a missing state. Leave the list empty when there are none.",
       ]),
       "Suggest a better announcement in the screen reader's style, or an empty string when none is needed.",
-      ...(rubric.length ? ["Check it against each point of this rubric, and list each point it misses as a problem:", ...rubric.map((point, index) => `${index + 1}. ${point}`)] : []),
+      ...(rubric.length ? ["Check it against each point of this rubric, and list each point it misses as a problem:", ...rubric.map((point, index: number) => `${index + 1}. ${point}`)] : []),
     ].join(" "),
     prompt: JSON.stringify({ screenReader: readerNames[screenReader] ?? screenReader, announcement: speech, context, checkpoint }),
   });
@@ -128,7 +130,7 @@ export async function reviewAnnouncement({ model, screenReader, speech, context 
 
 // Runs both recipes on the control and status checks of an audit report that captured speech.
 // Adds an aiReview to each, and leaves every result as it was.
-export async function reviewReport(report, { model, label, limit = 40, concurrency = 2, minIntervalMs = 0 } = {}) {
+export async function reviewReport(report: Run, { model, label, limit = 40, concurrency = 2, minIntervalMs = 0 } = {}) {
   const name = label ?? String(model?.modelId ?? model?.label ?? model);
   const work = [];
   for (const check of report.checks ?? []) {
@@ -148,9 +150,9 @@ export async function reviewReport(report, { model, label, limit = 40, concurren
       const review = ["4.1.2.a", "4.1.3.a"].includes(check.id)
         ? await reviewAnnouncement({ model, screenReader: report.screenReader, speech: check.announcements, context: `Expected: ${assertions.join("; ")}`, checkpoint: check.id })
         : null;
-      check.aiReview = { model: name, assertions: assertions.map((text, index) => ({ text, ...verdicts[index] })), ...(review && { announcement: review }) };
+      check.aiReview = { model: name, assertions: assertions.map((text: string, index: number) => ({ text, ...verdicts[index] })), ...(review && { announcement: review }) };
     } catch (error) {
-      check.aiReview = { model: name, error: error.message.slice(0, 300) };
+      check.aiReview = { model: name, error: messageOf(error).slice(0, 300) };
     }
   });
   return work.length;

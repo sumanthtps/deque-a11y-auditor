@@ -16,6 +16,7 @@ import { promisify } from "node:util";
 import { generateText, Output } from "ai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { z } from "zod";
+import { codeOf, messageOf } from "./files.ts";
 
 const exec = promisify(execFile);
 
@@ -42,7 +43,7 @@ export const cliTools = {
     label: "Gemini CLI", command: "gemini",
     build: ({ model, prompt, images }) => ({
       args: model ? ["-m", model] : [],
-      input: images.length ? `${prompt}\n\nScreenshots: ${images.map((file) => `@${file}`).join(" ")}\n` : prompt,
+      input: images.length ? `${prompt}\n\nScreenshots: ${images.map((file: string) => `@${file}`).join(" ")}\n` : prompt,
     }),
   },
   codex: {
@@ -62,13 +63,13 @@ export const cliTools = {
 
 // On Windows, npm installs claude, codex, and gemini as .cmd scripts, which only run through the shell.
 // The shell is used for those alone, and only with arguments that hold no shell characters.
-export function windowsCommand(command, args, platform = process.platform) {
+export function windowsCommand(command: string, args: string[], platform = process.platform) {
   if (platform !== "win32" || /\.[a-z]+$/i.test(command)) return { command, args, shell: false };
   if (args.some((arg) => /["&|<>^%!\r\n]/.test(arg))) throw new Error(`Refusing to pass shell characters to ${command}.cmd.`);
   return { command: `${command}.cmd`, args: args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg)), shell: true };
 }
 
-async function commandExists(command) {
+async function commandExists(command: string) {
   const attempt = async (spec) => {
     await exec(spec.command, spec.args, { timeout: 15_000, shell: spec.shell });
     return true;
@@ -76,19 +77,19 @@ async function commandExists(command) {
   try {
     return await attempt({ command, args: ["--version"], shell: false });
   } catch (error) {
-    if (error.code !== "ENOENT") return true;
+    if (codeOf(error) !== "ENOENT") return true;
     if (process.platform !== "win32") return false;
     try {
       return await attempt(windowsCommand(command, ["--version"]));
     } catch (shimError) {
-      return shimError.code !== "ENOENT" && shimError.code !== 1 ? true : false;
+      return codeOf(shimError) !== "ENOENT" && codeOf(shimError) !== 1 ? true : false;
     }
   }
 }
 
-const ollamaBase = (env) => (env.OLLAMA_HOST ? env.OLLAMA_HOST.replace(/\/$/, "").replace(/^(?!https?:)/, "http://") : "http://127.0.0.1:11434");
+const ollamaBase = (env: NodeJS.ProcessEnv) => (env.OLLAMA_HOST ? env.OLLAMA_HOST.replace(/\/$/, "").replace(/^(?!https?:)/, "http://") : "http://127.0.0.1:11434");
 
-async function ollamaRunning(env) {
+async function ollamaRunning(env: NodeJS.ProcessEnv) {
   try {
     return (await fetch(`${ollamaBase(env)}/api/tags`, { signal: AbortSignal.timeout(1500) })).ok;
   } catch {
@@ -97,7 +98,7 @@ async function ollamaRunning(env) {
 }
 
 // How many AI calls may run at once. Free tiers with a rate limit always run one at a time.
-function withConcurrency(env, resolved, fallback) {
+function withConcurrency(env: NodeJS.ProcessEnv, resolved, fallback) {
   const asked = Number.parseInt(env.A11Y_AI_CONCURRENCY ?? "", 10);
   const concurrency = resolved.minIntervalMs > 0 ? 1 : Number.isInteger(asked) && asked > 0 ? Math.min(asked, 8) : fallback;
   return { ...resolved, concurrency };
@@ -137,7 +138,7 @@ export async function resolveAi(env = process.env, { exists = commandExists, rea
   }
   const preset = apiProviders[provider];
   if (!preset) return { reason: `Unknown AI provider "${provider}". Use ${[...Object.keys(apiProviders), "gateway", ...Object.keys(cliTools).map((name) => `cli:${name}`)].join(", ")}.` };
-  const apiKey = preset.keys.map((key) => env[key]).find(Boolean);
+  const apiKey = preset.keys.map((key: string) => env[key]).find(Boolean);
   if (preset.keys.length && !apiKey) return { reason: `Set ${preset.keys.join(" or ")} for ${preset.label}.` };
   const baseURL = provider === "ollama" && env.OLLAMA_HOST ? `${ollamaBase(env)}/v1` : preset.baseURL;
   const client = createOpenAICompatible({ name: provider, baseURL, apiKey: apiKey || "ollama", supportsStructuredOutputs: preset.structured });
@@ -148,7 +149,7 @@ export async function resolveAi(env = process.env, { exists = commandExists, rea
 // Pulls the first JSON object out of text that may be wrapped in a code block or prose.
 // Pulls the first complete JSON object out of text that may be wrapped in a code block or prose.
 // Prose can hold a stray brace, so each opening brace is tried in turn.
-export function extractJson(text) {
+export function extractJson(text: string) {
   let error = new Error("The AI answer held no JSON object.");
   for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
     let depth = 0;
@@ -206,13 +207,13 @@ async function runCli({ command, args, cwd }, input, timeoutMs) {
   try {
     return await spawnOnce({ command, args, cwd, shell: false }, input, timeoutMs);
   } catch (error) {
-    if (error.code !== "ENOENT" || process.platform !== "win32") throw error;
+    if (codeOf(error) !== "ENOENT" || process.platform !== "win32") throw error;
     return spawnOnce({ ...windowsCommand(command, args), cwd }, input, timeoutMs);
   }
 }
 
 // Runs fn over items with at most limit calls at once, keeping the input order.
-export async function mapLimit(items, limit, fn) {
+export async function mapLimit(items, limit: number, fn) {
   const results = new Array(items.length);
   let next = 0;
   const worker = async () => {
@@ -236,7 +237,7 @@ export function cacheFolder(env = process.env) {
   return resolve(setting || ".cache/a11y-ai");
 }
 
-async function cached(key, compute, folder = cacheFolder()) {
+async function cached(key: string, compute, folder = cacheFolder()) {
   if (!folder) return compute();
   const file = join(folder, `${key}.json`);
   try {
@@ -294,7 +295,7 @@ export async function generateJson({ model, system, prompt, schema, maxOutputTok
       return { output: await askOnce(request, shape) };
     } catch (error) {
       if (!badAnswer(error)) throw error;
-      const retry = `${request.prompt}\n\nYour previous answer could not be used (${error.message.slice(0, 200)}). Answer again with only the JSON object.`;
+      const retry = `${request.prompt}\n\nYour previous answer could not be used (${messageOf(error).slice(0, 200)}). Answer again with only the JSON object.`;
       return { output: await askOnce({ ...request, prompt: retry }, shape) };
     }
   }, cache);

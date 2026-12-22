@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { readJson, writeJson } from "./files.ts";
+import { messageOf, readJson, writeJson } from "./files.ts";
 import { writeHtmlReport } from "./reporting.ts";
 import { writeViolations } from "./violations.ts";
 import { createAuditSession, runAudit } from "./audit.ts";
@@ -93,7 +93,7 @@ try {
         statuses.push(audit.code);
         run = audit.report;
       } catch (error) {
-        run = { case: entry.id, role: entry.role, result: "runner-error", errors: [error.message] };
+        run = { case: entry.id, role: entry.role, result: "runner-error", errors: [messageOf(error)] };
         statuses.push(2);
         await writeJson(source, run);
       }
@@ -122,6 +122,6 @@ try {
   console.log(`Suite ${result}. Open ${resolve(htmlPath)}. Evidence index ${summaryPath}.`);
   process.exitCode = ["runner-error", "incomplete"].includes(result) ? 2 : result === "fail" ? 1 : 0;
 } catch (error) {
-  console.error(error.message);
+  console.error(messageOf(error));
   process.exitCode = 2;
 }

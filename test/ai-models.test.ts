@@ -96,7 +96,7 @@ test("the accuracy run fills in AI verdicts per assertion, and leaves rows witho
 });
 
 test("auto picks the first installed CLI, then a running Ollama, and says what to do when there is none", async () => {
-  const only = (name) => async (command) => command === name;
+  const only = (name) => async (command: string) => command === name;
   assert.equal((await resolveAi({ A11Y_AI_PROVIDER: "auto" }, { exists: only("codex"), reachable: async () => true })).model.tool, "codex");
   assert.equal((await resolveAi({ A11Y_AI_PROVIDER: "auto" }, { exists: only("claude") })).model.tool, "claude");
   assert.match((await resolveAi({ A11Y_AI_PROVIDER: "auto" }, { exists: async () => false, reachable: async () => true })).label, /^Ollama/);

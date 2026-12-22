@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { developerWords, expectedStates, heardFindings, messageHeard, pressFinding, timesSaid } from "../src/heard-checks.ts";
+import type { Reader, Step } from "../src/types.ts";
 
-const rules = (step, reader) => heardFindings(step, { reader }).map(({ rule }) => rule);
+const rules = (step: Step, reader: Reader) => heardFindings(step, { reader }).map(({ rule }) => rule);
 
 test("times a phrase is said counts whole words only", () => {
   assert.equal(timesSaid("Submit button, button", "button"), 2);

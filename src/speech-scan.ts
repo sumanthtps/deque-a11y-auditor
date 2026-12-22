@@ -1,5 +1,7 @@
 import axe from "axe-core";
 import { speechRules } from "./speech-rules.ts";
+import type { Page } from "playwright";
+import { messageOf } from "./files.ts";
 
 // Runs in the page before its own scripts. Recording starts only when marked.
 function installRecorder() {
@@ -29,7 +31,7 @@ function installRecorder() {
   window.__speechRecorder = {
     start() {
       changed = true;
-      for (const region of document.querySelectorAll(liveSelector)) before.add(region);
+      for (const region of document.querySelectorAll<HTMLElement>(liveSelector)) before.add(region);
     },
     changes: () => [...nodes].filter((node) => node.isConnected),
     // Forgets earlier changes, so the next look sees only what one action changed.
@@ -49,12 +51,12 @@ function collect() {
   const clean = (value) => (value ?? "").replace(/\s+/g, " ").trim();
   const squash = (value) => clean(value).normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   // Children of a shadow host that no slot displays are not rendered, so axe has no entry for them.
-  const all = (selector, root = document) => [...root.querySelectorAll(selector)].filter((element) => window.axe.utils.getNodeFromTree(element));
-  const exposed = (element) => dom.isVisibleToScreenReaders(element);
+  const all = (selector: string, root = document) => [...root.querySelectorAll<HTMLElement>(selector)].filter((element) => window.axe.utils.getNodeFromTree(element));
+  const exposed = (element: HTMLElement) => dom.isVisibleToScreenReaders(element);
   // Content that can be scrolled into view counts as visible, including inside a scrolling panel.
   const seen = new WeakMap();
   const overlaps = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
-  function reachable(element) {
+  function reachable(element: HTMLElement) {
     if (!element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
     let box = element.getBoundingClientRect();
     if (!box.width || !box.height) return [...element.children].some(onScreen);
@@ -73,12 +75,12 @@ function collect() {
     }
     return box.width > 1 && box.height > 1 && box.right + window.scrollX > 0 && box.bottom + window.scrollY > 0;
   }
-  function onScreen(element) {
+  function onScreen(element: HTMLElement) {
     if (!seen.has(element)) seen.set(element, reachable(element));
     return seen.get(element);
   }
-  const nameOf = (element) => clean(text.accessibleText(element));
-  function shown(element, announcedOnly = false) {
+  const nameOf = (element: HTMLElement) => clean(text.accessibleText(element));
+  function shown(element: HTMLElement, announcedOnly = false) {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     const parts = [];
     while (walker.nextNode()) {
@@ -88,13 +90,13 @@ function collect() {
     }
     return clean(parts.join(" "));
   }
-  const roleOf = (element) => aria.getRole(element);
+  const roleOf = (element: HTMLElement) => aria.getRole(element);
   const controls = "a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=option],[role=combobox],[role=textbox],[role=slider],[role=treeitem]";
   const headings = "h1,h2,h3,h4,h5,h6,[role=heading]";
   const dialogs = "dialog[open],[role=dialog],[role=alertdialog]";
   const findings = [];
   const quote = (value) => `"${value.length > 90 ? `${value.slice(0, 90)}…` : value}"`;
-  const emit = (rule, elements, summary, options = {}) => {
+  const emit = (rule: string, elements, summary: string, options = {}) => {
     const list = [elements].flat();
     const clone = list[0].cloneNode(false);
     clone.removeAttribute("value");
@@ -114,7 +116,7 @@ function collect() {
     const labels = isField || element.labels?.length ? [...element.labels ?? []].filter(onScreen).map(shown).join(" ") : "";
     const visible = labels || (isField ? "" : shown(element));
     // Icon fonts draw a picture from a word, so that word is not a visible label.
-    const icon = [element, ...element.querySelectorAll("*")].some((item) => /icon|symbol|awesome|glyph/i.test(getComputedStyle(item).fontFamily));
+    const icon = [element, ...element.querySelectorAll<HTMLElement>("*")].some((item) => /icon|symbol|awesome|glyph/i.test(getComputedStyle(item).fontFamily));
     const brackets = /\([^)]*\)/g;
     const label = visible.replace(brackets, " ");
     if (name && !icon && (squash(label).length > 1 || /^\d$/.test(squash(label)))) {
@@ -144,7 +146,7 @@ function collect() {
     }
     // Browsers ignore a title on a plain element inside the control, so a screen reader falls back to the address.
     if (name && !isField && !element.matches("[aria-label],[aria-labelledby],[title]") && !squash(element.textContent)
-      && !element.querySelector("img,svg,[role=img],[aria-label],[aria-labelledby],input") && element.querySelector("[title]")) {
+      && !element.querySelector<HTMLElement>("img,svg,[role=img],[aria-label],[aria-labelledby],input") && element.querySelector<HTMLElement>("[title]")) {
       emit("sr-nested-title", element, `The only name, ${quote(name)}, is a title on an element inside the control.`);
     }
     const image = all("img[alt]:not([alt='']),svg[aria-label],[role=img][aria-label]", element).find((item) => {
@@ -172,7 +174,7 @@ function collect() {
       }
     }
     // A name in another script than the page, with no lang, is read with the wrong voice.
-    const nameScript = name && !element.closest("[lang]:not(html)") && (/[\p{Script=Devanagari}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Greek}]{2}/u.exec(name)?.[0]);
+    const nameScript = name && !element.closest<HTMLElement>("[lang]:not(html)") && (/[\p{Script=Devanagari}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Greek}]{2}/u.exec(name)?.[0]);
     if (nameScript && /^(?:en|fr|de|es|it|pt|nl|sv|da|fi|pl)(?:-|$)/i.test(document.documentElement.lang) && !squash(visible).includes(squash(name))) {
       emit("sr-language-name", element, `The accessible name ${quote(name)} is in another script than the page (lang=${quote(document.documentElement.lang)}), and nothing marks its language.`);
     }
@@ -181,10 +183,10 @@ function collect() {
     }
   }
 
-  const groupBy = (items, key) => Map.groupBy(items, key);
+  const groupBy = (items, key: string) => Map.groupBy(items, key);
   const buttons = active.filter((element) => ["button", "combobox", "textbox"].includes(roleOf(element))
     && nameOf(element) && !element.hasAttribute("aria-describedby"));
-  for (const [key, group] of groupBy(buttons, (element) => `${roleOf(element)} ${nameOf(element)}`)) {
+  for (const [key, group] of groupBy(buttons, (element: HTMLElement) => `${roleOf(element)} ${nameOf(element)}`)) {
     if (group.length > 1) emit("sr-repeated-name", group, `${group.length} controls are exposed as ${quote(key)}.`);
   }
 
@@ -203,19 +205,19 @@ function collect() {
     if (!skip && !reachable) emit("sr-no-bypass", document.body, "The page has no skip link, main landmark, or heading.", { computed: null });
   }
   // SVG links expose an object as href, and a malformed address cannot be resolved.
-  const destination = (element) => {
+  const destination = (element: HTMLElement) => {
     const address = element.getAttribute("href");
     return URL.canParse(address, document.baseURI) ? new URL(address, document.baseURI).href : address;
   };
   // The context that counts for link purpose: the link's sentence, paragraph, list item, or table cell, or a description.
-  const contextOf = (element) => {
-    const block = element.closest("p,li,td,th,dd,figcaption,[role=cell],[role=gridcell],[role=listitem],[role=rowheader],[role=columnheader]");
+  const contextOf = (element: HTMLElement) => {
+    const block = element.closest<HTMLElement>("p,li,td,th,dd,figcaption,[role=cell],[role=gridcell],[role=listitem],[role=rowheader],[role=columnheader]");
     const around = block ? clean(shown(block).replace(shown(element), " ")) : "";
     const described = (element.getAttribute("aria-describedby") ?? "").split(/\s+/)
-      .map((id) => clean(document.getElementById(id)?.textContent)).join(" ");
+      .map((id: string) => clean(document.getElementById(id)?.textContent)).join(" ");
     // The heading of the article or section the link is in also counts (WCAG technique H80).
-    const section = element.closest("article,section,[role=article],[role=region]");
-    const heading = section?.querySelector(headings);
+    const section = element.closest<HTMLElement>("article,section,[role=article],[role=region]");
+    const heading = section?.querySelector<HTMLElement>(headings);
     return clean(`${around} ${described} ${element.title ?? ""} ${heading ? nameOf(heading) : ""}`);
   };
   const words = (value) => (value.match(/\p{L}{3,}/gu) ?? []).length;
@@ -234,20 +236,20 @@ function collect() {
     const name = nameOf(image);
     if (/^[^\s]+\.(?:png|jpe?g|gif|svg|webp|avif)$/i.test(name)) {
       emit("sr-placeholder-alt", image, `The alternative text is the file name ${quote(name)}.`,
-        image.closest("a[href],button,[role=button],[role=link]") ? { checkpoint: "1.1.1.a" } : {});
+        image.closest<HTMLElement>("a[href],button,[role=button],[role=link]") ? { checkpoint: "1.1.1.a" } : {});
     } else if (/^(?:decorative(?: (?:icon|image|graphic))?|spacer|placeholder|alt(?: text)?)$/i.test(name)) {
       emit("sr-placeholder-alt", image, `The alternative text is ${quote(name)}, which is announced but says nothing.`, { checkpoint: "1.1.1.d" });
     } else if (/^(?:(?:horizontal|vertical|decorative|gradient|thin|grey|gray|black|blue) )*(?:line|rule|divider|separator|border|gradient|bullet|swirl|shadow|background)(?: (?:graphic|image|icon|line|gif|png))?$/i.test(name)
-        || (image.offsetWidth >= 100 && image.offsetHeight > 0 && image.offsetHeight <= 12 && !image.closest(controls))) {
+        || (image.offsetWidth >= 100 && image.offsetHeight > 0 && image.offsetHeight <= 12 && !image.closest<HTMLElement>(controls))) {
       decorative.push(image);
     } else if (/^(?:image|img|photo|picture|icon|graphic|logo)\s*\d*$/i.test(name)) {
       emit("sr-placeholder-alt", image, `The alternative text is only ${quote(name)}.`, { result: "needs-review" });
     }
   }
   if (decorative.length) emit("sr-decorative-alt", decorative, `${decorative.length} image${decorative.length === 1 ? " looks" : "s look"} decorative but ${decorative.length === 1 ? "is" : "are"} announced as ${quote(nameOf(decorative[0]))}.`);
-  const icons = all("svg").filter((element) => exposed(element) && onScreen(element) && !element.parentElement?.closest("svg")
+  const icons = all("svg").filter((element) => exposed(element) && onScreen(element) && !element.parentElement?.closest<HTMLElement>("svg")
     && !element.matches("[role=presentation],[role=none],[role=img]") && !nameOf(element) && !clean(element.textContent)
-    && !element.closest("[role=img]"));
+    && !element.closest<HTMLElement>("[role=img]"));
   if (icons.length) emit("sr-exposed-svg", icons, `${icons.length} SVG element${icons.length === 1 ? " has" : "s have"} no name and no aria-hidden.`);
 
   // Read styles that can carry meaning a screen reader does not receive.
@@ -266,25 +268,25 @@ function collect() {
     }
   }
 
-  const isPointer = (element) => element && getComputedStyle(element).cursor === "pointer";
+  const isPointer = (element: HTMLElement) => element && getComputedStyle(element).cursor === "pointer";
   // React keeps its handlers in a property on the element instead of a DOM listener.
-  const hasClickHandler = (element) => typeof element.onclick === "function" || window.__speechRecorder?.clickable(element) || Object.keys(element).some((key) =>
+  const hasClickHandler = (element: HTMLElement) => typeof element.onclick === "function" || window.__speechRecorder?.clickable(element) || Object.keys(element).some((key) =>
     /^__react(?:Props|EventHandlers)\$/.test(key) && typeof element[key]?.onClick === "function");
   const clickable = [];
   for (const element of all("body *")) {
     if (!(element instanceof HTMLElement)) continue;
     const handled = hasClickHandler(element);
     if (!handled && (!isPointer(element) || isPointer(element.parentElement))) continue;
-    if (element.closest(`${controls},label`) || element.querySelector(controls) || !onScreen(element)) continue;
+    if (element.closest<HTMLElement>(`${controls},label`) || element.querySelector<HTMLElement>(controls) || !onScreen(element)) continue;
     if (element.matches("[role]:not([role=none],[role=presentation],[role=img])") || clickable.some((parent) => parent.contains(element))) continue;
     clickable.push(element);
   }
   // One component repeated many times is one problem to fix.
-  for (const alike of groupBy(clickable, (element) => `${element.localName} ${element.className} in ${element.parentElement.className}`).values()) {
+  for (const alike of groupBy(clickable, (element: HTMLElement) => `${element.localName} ${element.className} in ${element.parentElement.className}`).values()) {
     for (const group of alike.length > 3 ? [alike] : alike.map((element) => [element])) {
       const [element] = group;
-      const focusable = element.closest("[tabindex]:not([tabindex^='-'])");
-      const label = quote(shown(element) || nameOf(element) || nameOf(element.querySelector("img") ?? element) || "Unlabeled content");
+      const focusable = element.closest<HTMLElement>("[tabindex]:not([tabindex^='-'])");
+      const label = quote(shown(element) || nameOf(element) || nameOf(element.querySelector<HTMLElement>("img") ?? element) || "Unlabeled content");
       emit("sr-clickable-no-role", group, `${label}${group.length > 1 ? ` and ${group.length - 1} similar elements` : ""} ${hasClickHandler(element) ? (group.length > 1 ? "have" : "has") + " a click handler" : (group.length > 1 ? "use" : "uses") + " a pointer cursor"}, but no control role${focusable ? ", so focus lands there without saying what it is" : " or focus"}.`);
     }
   }
@@ -302,12 +304,12 @@ function collect() {
   }
 
   // Compare the order of neighboring blocks in the code with where they are shown.
-  const rightToLeft = (element) => getComputedStyle(element).direction === "rtl";
-  const onlyControls = (element) => element.matches(controls)
-    || squash(all(controls, element).filter((item) => !item.parentElement.closest(controls)).map((item) => shown(item)).join("")) === squash(shown(element));
+  const rightToLeft = (element: HTMLElement) => getComputedStyle(element).direction === "rtl";
+  const onlyControls = (element: HTMLElement) => element.matches(controls)
+    || squash(all(controls, element).filter((item) => !item.parentElement.closest<HTMLElement>(controls)).map((item) => shown(item)).join("")) === squash(shown(element));
   const disordered = [];
   for (const parent of all("body, body *")) {
-    if (parent.children.length < 2 || parent.closest("svg,select,table[role=grid]") || disordered.length >= 30) continue;
+    if (parent.children.length < 2 || parent.closest<HTMLElement>("svg,select,table[role=grid]") || disordered.length >= 30) continue;
     const blocks = [...parent.children].filter((element) => element instanceof HTMLElement && onScreen(element) && exposed(element) && squash(shown(element)).length > 2
       && !["fixed", "sticky"].includes(getComputedStyle(element).position));
     const backward = blocks.slice(1).flatMap((next, index) => {
@@ -329,7 +331,7 @@ function collect() {
       return sameRow ? (rightToLeft(parent) ? b.left - a.left : a.left - b.left) : a.top - b.top;
     });
     if (seenOrder.every((element, index) => element === read[index])) continue;
-    const brief = (items) => items.slice(0, 5).map((element) => quote(shown(element).slice(0, 40))).join(", then ");
+    const brief = (items) => items.slice(0, 5).map((element: HTMLElement) => quote(shown(element).slice(0, 40))).join(", then ");
     emit("sr-reading-order", alike.map((group) => group.parent), `Read as ${brief(read)}. Shown as ${brief(seenOrder)}.${alike.length > 1 ? ` The same layout appears ${alike.length} times.` : ""}`,
       // The guideline lists a matching order as a best practice. A longer reversed run can change the meaning.
       read.length > 2 ? {} : { result: "advisory" });
@@ -339,9 +341,9 @@ function collect() {
     .map((element) => [...element.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).map((child) => child.data).join(" ")
       + (element.getAttribute("aria-label") ?? "") + (element.getAttribute("alt") ?? "")).join(" "));
   for (const element of all("[aria-hidden=true]")) {
-    if (element.parentElement?.closest("[aria-hidden=true]") || !onScreen(element)) continue;
+    if (element.parentElement?.closest<HTMLElement>("[aria-hidden=true]") || !onScreen(element)) continue;
     // Background hidden on purpose while a modal dialog is open.
-    if (all(dialogs).some((dialog) => exposed(dialog) && !element.contains(dialog)) && element.querySelector(controls)) continue;
+    if (all(dialogs).some((dialog) => exposed(dialog) && !element.contains(dialog)) && element.querySelector<HTMLElement>(controls)) continue;
     const visible = shown(element);
     if (squash(visible).length > 2 && !exposedText.includes(squash(visible))) {
       emit("sr-hidden-visible-text", element, `${quote(visible)} is visible, but is inside aria-hidden="true" and is not repeated in exposed text.`);
@@ -349,10 +351,10 @@ function collect() {
   }
 
   const options = active.filter((element) => ["radio", "checkbox"].includes(roleOf(element)) && element.getAttribute("name"));
-  for (const [key, group] of groupBy(options, (element) => `${roleOf(element)} ${element.getAttribute("name")}`)) {
-    const named = (element) => {
-      for (let group = element.closest("fieldset,[role=group],[role=radiogroup]"); group;
-        group = group.parentElement?.closest("fieldset,[role=group],[role=radiogroup]")) if (nameOf(group)) return true;
+  for (const [key, group] of groupBy(options, (element: HTMLElement) => `${roleOf(element)} ${element.getAttribute("name")}`)) {
+    const named = (element: HTMLElement) => {
+      for (let group = element.closest<HTMLElement>("fieldset,[role=group],[role=radiogroup]"); group;
+        group = group.parentElement?.closest<HTMLElement>("fieldset,[role=group],[role=radiogroup]")) if (nameOf(group)) return true;
       return false;
     };
     if (group.length > 1 && !group.every(named)) emit("sr-ungrouped-options", group, `${group.length} options in ${quote(key)} have no named group.`);
@@ -362,11 +364,11 @@ function collect() {
     && !element.matches("[role=none],[role=presentation]"));
   if (unnamed.length) emit("sr-group-unnamed", unnamed, `${unnamed.length} fieldset${unnamed.length === 1 ? " has" : "s have"} no legend text or other name.`);
   for (const field of active.filter((element) => element.matches("input:not([type=submit],[type=button],[type=reset],[type=image],[type=radio],[type=checkbox]),select,textarea"))) {
-    const described = (field.getAttribute("aria-describedby") ?? "").split(/\s+/).some((id) => id && clean(document.getElementById(id)?.textContent));
+    const described = (field.getAttribute("aria-describedby") ?? "").split(/\s+/).some((id: string) => id && clean(document.getElementById(id)?.textContent));
     const hint = !described && [...field.parentElement.children].find((element) => element !== field && onScreen(element) && shown(element)
       && [...element.classList].some((token) => /(?:^|[-_])(?:hint|help|helper|help-?text|description|instructions?)(?:$|[-_])/i.test(token)));
     // With several fields in one container, the hint cannot be tied to one of them.
-    if (hint && field.parentElement.querySelectorAll("input,select,textarea").length === 1 && !squash(nameOf(field)).includes(squash(shown(hint)))) {
+    if (hint && field.parentElement.querySelectorAll<HTMLElement>("input,select,textarea").length === 1 && !squash(nameOf(field)).includes(squash(shown(hint)))) {
       emit("sr-hint-not-linked", field, `The hint ${quote(shown(hint))} is not referenced by the field ${quote(nameOf(field))}.`);
     }
   }
@@ -375,12 +377,12 @@ function collect() {
     const fields = [...form.elements].filter((element) => element.matches("input:not([type=hidden],[type=submit],[type=button],[type=image],[type=reset]),select,textarea"));
     const messages = "[role=alert],[class*=error i],[id*=error i],[class*=validation i],[class*=alert i]";
     const summary = all(messages, form.parentElement).find((element) =>
-      !element.contains(form) && !element.querySelector("input,select,textarea") && !element.matches("input,select,textarea")
+      !element.contains(form) && !element.querySelector<HTMLElement>("input,select,textarea") && !element.matches("input,select,textarea")
       && onScreen(element) && squash(shown(element)) && (element.matches("[id*=error i],[class*=error i]") || /\b(?:errors?|invalid|incorrect|problems?)\b/i.test(shown(element))));
     if (!summary || !fields.length || fields.some((element) => element.getAttribute("aria-invalid") === "true")) continue;
     const said = all(messages, form.parentElement)
-      .filter((element) => !element.contains(form) && !element.querySelector("input,select,textarea") && onScreen(element)).map(shown).join(" ").toLowerCase();
-    const named = fields.some((element) => (nameOf(element).toLowerCase().match(/\p{L}{4,}/gu) ?? []).some((word) => !generic.has(word) && said.includes(word)));
+      .filter((element) => !element.contains(form) && !element.querySelector<HTMLElement>("input,select,textarea") && onScreen(element)).map(shown).join(" ").toLowerCase();
+    const named = fields.some((element) => (nameOf(element).toLowerCase().match(/\p{L}{4,}/gu) ?? []).some((word: string) => !generic.has(word) && said.includes(word)));
     if (!named) emit("sr-error-not-identified", summary, `The message ${quote(shown(summary))} does not name a field, and no field is marked invalid.`);
   }
 
@@ -388,7 +390,7 @@ function collect() {
     && [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && clean(child.data)));
   const sizes = new Map();
   // Buttons and menus often use a smaller size than the text people read.
-  const prose = textElements.filter((element) => !element.closest(controls));
+  const prose = textElements.filter((element) => !element.closest<HTMLElement>(controls));
   for (const element of prose.length ? prose : textElements) {
     const size = parseFloat(getComputedStyle(element).fontSize);
     // Own text only: a container must not be credited with the text of its children.
@@ -400,19 +402,19 @@ function collect() {
     .every((element) => Number(getComputedStyle(element).fontWeight) >= 600);
   const unmarkedTables = all("table").filter((table) => {
     if (!exposed(table) || table.matches("[role=presentation],[role=none]")) return false;
-    if (table.querySelector("table,th,[role=columnheader],[role=rowheader]")) return false;
+    if (table.querySelector<HTMLElement>("table,th,[role=columnheader],[role=rowheader]")) return false;
     const [first, ...rest] = [...table.rows].map((row) => [...row.cells].filter((cell) => shown(cell)));
     // Cells in a thead were meant as headers, whatever they look like.
     if (table.tHead?.rows.length && first?.length > 1 && rest.flat().length) return true;
     return first?.length > 1 && first.every((cell) => shown(cell).length <= 60 && isBold(cell)) && rest.flat().some((cell) => !isBold(cell));
   });
   for (const table of unmarkedTables) emit("sr-table-headers", table, `The ${table.tHead?.rows.length ? "thead contains" : "first row is styled as"} headers, but the table has no header cells.`);
-  for (const table of all("table").filter((element) => exposed(element) && !element.querySelector("table"))) {
+  for (const table of all("table").filter((element) => exposed(element) && !element.querySelector<HTMLElement>("table"))) {
     const common = /^(?:age|day|yes|no|id|all|new|old|top|key|tag|sum|min|max|job|who|why|how|end|url|pdf|usa|uk|us|eu|\p{Lu})$/iu;
     const short = [...table.rows].flatMap((row) => [...row.cells]).filter((cell) => {
       const value = shown(cell);
       return (cell.matches("th") || isBold(cell)) && /^(?:\p{Lu}{2,5}|\p{Lu}\p{Ll}{1,2}\.?)$/u.test(value) && !common.test(value)
-        && !cell.querySelector("abbr[title]") && !cell.matches("[abbr],[aria-label],[title]");
+        && !cell.querySelector<HTMLElement>("abbr[title]") && !cell.matches("[abbr],[aria-label],[title]");
     });
     const distinct = [...new Set(short.map(shown))];
     if (distinct.length >= 3) emit("sr-abbreviation", short, `Header cells use short forms with no expansion: ${distinct.slice(0, 8).join(", ")}.`);
@@ -422,7 +424,7 @@ function collect() {
     && !/^\s*\(/.test(element.nextSibling?.textContent ?? ""));
   if (unexplained.length) emit("sr-abbreviation", unexplained, `${[...new Set(unexplained.map(shown))].slice(0, 8).join(", ")} is marked as an abbreviation, but has no expansion.`);
   const visualHeadings = textElements.filter((element) => {
-    if (element.closest(`${headings},${controls},label,legend,th,caption,[role=columnheader],[role=img]`) || element.querySelector(controls)) return false;
+    if (element.closest<HTMLElement>(`${headings},${controls},label,legend,th,caption,[role=columnheader],[role=img]`) || element.querySelector<HTMLElement>(controls)) return false;
     if (unmarkedTables.some((table) => table.contains(element))) return false;
     const style = getComputedStyle(element);
     const size = parseFloat(style.fontSize);
@@ -435,7 +437,7 @@ function collect() {
     emit("sr-visual-heading", element, `${quote(shown(element))} is ${getComputedStyle(element).fontSize} against ${bodySize}px body text, but is not a heading.`);
   }
   const repeatedHeadings = [...groupBy(all(headings).filter((element) => exposed(element) && nameOf(element)),
-    (element) => `${element.localName} ${nameOf(element)}`).values()].filter((group) => group.length > 1);
+    (element: HTMLElement) => `${element.localName} ${nameOf(element)}`).values()].filter((group) => group.length > 1);
   if (repeatedHeadings.length) {
     emit("sr-repeated-heading", repeatedHeadings.flat(), `Repeated headings: ${repeatedHeadings.slice(0, 8).map((group) => `${quote(nameOf(group[0]))} (${group.length} times)`).join(", ")}.`);
   }
@@ -446,14 +448,14 @@ function collect() {
       emit("sr-heading-name", heading, `Visible heading ${quote(visible)} is announced as ${quote(nameOf(heading))}.`);
     }
   }
-  const bullets = textElements.filter((element) => /^\s*[•◦▪‣·]/.test(element.textContent) && !element.closest("li,[role=listitem]"));
-  for (const [parent, group] of groupBy(bullets, (element) => element.parentElement)) {
+  const bullets = textElements.filter((element) => /^\s*[•◦▪‣·]/.test(element.textContent) && !element.closest<HTMLElement>("li,[role=listitem]"));
+  for (const [parent, group] of groupBy(bullets, (element: HTMLElement) => element.parentElement)) {
     if (group.length > 1) emit("sr-visual-list", parent, `${group.length} adjacent items start with a typed bullet.`);
   }
 
   // Lines separated by br that each start with the same typed marker.
   for (const parent of new Set(all("br").map((element) => element.parentElement))) {
-    if (!exposed(parent) || !onScreen(parent) || parent.closest("pre,code,address,[role=list],li")) continue;
+    if (!exposed(parent) || !onScreen(parent) || parent.closest<HTMLElement>("pre,code,address,[role=list],li")) continue;
     const lines = [...parent.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE && clean(child.data)).map((child) => clean(child.data));
     const marked = lines.filter((line) => /^[*\-–—•·>]\s+\S/.test(line));
     if (marked.length > 2 && new Set(marked.map((line) => line[0])).size === 1) emit("sr-visual-list", parent, `${marked.length} lines start with a typed ${quote(marked[0][0])}.`);
@@ -477,7 +479,7 @@ function collect() {
   };
   const primary = (value) => (value ?? "").toLowerCase().split("-")[0];
   const pageLanguage = primary(document.documentElement.lang);
-  const spoken = languageOf(textElements.filter((element) => primary(element.closest("[lang]")?.lang) === pageLanguage).map((element) =>
+  const spoken = languageOf(textElements.filter((element) => primary(element.closest<HTMLElement>("[lang]")?.lang) === pageLanguage).map((element) =>
     [...element.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).map((child) => child.data).join(" ")).join(" "), 20);
   const wrongPage = window === window.top && pageLanguage && spoken && spoken !== pageLanguage;
   if (wrongPage) emit("sr-language-page", document.documentElement, `The page declares lang=${quote(pageLanguage)}, but most of its text looks like ${quote(spoken)}.`, { computed: null });
@@ -488,7 +490,7 @@ function collect() {
   for (const element of textElements) {
     const own = [...element.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).map((child) => child.data).join(" ");
     const script = Object.keys(scripts).find((key) => scripts[key].test(own));
-    const declared = element.closest("[lang]")?.lang ?? "";
+    const declared = element.closest<HTMLElement>("[lang]")?.lang ?? "";
     if (script && latin.test(declared)) emit("sr-language-part", element, `${quote(clean(own))} inherits lang=${quote(declared)}.`);
     const passage = !script && !wrongPage ? languageOf(own, 8) : null;
     if (passage && passage !== primary(declared) && (declared || (spoken && spoken !== passage))) {
@@ -500,7 +502,7 @@ function collect() {
     const own = [...element.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).map((child) => child.data).join(" ");
     const letters = own.match(/\p{L}/gu) ?? [];
     const rtl = own.match(/[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}]/gu) ?? [];
-    if (letters.length >= 6 && rtl.length / letters.length > 0.6 && getComputedStyle(element).direction === "ltr" && !element.closest("[dir]:not(html)")) {
+    if (letters.length >= 6 && rtl.length / letters.length > 0.6 && getComputedStyle(element).direction === "ltr" && !element.closest<HTMLElement>("[dir]:not(html)")) {
       emit("sr-direction", element, `${quote(clean(own))} is right-to-left text, but it is laid out left to right, so words, numbers, and punctuation can appear and read in the wrong order.`);
     }
   }
@@ -527,11 +529,11 @@ function collect() {
     }
   }
   // Only a question that labels a field in a form is a test to continue, not any sentence on the page.
-  const puzzle = all("label,legend").find((element) => onScreen(element) && element.closest("form")
-    && element.closest("form").querySelector("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button])")
+  const puzzle = all("label,legend").find((element) => onScreen(element) && element.closest<HTMLElement>("form")
+    && element.closest<HTMLElement>("form").querySelector<HTMLElement>("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button])")
     && /\b(?:what is|how much is|solve|type the (?:characters|letters|text|word))\b[^?]{0,40}(?:\d+\s*[-+x×*]\s*\d+|shown|below|above|image|picture)/i.test(clean(element.textContent)));
-  const otherWay = (element) => onScreen(element) && /\b(?:audio|listen|another way|email me a code|send (?:me )?a code|passkey)\b/i.test(clean(element.textContent) + (element.getAttribute("aria-label") ?? ""));
-  if (puzzle && ![...puzzle.closest("form").querySelectorAll("button,a[href],input[type=submit],input[type=button]")].some(otherWay)) {
+  const otherWay = (element: HTMLElement) => onScreen(element) && /\b(?:audio|listen|another way|email me a code|send (?:me )?a code|passkey)\b/i.test(clean(element.textContent) + (element.getAttribute("aria-label") ?? ""));
+  if (puzzle && ![...puzzle.closest<HTMLElement>("form").querySelectorAll<HTMLElement>("button,a[href],input[type=submit],input[type=button]")].some(otherWay)) {
     emit("sr-cognitive-test", puzzle, `${quote(clean(puzzle.textContent))} asks people to solve a puzzle or copy text to continue, with no other way offered.`);
   }
 
@@ -546,9 +548,9 @@ function collect() {
     if (reported.some((parent) => parent.contains(element))) continue;
     const value = shown(element);
     if (!value || value.length > 200 || !statusWords.test(value) || !onScreen(element)) continue;
-    if (element.contains(document.activeElement) || element.closest(`${controls},${dialogs}`) || element.matches(headings)) continue;
-    const region = element.closest("[aria-live]:not([aria-live=off]),[role=status],[role=alert],[role=log]")
-      ?? element.querySelector("[aria-live]:not([aria-live=off]),[role=status],[role=alert],[role=log]");
+    if (element.contains(document.activeElement) || element.closest<HTMLElement>(`${controls},${dialogs}`) || element.matches(headings)) continue;
+    const region = element.closest<HTMLElement>("[aria-live]:not([aria-live=off]),[role=status],[role=alert],[role=log]")
+      ?? element.querySelector<HTMLElement>("[aria-live]:not([aria-live=off]),[role=status],[role=alert],[role=log]");
     if (!region) emit("sr-silent-status", element, `${quote(value)} appeared after the action with no live region, and focus did not move to it.`);
     else if (!recorder.existed(region) && region.getAttribute("role") !== "alert") {
       emit("sr-late-live-region", region, `The live region and ${quote(value)} were added together.`);
@@ -557,9 +559,9 @@ function collect() {
   }
   // Checks for the screen reader topics of the team's KT sessions.
   // A placeholder disappears once someone types, so it cannot be the only visible label.
-  const visuallyLabelled = (field) => {
+  const visuallyLabelled = (field: HTMLElement) => {
     const labels = [...field.labels ?? []].filter(onScreen).map((label) => shown(label)).join(" ");
-    const referenced = (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id) => document.getElementById(id))
+    const referenced = (field.getAttribute("aria-labelledby") ?? "").split(/\s+/).map((id: string) => document.getElementById(id))
       .filter((item) => item && onScreen(item)).map((item) => shown(item)).join(" ");
     // Text placed just before the field reads as its label, even when the code does not link them.
     const before = field.previousElementSibling;
@@ -575,10 +577,10 @@ function collect() {
   // Text struck through by styling alone is read as ordinary text.
   const explains = /\b(?:was|were|originally|original|old|previous(?:ly)?|before|removed|deleted|crossed out|struck|no longer|regular price|list price|instead of)\b/i;
   const struck = all("body *").filter((element) => exposed(element) && onScreen(element)
-    && getComputedStyle(element).textDecorationLine.includes("line-through") && !element.closest("del,s,strike")
+    && getComputedStyle(element).textDecorationLine.includes("line-through") && !element.closest<HTMLElement>("del,s,strike")
     && /[\p{L}\p{N}]/u.test(shown(element)))
     .filter((element) => !struckParent(element));
-  function struckParent(element) {
+  function struckParent(element: HTMLElement) {
     for (let parent = element.parentElement; parent; parent = parent.parentElement) {
       if (getComputedStyle(parent).textDecorationLine.includes("line-through")) return true;
     }
@@ -593,15 +595,15 @@ function collect() {
   if (silentStrikes.length) emit("sr-strikethrough", silentStrikes, `${quote(shown(silentStrikes[0]))}${silentStrikes.length > 1 ? ` and ${silentStrikes.length - 1} more` : ""} ${silentStrikes.length > 1 ? "are" : "is"} struck through by styling only, so a screen reader reads ${silentStrikes.length > 1 ? "them" : "it"} as ordinary text.`);
 
   // Chat messages told apart only by side, or replies told apart only by indentation.
-  const tellsWho = (element) => /^[^:\n]{1,40}:\s/u.test(shown(element)) || /\b(?:replied|reply to|replying to|in reply|wrote|said)\b/i.test(shown(element))
+  const tellsWho = (element: HTMLElement) => /^[^:\n]{1,40}:\s/u.test(shown(element)) || /\b(?:replied|reply to|replying to|in reply|wrote|said)\b/i.test(shown(element))
     || element.matches("[aria-label],[aria-labelledby],[aria-level],[role=treeitem]")
-    || [...element.querySelectorAll("*")].some((item) => /(?:^|[-_\s])(?:author|sender|user|username|name|byline|from|speaker)(?:$|[-_\s])/i.test(item.getAttribute("class") ?? "") && shown(item));
+    || [...element.querySelectorAll<HTMLElement>("*")].some((item) => /(?:^|[-_\s])(?:author|sender|user|username|name|byline|from|speaker)(?:$|[-_\s])/i.test(item.getAttribute("class") ?? "") && shown(item));
   const relations = [];
   for (const parent of all("body, body *")) {
-    if (parent.children.length < 3 || parent.closest("svg,table,select,pre,code") || relations.length >= 5) continue;
+    if (parent.children.length < 3 || parent.closest<HTMLElement>("svg,table,select,pre,code") || relations.length >= 5) continue;
     const items = [...parent.children].filter((element) => element instanceof HTMLElement && onScreen(element) && exposed(element)
       && squash(shown(element)).length > 2 && !element.matches(`${controls},${headings}`) && !["fixed", "absolute", "sticky"].includes(getComputedStyle(element).position));
-    for (const group of groupBy(items, (element) => element.localName).values()) {
+    for (const group of groupBy(items, (element: HTMLElement) => element.localName).values()) {
       if (group.length < 3) continue;
       const boxes = group.map((element) => element.getBoundingClientRect());
       const stacked = boxes.slice(1).every((box, index) => box.top >= boxes[index].bottom - 2);
@@ -629,8 +631,8 @@ function collect() {
     const alt = nameOf(image);
     if (/\b(?:logo|brand|icon|avatar|photo|photograph|portrait|picture of|image of|screenshot|chart|graph|map|diagram)\b/i.test(alt)) return false;
     // Words separated by spaces, so a file name such as "icecream.jpg" (sr-placeholder-alt) counts as one.
-    const wordCount = alt.split(/\s+/).filter((word) => /\p{L}/u.test(word)).length;
-    const holder = image.closest(`${headings},a[href],button,label,[role=button],[role=link]`);
+    const wordCount = alt.split(/\s+/).filter((word: string) => /\p{L}/u.test(word)).length;
+    const holder = image.closest<HTMLElement>(`${headings},a[href],button,label,[role=button],[role=link]`);
     // The only content of a heading or a control, like a heading drawn as a picture.
     const alone = holder && !squash(shown(holder)) && all("img", holder).length === 1;
     // A link home is usually the logo.
@@ -640,8 +642,8 @@ function collect() {
   if (textImages.length) emit("sr-image-of-text", textImages, `${textImages.length === 1 ? "An image" : `${textImages.length} images`} with the text ${quote(nameOf(textImages[0]))} may be ${textImages.length === 1 ? "a picture" : "pictures"} of words that could be real text.`);
 
   // Movement that goes on for more than five seconds needs a way to pause it.
-  const pauses = (root) => [...root.querySelectorAll(controls)].some((element) => /\b(?:pause|stop|play|resume|start)\b/i.test(`${nameOf(element)} ${element.title}`));
-  const pauseNear = (element) => {
+  const pauses = (root) => [...root.querySelectorAll<HTMLElement>(controls)].some((element) => /\b(?:pause|stop|play|resume|start)\b/i.test(`${nameOf(element)} ${element.title}`));
+  const pauseNear = (element: HTMLElement) => {
     for (let item = element, depth = 0; item && depth < 4; item = item.parentElement, depth++) if (pauses(item)) return true;
     return false;
   };
@@ -650,7 +652,7 @@ function collect() {
     const target = animation.effect?.target;
     const timing = animation.effect?.getComputedTiming?.();
     if (!(target instanceof Element) || animation.playState !== "running" || !(timing?.endTime > 5000)) continue;
-    if (!onScreen(target) || !(squash(shown(target)) || target.querySelector("img,svg,video"))) continue;
+    if (!onScreen(target) || !(squash(shown(target)) || target.querySelector<HTMLElement>("img,svg,video"))) continue;
     if ([...moving].some((item) => item.contains(target))) continue;
     moving.add(target);
   }
@@ -662,12 +664,12 @@ function collect() {
 
   // A coloured dot or a count badge on a control must reach the screen reader too.
   const meaningful = /\b(?:unread|new|notifications?|messages?|items?|results?|alerts?|updates?|tasks?|comments?|replies|requests?|invites?|selected|applied|active|online|offline|busy|away|status|errors?|warnings?|in (?:cart|basket))\b/i;
-  const described = (element) => (element.getAttribute("aria-describedby") ?? "").split(/\s+/).some((id) => id && clean(document.getElementById(id)?.textContent));
+  const described = (element: HTMLElement) => (element.getAttribute("aria-describedby") ?? "").split(/\s+/).some((id: string) => id && clean(document.getElementById(id)?.textContent));
   const indicators = [];
   for (const element of all("body *")) {
     if (!(element instanceof HTMLElement) || !onScreen(element)) continue;
-    const control = element.parentElement?.closest(controls);
-    if (!control || control.matches("[role=radio],[role=checkbox],[role=switch],[role=slider],[role=option],input,select,textarea") || element.closest("li:not([role])")) continue;
+    const control = element.parentElement?.closest<HTMLElement>(controls);
+    if (!control || control.matches("[role=radio],[role=checkbox],[role=switch],[role=slider],[role=option],input,select,textarea") || element.closest<HTMLElement>("li:not([role])")) continue;
     if (["aria-pressed", "aria-checked", "aria-selected", "aria-current"].some((attribute) => control.hasAttribute(attribute))) continue;
     const style = getComputedStyle(element);
     const box = element.getBoundingClientRect();
@@ -704,11 +706,11 @@ function collect() {
     if (!nameOf(canvas) && !squash(canvas.textContent) && !described(canvas)) charts.push({ element: canvas, why: "A canvas drawing has no name and no fallback content, so a screen reader skips it" });
   }
   for (const svg of all("svg")) {
-    if (svg.parentElement?.closest("svg") || !onScreen(svg) || svg.getBoundingClientRect().width < 100) continue;
+    if (svg.parentElement?.closest<HTMLElement>("svg") || !onScreen(svg) || svg.getBoundingClientRect().width < 100) continue;
     const classes = [svg, svg.parentElement, svg.parentElement?.parentElement].map((item) => item?.getAttribute("class") ?? "").join(" ");
     if (!chartClass.test(classes)) continue;
-    const area = svg.closest("figure,section,article,[role=region],[role=figure]") ?? svg.parentElement?.parentElement ?? svg;
-    const hasData = area.querySelector("table,[role=table],[role=grid],.highcharts-a11y-proxy-container,.highcharts-data-table,[aria-roledescription]") || described(svg);
+    const area = svg.closest<HTMLElement>("figure,section,article,[role=region],[role=figure]") ?? svg.parentElement?.parentElement ?? svg;
+    const hasData = area.querySelector<HTMLElement>("table,[role=table],[role=grid],.highcharts-a11y-proxy-container,.highcharts-data-table,[aria-roledescription]") || described(svg);
     if (!hasData) charts.push({ element: svg, why: nameOf(svg) ? `The chart is named ${quote(nameOf(svg))}, but its values are not available as text or a table` : "The chart has no name, and its values are not available as text or a table" });
   }
   for (const { element, why } of charts.slice(0, 10)) emit("sr-chart-data", element, `${why}.`);
@@ -716,7 +718,7 @@ function collect() {
   // Alternative text that repeats what a screen reader already says.
   for (const image of all("img[alt]:not([alt=''])").filter((element) => exposed(element) && onScreen(element))) {
     const alt = nameOf(image);
-    const caption = image.closest("figure")?.querySelector("figcaption");
+    const caption = image.closest<HTMLElement>("figure")?.querySelector<HTMLElement>("figcaption");
     if (/^(?:an? )?(?:image|picture|photo(?:graph)?|graphic|icon|screenshot) (?:of|showing|shows)\b/i.test(alt)) {
       emit("sr-alt-redundant", image, `The alternative text ${quote(alt)} starts with words the screen reader already says, because it announces images as images.`);
     } else if (caption && squash(alt).length > 3 && squash(alt) === squash(shown(caption))) {
@@ -727,7 +729,7 @@ function collect() {
   // Whether text matches a picture or a frame is for a person. List the pairs so that it is quick to check.
   const inventory = [
     ...all("img,[role=img],input[type=image]").filter((element) => exposed(element) && onScreen(element)
-      && element.offsetWidth >= 40 && element.offsetHeight >= 20 && (nameOf(element) || !(element.closest(controls) && nameOf(element.closest(controls)))))
+      && element.offsetWidth >= 40 && element.offsetHeight >= 20 && (nameOf(element) || !(element.closest<HTMLElement>(controls) && nameOf(element.closest<HTMLElement>(controls)))))
       .map((element) => ({ kind: "image", text: nameOf(element) || "(empty, so not announced)", target: window.axe.utils.getSelector(element) })),
     ...all("iframe[title]").filter((element) => exposed(element) && onScreen(element))
       .map((element) => ({ kind: "frame", text: nameOf(element), target: window.axe.utils.getSelector(element) })),
@@ -745,7 +747,7 @@ function collect() {
 }
 
 // Apps keep rendering after the load event. Resolves once the DOM is quiet, or false at the limit.
-export function waitForQuietDom(page, { quiet = 750, limit = 8000 } = {}) {
+export function waitForQuietDom(page: Page, { quiet = 750, limit = 8000 } = {}) {
   return page.evaluate(([quietMs, limitMs]) => new Promise((resolve) => {
     let timer;
     const finish = (settled) => {
@@ -765,11 +767,11 @@ export function waitForQuietDom(page, { quiet = 750, limit = 8000 } = {}) {
   }), [quiet, limit]);
 }
 
-export const watchStatusMessages = (page) => page.addInitScript(installRecorder);
-export const startStatusRecording = (page) => page.evaluate(() => window.__speechRecorder?.start());
+export const watchStatusMessages = (page: Page) => page.addInitScript(installRecorder);
+export const startStatusRecording = (page: Page) => page.evaluate(() => window.__speechRecorder?.start());
 
 // Returns findings plus any frame that could not be inspected, so gaps stay visible.
-export async function scanSpeech(page) {
+export async function scanSpeech(page: Page) {
   const findings = [];
   const skipped = [];
   const inventory = [];
@@ -785,7 +787,7 @@ export async function scanSpeech(page) {
         findings.push({ ...finding, rule, result: result ?? speechRules[rule].result, frame });
       }
     } catch (error) {
-      skipped.push(error.message.split("\n")[0]);
+      skipped.push(messageOf(error).split("\n")[0]);
       failed ||= frame === page.mainFrame();
     }
   }

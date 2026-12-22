@@ -1,7 +1,7 @@
 import "./env.ts";
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { readJson, writeJson } from "./files.ts";
+import { messageOf, readJson, writeJson } from "./files.ts";
 import { approveDraft, draftPlan } from "./planner.ts";
 import { resolveAi } from "./ai-models.ts";
 import { planSchema } from "./checkpoints.ts";
@@ -43,6 +43,6 @@ try {
     console.log(`Saved ${await writeJson(values.output, plan)}`);
   }
 } catch (error) {
-  console.error(error.message);
+  console.error(messageOf(error));
   process.exitCode = 2;
 }

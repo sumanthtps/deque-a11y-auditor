@@ -15,7 +15,7 @@ const exec = promisify(execFile);
 export function changedCases(files, suite, plans, { configPath = "cases/suite.json" } = {}) {
   const all = suite.cases.map(({ id }) => id);
   const everything = /^(?:src|test)\/|^package(?:-lock)?\.json$|^\.github\//;
-  if (!files.length || files.some((file) => everything.test(file) || file === configPath)) return "all";
+  if (!files.length || files.some((file: string) => everything.test(file) || file === configPath)) return "all";
   const picked = new Set();
   for (const file of files) {
     if (/\.(?:md|txt)$/i.test(file) || file.startsWith("docs/")) continue;

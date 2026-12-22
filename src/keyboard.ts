@@ -1,12 +1,13 @@
 import axe from "axe-core";
 import { findJumps } from "./order.ts";
 import { decodePng } from "./png.ts";
+import type { Page } from "playwright";
 
 // The keyboard pass: Tab from the top of the page to the end, and look at every stop.
 const controls = "a[href],button,input:not([type=hidden]),select,textarea,summary,[contenteditable=true],[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=combobox],[role=textbox],[role=slider],[role=spinbutton]";
 
 // Chromium keeps the place of a removed element as the starting point, so the next Tab enters at the top.
-export const startAtTop = (page) => page.evaluate(() => {
+export const startAtTop = (page: Page) => page.evaluate(() => {
   const start = document.createElement("span");
   start.tabIndex = -1;
   document.body.prepend(start);
@@ -16,7 +17,7 @@ export const startAtTop = (page) => page.evaluate(() => {
 });
 
 function install() {
-  const look = (element) => {
+  const look = (element: HTMLElement) => {
     const read = (target, pseudo) => {
       const style = getComputedStyle(target, pseudo);
       return [style.outlineStyle, style.outlineWidth, style.outlineColor, style.boxShadow, style.borderTopColor, style.borderBottomColor, style.borderTopWidth, style.borderBottomWidth,
@@ -25,15 +26,15 @@ function install() {
     return [element, element.parentElement, element.parentElement?.parentElement].filter((item) => item instanceof Element)
       .map((item, index) => (index ? read(item) : [read(item), read(item, "::before"), read(item, "::after")].join("|"))).join("#");
   };
-  const shown = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-  const textOf = (element) => (element.getAttribute("aria-label") || element.labels?.[0]?.innerText || element.innerText || element.title || element.getAttribute("placeholder") || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const shown = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const textOf = (element: HTMLElement) => (element.getAttribute("aria-label") || element.labels?.[0]?.innerText || element.innerText || element.title || element.getAttribute("placeholder") || "").replace(/\s+/g, " ").trim().slice(0, 60);
   // Frames and native players hold several Tab stops of their own.
-  const inner = (element) => ["iframe", "video", "audio", "object", "embed"].includes(element.localName);
-  const reactClick = (element) => Object.keys(element).some((key) => /^__react(?:Props|EventHandlers)\$/.test(key) && typeof element[key]?.onClick === "function");
+  const inner = (element: HTMLElement) => ["iframe", "video", "audio", "object", "embed"].includes(element.localName);
+  const reactClick = (element: HTMLElement) => Object.keys(element).some((key) => /^__react(?:Props|EventHandlers)\$/.test(key) && typeof element[key]?.onClick === "function");
   const stops = [];
   window.__keyboard = {
     stops, look, textOf,
-    async stop(selector) {
+    async stop(selector: string) {
       let element = document.activeElement;
       while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
       if (!element || element === document.body || element === document.documentElement) return null;
@@ -68,7 +69,7 @@ function install() {
         index: stops.length - 1, text: textOf(element), kind: element.getAttribute("role") || (element.localName === "a" ? "link" : element.type || element.localName), look: look(element), hidden, offscreen: !hidden && !inside(), covered: Boolean(cover), pinned,
         frame: inner(element),
         static: !element.matches(selector) && !role && !element.title && !scrolls && !inner(element) && !window.__speechRecorder?.clickable(element) && !reactClick(element)
-          && !element.querySelector("[title]") && !element.closest("[contenteditable]"),
+          && !element.querySelector<HTMLElement>("[title]") && !element.closest<HTMLElement>("[contenteditable]"),
         field: element.matches("input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=range],[type=file],[type=image]),textarea,[contenteditable]"),
         looksDisabled: element.getAttribute("aria-disabled") === "true" ? "announced" : [...element.classList].some((name) => /^(?:is-)?disabled$/i.test(name)) ? "silent" : null,
         rtl: getComputedStyle(element).direction === "rtl",
@@ -78,12 +79,12 @@ function install() {
     looks: () => stops.map((element) => (element.isConnected ? look(element) : null)),
     // Controls inside a menu, tab list, or radio group share one Tab stop, so the group counts as reached.
     // keep: false looks without recording, for the trap probe, so the final list still has every miss.
-    missed(selector, keep = true) {
+    missed(selector: string, keep = true) {
       const groups = "[role=menu],[role=menubar],[role=tablist],[role=radiogroup],[role=listbox],[role=tree],[role=grid],[role=treegrid],[role=toolbar]";
-      const reached = (element) => stops.some((stop) => stop === element || stop.contains(element) || element.contains(stop));
+      const reached = (element: HTMLElement) => stops.some((stop) => stop === element || stop.contains(element) || element.contains(stop));
       const addresses = new Set(stops.map((stop) => stop.href).filter(Boolean));
-      const modal = [...document.querySelectorAll("dialog:modal,[aria-modal=true]")].find(shown);
-      const clipped = (element) => {
+      const modal = [...document.querySelectorAll<HTMLElement>("dialog:modal,[aria-modal=true]")].find(shown);
+      const clipped = (element: HTMLElement) => {
         const box = element.getBoundingClientRect();
         for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
           const area = parent.getBoundingClientRect();
@@ -91,21 +92,21 @@ function install() {
         }
         return box.right + scrollX <= 0 || box.bottom + scrollY <= 0;
       };
-      return [...document.querySelectorAll(selector)].filter((element) => {
+      return [...document.querySelectorAll<HTMLElement>(selector)].filter((element) => {
         const { width, height } = element.getBoundingClientRect();
         // A positive tabindex comes before the starting point of this pass. Axe reports it separately.
         if (element.tabIndex > 0) return false;
-        if (!shown(element) || width < 2 || height < 2 || element.matches(":disabled,[aria-disabled=true]") || element.closest("[inert],[aria-hidden=true]")) return false;
+        if (!shown(element) || width < 2 || height < 2 || element.matches(":disabled,[aria-disabled=true]") || element.closest<HTMLElement>("[inert],[aria-hidden=true]")) return false;
         if (modal && !modal.contains(element)) return false;
         if (reached(element) || clipped(element) || (element.href && addresses.has(element.href))) return false;
-        const group = element.closest(groups);
+        const group = element.closest<HTMLElement>(groups);
         if (group && (stops.some((stop) => group.contains(stop)) || group.getAttribute("aria-activedescendant"))) return false;
         // Suggestions belong to the field that controls them, where arrow keys select them.
         for (let item = element; item && item !== document.body; item = item.parentElement) {
-          if (item.id && document.querySelector(`[aria-controls~="${CSS.escape(item.id)}"][role=combobox],[aria-owns~="${CSS.escape(item.id)}"],input[aria-controls~="${CSS.escape(item.id)}"]`)) return false;
+          if (item.id && document.querySelector<HTMLElement>(`[aria-controls~="${CSS.escape(item.id)}"][role=combobox],[aria-owns~="${CSS.escape(item.id)}"],input[aria-controls~="${CSS.escape(item.id)}"]`)) return false;
         }
         if (element.type === "radio" && stops.some((stop) => stop.type === "radio" && stop.name === element.name && stop.form === element.form)) return false;
-        return !element.parentElement.closest(selector);
+        return !element.parentElement.closest<HTMLElement>(selector);
       }).map((element) => {
         if (!keep) return { index: -1, text: textOf(element), removed: element.hasAttribute("tabindex") && element.tabIndex < 0, impossible: element.tabIndex < 0 && !element.hasAttribute("tabindex") };
         stops.push(element);
@@ -115,12 +116,12 @@ function install() {
   };
 }
 
-const describe = (page, indexes) => page.evaluate((list) => {
+const describe = (page: Page, indexes) => page.evaluate((list) => {
   window.axe.teardown();
   window.axe.setup(document);
-  const elements = list.map((index) => window.__keyboard.stops[index]).filter((element) => element?.isConnected && window.axe.utils.getNodeFromTree(element));
+  const elements = list.map((index: number) => window.__keyboard.stops[index]).filter((element: HTMLElement) => element?.isConnected && window.axe.utils.getNodeFromTree(element));
   const result = {
-    targets: elements.slice(0, 10).map((element) => window.axe.utils.getSelector(element)),
+    targets: elements.slice(0, 10).map((element: HTMLElement) => window.axe.utils.getSelector(element)),
     html: elements[0]?.cloneNode(false).outerHTML.replace(/ value="[^"]*"/, "").slice(0, 1200) ?? "",
     computed: elements[0] ? { name: window.axe.commons.text.accessibleText(elements[0]), role: window.axe.commons.aria.getRole(elements[0]) } : null,
   };
@@ -129,7 +130,7 @@ const describe = (page, indexes) => page.evaluate((list) => {
 }, indexes);
 
 // Some designs draw focus where styles cannot show it, so the pixels decide.
-async function changesOnFocus(page, index) {
+async function changesOnFocus(page: Page, index: number) {
   const shot = async (focused) => {
     const clip = await page.evaluate(([at, on]) => {
       const element = window.__keyboard.stops[at];
@@ -151,7 +152,7 @@ async function changesOnFocus(page, index) {
 // emulates the media query, not that painting. So compare the focus styles that survive it: outlines,
 // border widths and styles, underlines, size, weight, and generated content. The page's own
 // forced-colors CSS applies, because the media query is emulated.
-async function survivesForcedColors(page, index) {
+async function survivesForcedColors(page: Page, index: number) {
   return page.evaluate((at) => {
     const element = window.__keyboard.stops[at];
     const read = () => {
@@ -182,7 +183,7 @@ async function survivesForcedColors(page, index) {
   }, index);
 }
 
-export async function keyboardPass(page, { limit = 400 } = {}) {
+export async function keyboardPass(page: Page, { limit = 400 } = {}) {
   await page.evaluate(install);
   await page.evaluate(axe.source);
   const address = page.url();
@@ -192,7 +193,7 @@ export async function keyboardPass(page, { limit = 400 } = {}) {
   await startAtTop(page);
   const stops = [];
   const findings = [];
-  const add = async (rule, indexes, summary, options = {}) => findings.push({
+  const add = async (rule: string, indexes, summary: string, options = {}) => findings.push({
     rule, summary, count: indexes.length, frame: page.mainFrame(), foundBy: "Keyboard check", ...await describe(page, indexes), ...options,
   });
   let end = "limit";
@@ -201,7 +202,7 @@ export async function keyboardPass(page, { limit = 400 } = {}) {
   // A page that has just loaded starts Tab at the lowest positive tabindex. Focusing an element at the top
   // of the page, as startAtTop does, would skip those, so start there the way a fresh page would.
   const positive = await page.evaluate(() => {
-    const ranked = [...document.querySelectorAll("[tabindex]")].filter((element) => element.tabIndex > 0 && element.checkVisibility())
+    const ranked = [...document.querySelectorAll<HTMLElement>("[tabindex]")].filter((element) => element.tabIndex > 0 && element.checkVisibility())
       .sort((a, b) => a.tabIndex - b.tabIndex);
     ranked[0]?.focus();
     return Boolean(ranked[0]);
@@ -209,7 +210,7 @@ export async function keyboardPass(page, { limit = 400 } = {}) {
   for (let press = 0; press < limit; press++) {
     if (press > 0 || !positive) await page.keyboard.press("Tab");
     if (page.url().split("#")[0] !== address.split("#")[0]) return { findings, stops, end: "page-changed", moved: last?.text ?? "the page" };
-    const stop = await page.evaluate((selector) => window.__keyboard.stop(selector), controls);
+    const stop = await page.evaluate((selector: string) => window.__keyboard.stop(selector), controls);
     if (opened) {
       await add("kb-change-on-focus", [stop?.index ?? last?.index ?? 0], `Moving focus to "${stop?.text ?? last?.text}" opened a new window.`);
       opened = 0;
@@ -227,12 +228,12 @@ export async function keyboardPass(page, { limit = 400 } = {}) {
         const first = stops[0];
         // Coming back to the first stop while visible controls were never reached is a loop too.
         const unreached = stop.index === first?.index
-          ? (await page.evaluate((selector) => window.__keyboard.missed(selector, false), controls)).filter((item) => !item.impossible && !item.removed).length : 0;
+          ? (await page.evaluate((selector: string) => window.__keyboard.missed(selector, false), controls)).filter((item) => !item.impossible && !item.removed).length : 0;
         if (first && (stop.index !== first.index || unreached) && !stop.frame) {
           const loop = stops.slice(stops.findIndex((item) => item.index === stop.index));
-          const leaves = async (keys) => {
+          const leaves = async (keys: string[]) => {
             for (const key of keys) await page.keyboard.press(key);
-            const now = (await page.evaluate((selector) => window.__keyboard.stop(selector), controls))?.index;
+            const now = (await page.evaluate((selector: string) => window.__keyboard.stop(selector), controls))?.index;
             return !loop.some((item) => item.index === now);
           };
           if (!await leaves(["Escape", "Tab"]) && !await leaves(["Shift+Tab", "Shift+Tab", "Shift+Tab"])) {
@@ -244,9 +245,9 @@ export async function keyboardPass(page, { limit = 400 } = {}) {
         end = "cycle";
         break;
       }
-      const leaves = async (keys) => {
+      const leaves = async (keys: string[]) => {
         for (const key of keys) await page.keyboard.press(key);
-        return (await page.evaluate((selector) => window.__keyboard.stop(selector), controls))?.index !== stop.index;
+        return (await page.evaluate((selector: string) => window.__keyboard.stop(selector), controls))?.index !== stop.index;
       };
       if (stop.frame || (!await leaves(["Escape", "Tab"]) && !await leaves(["Shift+Tab"]) && !await leaves(["Alt+Tab"]) && !await leaves(["Control+m", "Tab"]))) {
         await add("kb-trap", [stop.index], `Focus stayed on "${last.text || "this element"}" after Tab, Shift+Tab, and Escape.`);
@@ -260,7 +261,7 @@ export async function keyboardPass(page, { limit = 400 } = {}) {
   }
   page.context().off("page", popup);
 
-  const each = async (rule, matches, summary, options) => {
+  const each = async (rule: string, matches, summary: string, options) => {
     const found = stops.filter(matches);
     if (found.length) await add(rule, found.map(({ index }) => index), summary(found, found.slice(0, 4).map(({ text }) => `"${text || "unnamed"}"`).join(", ")), options);
   };
@@ -310,7 +311,7 @@ export async function keyboardPass(page, { limit = 400 } = {}) {
 
   // Only a pass that saw the whole page can say what was missed.
   if (end === "end-of-page" || end === "cycle") {
-    const missed = await page.evaluate((selector) => window.__keyboard.missed(selector), controls);
+    const missed = await page.evaluate((selector: string) => window.__keyboard.missed(selector), controls);
     for (const [matches, reason, options] of [
       [(item) => item.impossible, "cannot take focus at all, because the element has a role but no tabindex", {}],
       [(item) => !item.impossible, "was never reached with Tab", { result: "needs-review" }],
@@ -326,23 +327,23 @@ export async function keyboardPass(page, { limit = 400 } = {}) {
 }
 
 // Reads the code for keyboard problems that need no key press.
-export async function keyboardMarkup(page) {
+export async function keyboardMarkup(page: Page) {
   await page.evaluate(axe.source);
   const found = await page.evaluate(() => {
-    const shown = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-    const keys = [...document.querySelectorAll("[accesskey]")].filter(shown);
-    const handler = (element, names) => Object.keys(element).some((key) => /^__react(?:Props|EventHandlers)\$/.test(key) && names.some((name) => typeof element[key]?.[name] === "function"));
+    const shown = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const keys = [...document.querySelectorAll<HTMLElement>("[accesskey]")].filter(shown);
+    const handler = (element: HTMLElement, names) => Object.keys(element).some((key) => /^__react(?:Props|EventHandlers)\$/.test(key) && names.some((name) => typeof element[key]?.[name] === "function"));
     // A key handler on a surrounding widget usually serves the controls inside it.
-    const typedNear = (element) => {
+    const typedNear = (element: HTMLElement) => {
       for (let item = element; item && item !== document.body; item = item.parentElement) if (window.__speechRecorder?.typed(item)) return true;
       return false;
     };
-    const mute = [...document.querySelectorAll("[role=button],[role=link],[role=checkbox],[role=switch]")].filter((element) => shown(element) && element.tabIndex >= 0
+    const mute = [...document.querySelectorAll<HTMLElement>("[role=button],[role=link],[role=checkbox],[role=switch]")].filter((element) => shown(element) && element.tabIndex >= 0
       && !element.matches("a[href],button,input,summary") && (window.__speechRecorder?.clickable(element) || element.onclick || handler(element, ["onClick"]))
       && !typedNear(element) && !element.onkeydown && !element.onkeyup && !element.onkeypress && !handler(element, ["onKeyDown", "onKeyUp", "onKeyPress"]));
     window.axe.teardown();
     window.axe.setup(document);
-    const facts = (elements) => ({ targets: elements.slice(0, 10).map((element) => window.axe.utils.getSelector(element)), html: elements[0].cloneNode(false).outerHTML.slice(0, 1200), count: elements.length,
+    const facts = (elements) => ({ targets: elements.slice(0, 10).map((element: HTMLElement) => window.axe.utils.getSelector(element)), html: elements[0].cloneNode(false).outerHTML.slice(0, 1200), count: elements.length,
       computed: { name: window.axe.commons.text.accessibleText(elements[0]), role: window.axe.commons.aria.getRole(elements[0]) } });
     const result = [];
     // In Chrome and Safari on a Mac an access key is Control+Option plus the key: VoiceOver's own modifier.
@@ -358,17 +359,17 @@ export async function keyboardMarkup(page) {
 }
 
 // A skip link must move focus: after activating it, the next Tab lands in or after its target.
-export async function skipLinkCheck(page) {
+export async function skipLinkCheck(page: Page) {
   await page.evaluate(axe.source);
   await startAtTop(page);
-  const links = await page.evaluate(() => [...document.querySelectorAll("a[href^='#']")]
+  const links = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("a[href^='#']")]
     .filter((link) => link.getAttribute("href").length > 1 && /\b(?:skip|jump|go)\b.*\b(?:content|main|navigation|nav)\b|\bmain content\b/i.test(link.innerText || link.getAttribute("aria-label") || ""))
     .slice(0, 3).map((link) => ({ href: link.getAttribute("href"), text: (link.innerText || link.getAttribute("aria-label")).trim().slice(0, 60) })));
   const findings = [];
   for (const { href, text } of links) {
     const facts = await page.evaluate((value) => {
       window.axe.setup?.(document);
-      const link = [...document.querySelectorAll("a[href^='#']")].find((item) => item.getAttribute("href") === value);
+      const link = [...document.querySelectorAll<HTMLElement>("a[href^='#']")].find((item) => item.getAttribute("href") === value);
       const target = document.getElementById(decodeURIComponent(value.slice(1))) ?? document.getElementsByName(decodeURIComponent(value.slice(1)))[0];
       const result = { exists: Boolean(target), targets: link ? [window.axe.utils.getSelector(link)] : [], html: link?.cloneNode(false).outerHTML.slice(0, 600) ?? "" };
       window.axe.teardown?.();
@@ -408,7 +409,7 @@ export async function skipLinkCheck(page) {
 // At 200% zoom (640 CSS pixels wide) and at 320 pixels (WCAG reflow), the layout can change so that
 // Tab no longer follows what is on screen. Reports orders that run against the layout only at the
 // narrow width, so a problem already found at full width is not reported twice.
-export async function reflowPass(page, wideStops, { widths = [640, 320], limit = 60 } = {}) {
+export async function reflowPass(page: Page, wideStops, { widths = [640, 320], limit = 60 } = {}) {
   const original = page.viewportSize();
   const key = (jump) => `${jump.previous.text}\u0000${jump.item.text}`;
   const wide = new Set(findJumps(wideStops.filter((stop) => stop.text && stop.box)).map(key));
@@ -422,7 +423,7 @@ export async function reflowPass(page, wideStops, { widths = [640, 320], limit =
       const stops = [];
       for (let press = 0; press < limit; press++) {
         await page.keyboard.press("Tab");
-        const stop = await page.evaluate((selector) => window.__keyboard.stop(selector), controls);
+        const stop = await page.evaluate((selector: string) => window.__keyboard.stop(selector), controls);
         if (!stop || stop.seen) break;
         stops.push(stop);
       }

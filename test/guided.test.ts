@@ -8,7 +8,7 @@ import { speechRules } from "../src/speech-rules.ts";
 import { writeHtmlReport } from "../src/reporting.ts";
 import { writeViolations } from "../src/violations.ts";
 
-const check = (id, result, extra = {}) => ({ id, result, selector: "[\"#x\"]", checkpoint: "2.4.4.a", rule: { id, help: `${id} help`, tags: [] }, step: 1, ...extra });
+const check = (id: string, result, extra = {}) => ({ id, result, selector: "[\"#x\"]", checkpoint: "2.4.4.a", rule: { id, help: `${id} help`, tags: [] }, step: 1, ...extra });
 
 test("the guided questions cover captions, alt text, link context and titles", () => {
   assert.match(guidedQuestion(check("sr-captions-incomplete", "needs-review")).question, /captions/);

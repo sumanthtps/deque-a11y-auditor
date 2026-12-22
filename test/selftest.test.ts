@@ -11,7 +11,7 @@ test("every practice page exists and every planted bug names the rules that may 
     assert.match(html, /<html lang="en">/, entry.page);
     if (!entry.clean) assert.ok(entry.expect.length && entry.expect.every((group) => group.length), entry.page);
   }
-  assert.ok(manifest.pages.filter((entry) => entry.clean).length >= 2, "clean pages guard against false positives");
+  assert.ok(manifest.pages.filter((entry: string) => entry.clean).length >= 2, "clean pages guard against false positives");
 });
 
 test("a missed bug or a finding on a clean page fails the self-test", () => {

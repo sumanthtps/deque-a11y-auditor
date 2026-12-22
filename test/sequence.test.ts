@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sequenceChecks, sequenceFindings } from "../src/sequence.ts";
 import { badge, downscale, drawFocusMap, viewAround } from "../src/focus-map.ts";
+import type { NavStep, Step } from "../src/types.ts";
 
 const at = (left, top, extra = {}) => ({
   url: "https://example.test/", focused: true, tag: "button", accessibleName: extra.name ?? `B${left}-${top}`, visibleLabel: extra.label ?? extra.name ?? `B${left}-${top}`,
@@ -88,7 +89,7 @@ test("the focus map numbers each step, and views stay inside the image", () => {
 
 test("a baseline flags a step that now focuses something else or moved far, and nothing when the order holds", async () => {
   const { baselineDrift, focusSignature } = await import("../src/baseline.ts");
-  const report = (steps) => ({ case: "c", navigation: steps.map(([number, after, name, top]) => ({ number, key: "Tab", after, context: { focused: true, accessibleName: name, box: { left: 0, top } } })) });
+  const report = (steps: NavStep[]) => ({ case: "c", navigation: steps.map(([number, after, name, top]) => ({ number, key: "Tab", after, context: { focused: true, accessibleName: name, box: { left: 0, top } } })) });
   const saved = focusSignature(report([[1, "button#a", "Save", 0], [2, "button#b", "Send", 50], [3, "a#c", "Help", 100]]));
   assert.deepEqual(baselineDrift(saved, focusSignature(report([[1, "button#a", "Save", 10], [2, "button#b", "Send", 55], [3, "a#c", "Help", 100]]))), []);
   const drift = baselineDrift(saved, focusSignature(report([[1, "button#a", "Save", 0], [2, "a#c", "Help", 50], [3, "a#c", "Help", 600]])));

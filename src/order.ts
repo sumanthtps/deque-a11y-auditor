@@ -8,14 +8,14 @@ const structure = /^(?:(?:empty )?(?:group|list)|main|banner|search|article|regi
 
 // Regions, lists, and their ends are announced too, but only the content inside them has a place in the order.
 export function contentItems(items) {
-  return items.filter((item, index) => item.box && squash(item.text) && !structure.test(item.text.replace(/\s+/g, " ").trim()) && !/^end of\b/i.test(item.phrase) && !item.pinned
+  return items.filter((item, index: number) => item.box && squash(item.text) && !structure.test(item.text.replace(/\s+/g, " ").trim()) && !/^end of\b/i.test(item.phrase) && !item.pinned
     && !(items[index + 1]?.box && contains(item.box, items[index + 1].box)));
 }
 
 // Moving to the top of the next column is normal. Moving back within a column or a row is not.
 export function findJumps(items) {
   const content = contentItems(items);
-  return content.slice(1).flatMap((item, index) => {
+  return content.slice(1).flatMap((item, index: number) => {
     const previous = content[index];
     const [a, b] = [previous.box, item.box];
     const sameRow = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) >= Math.min(a.bottom - a.top, b.bottom - b.top) / 2;

@@ -4,17 +4,17 @@ import { containsPhrase } from "./checkpoints.ts";
 
 // VoiceOver adds usage hints, such as "You are currently on a button. To click this button, press
 // Control-Option-Space." Testers often recorded them, but they are not part of the announcement.
-export const withoutHints = (text) => (text ?? "").replace(/You are currently (?:on|in)\b[\s\S]*$/i, "").trim();
+export const withoutHints = (text: string) => (text ?? "").replace(/You are currently (?:on|in)\b[\s\S]*$/i, "").trim();
 
 // Speech words, ignoring punctuation, case, and the replacement character some testers pasted.
 // Readers say the same thing in different spellings: NVDA reads "W3C" as "W 3C" and the initials
 // "J.P.E." as "J dot P dot E". Both forms become the same words before they are compared.
-export function wordsOf(text) {
+export function wordsOf(text: string) {
   const raw = (text ?? "").normalize("NFKC").toLowerCase().replace(/[\uFFFC\uFFFD]/g, " ").match(/[\p{L}\p{N}]+/gu) ?? [];
-  const words = [];
+  const words: string[] = [];
   for (let index = 0; index < raw.length; index++) {
     const word = raw[index];
-    const single = (value) => /^\p{L}$/u.test(value ?? "");
+    const single = (value: string | undefined) => /^\p{L}$/u.test(value ?? "");
     if (word === "dot" && single(raw[index - 1]) && single(raw[index + 1])) continue;
     if (single(word) && /^\p{N}/u.test(raw[index + 1] ?? "")) {
       words.push(word + raw[++index]);
@@ -25,7 +25,7 @@ export function wordsOf(text) {
   return words;
 }
 
-export const roleWords = {
+export const roleWords: Record<string, string[]> = {
   checkbox: ["check box", "checkbox", "tick box"], "radio button": ["radio button"], radio: ["radio button"],
   "radio group": ["radio group", "grouping", "group"], radiogroup: ["radio group", "grouping", "group"],
   button: ["button"], "menu button": ["menu button", "pop up button", "popup button", "button"], link: ["link"],
@@ -39,7 +39,7 @@ export const roleWords = {
   "row header": ["row header", "row"], meter: ["meter", "level indicator", "progress"], region: ["region"], navigation: ["navigation"],
   main: ["main"], banner: ["banner"], complementary: ["complementary"], form: ["form"], alert: ["alert"], list: ["list"],
 };
-export const stateWords = {
+export const stateWords: Record<string, { say: string[]; unless?: string[] }> = {
   "not checked": { say: ["not checked", "unchecked", "unticked"] },
   unchecked: { say: ["not checked", "unchecked", "unticked"] },
   // VoiceOver says "selected" for a checked radio button.
@@ -52,9 +52,9 @@ export const stateWords = {
   disabled: { say: ["disabled", "unavailable", "dimmed"] }, required: { say: ["required"] }, invalid: { say: ["invalid"] },
 };
 
-export const anyPhrase = (speech, list) => list.some((phrase) => containsPhrase([speech], phrase));
+export const anyPhrase = (speech: string, list: string[]) => list.some((phrase: string) => containsPhrase([speech], phrase));
 // NVDA can split a word such as "W3C" into "W 3C", so names also match with the spaces left out.
-export const squash = (value) => wordsOf(value).join("");
-export const hasText = (speech, term) => containsPhrase([speech], term) || ` ${wordsOf(speech).join(" ")} `.includes(` ${wordsOf(term).join(" ")} `)
+export const squash = (value: string) => wordsOf(value).join("");
+export const hasText = (speech: string, term: string) => containsPhrase([speech], term) || ` ${wordsOf(speech).join(" ")} `.includes(` ${wordsOf(term).join(" ")} `)
   || (squash(term).length > 3 && squash(speech).includes(squash(term)));
 

@@ -12,7 +12,7 @@ const baseStep = {
   status: null,
 };
 
-function mocked(output) {
+function mocked(output: string) {
   return new MockLanguageModelV3({
     doGenerate: async () => ({
       content: [{ type: "text", text: JSON.stringify(output) }],

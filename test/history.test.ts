@@ -35,7 +35,7 @@ test("each run's scores are kept and drawn as a trend with its numbers in a tabl
 });
 
 test("a step where one reader conveys the role and the other does not is reported", () => {
-  const check = (announcements) => ({ id: "4.1.2.a", step: 3, key: "Tab", expected: { name: ["Shortlisted only"], role: ["checkbox", "check box"] }, announcements });
+  const check = (announcements: string[]) => ({ id: "4.1.2.a", step: 3, key: "Tab", expected: { name: ["Shortlisted only"], role: ["checkbox", "check box"] }, announcements });
   const findings = compareRuns(
     { screenReader: "voiceover", checks: [check(["Shortlisted only, unchecked, check box"])] },
     { screenReader: "nvda", checks: [check(["Shortlisted only  clickable"])] },

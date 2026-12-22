@@ -11,16 +11,18 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { chromium } from "playwright";
 import { serveFolder } from "../src/aria-at.ts";
+import type { Check, Run } from "../src/types.ts";
+import { codeOf } from "../src/files.ts";
 
 // The fixture server runs in this process, so each command runs without blocking it.
 const runFile = promisify(execFile);
-const node = async (args) => {
+const node = async (args: string[]) => {
   try {
     const { stdout } = await runFile(process.execPath, args, { maxBuffer: 20 * 1024 * 1024 });
     return { code: 0, stdout };
   } catch (error) {
-    if (typeof error.code !== "number") throw error;
-    return { code: error.code, stdout: error.stdout ?? "", stderr: error.stderr ?? "" };
+    if (typeof codeOf(error) !== "number") throw error;
+    return { code: codeOf(error), stdout: error.stdout ?? "", stderr: error.stderr ?? "" };
   }
 };
 
@@ -29,10 +31,10 @@ await rm(folder, { recursive: true, force: true });
 await mkdir(folder, { recursive: true });
 const server = await serveFolder("fixtures");
 const page = (path) => new URL(path, server.url).href;
-const json = async (file) => JSON.parse(await readFile(file, "utf8"));
+const json = async (file: string) => JSON.parse(await readFile(file, "utf8"));
 
 try {
-  const scan = async (url, name) => {
+  const scan = async (url: string | URL, name) => {
     const result = await node(["src/discover.ts", "--url", url, "--max-tabs", "40", "--report", join(folder, `${name}.json`)]);
     assert.notEqual(result.code, 2, `the scan of ${url} finished: ${result.stderr ?? ""}`);
     return join(folder, `${name}.json`);
@@ -80,7 +82,7 @@ try {
     const saved = join(folder, "answered.json");
     await download.saveAs(saved);
     const runs = await json(saved);
-    const answered = runs.flatMap((run) => run.checks).filter((check) => check.guided);
+    const answered = runs.flatMap((run: Run) => run.checks).filter((check: Check) => check.guided);
     assert.equal(answered.length, 1);
     assert.equal(answered[0].guided.answer, "no");
     assert.equal(answered[0].guided.note, "Three links say Read more");

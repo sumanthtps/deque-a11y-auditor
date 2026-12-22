@@ -1,6 +1,8 @@
 import axe from "axe-core";
 import { acceptCookies, grantPermissions } from "./consent.ts";
 import { waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
+import type { Browser, Page } from "playwright";
+import type { Run } from "./types.ts";
 
 // Controls whose names suggest a lasting effect or consent are never activated.
 const unsafeName = "\\b(?:delete|remove|discard|clear|reset|end|leave|quit|exit|finish|submit|send|post|publish|share|save|sign|log ?(?:in|out)|pay|buy|purchase|order|book|checkout|confirm|accept|agree|allow|ok|okay|approve|reject|decline|invite|call|start|join|record|subscribe|unsubscribe|continue|next|download|upload|run)\\b";
@@ -22,32 +24,32 @@ export const messageSeconds = (env = process.env) => {
 // button on each row of a table) do the same thing, so only the first of each is pressed. With within, only
 // controls inside what was just opened count.
 function candidates({ kind, unsafe, wide, within = false, raw = false }) {
-  const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+  const visible = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
     && element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().height > 0;
-  const all = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const all = (selector: string, root = document) => [...root.querySelectorAll<HTMLElement>(selector)];
   if (kind === "menus") {
     return all("li").flatMap((item) => {
       const trigger = [...item.children].find((child) => child.matches("a,button,[role=button],[role=menuitem]"));
-      const menu = item.querySelector("ul,ol,[role=menu]");
-      return trigger && visible(trigger) && menu && !visible(menu) && menu.querySelector("a,button,[role=menuitem]") ? [trigger] : [];
+      const menu = item.querySelector<HTMLElement>("ul,ol,[role=menu]");
+      return trigger && visible(trigger) && menu && !visible(menu) && menu.querySelector<HTMLElement>("a,button,[role=menuitem]") ? [trigger] : [];
     });
   }
   if (kind === "forms") {
-    return all("form").filter((form) => visible(form) && form.querySelector("input:not([type=hidden],[type=submit],[type=button]),select,textarea"))
+    return all("form").filter((form) => visible(form) && form.querySelector<HTMLElement>("input:not([type=hidden],[type=submit],[type=button]),select,textarea"))
       .flatMap((form) => all("button,input[type=submit],input[type=image]", form).filter((control) =>
         ["submit", "image"].includes(control.type) && visible(control) && !control.disabled).slice(0, 1));
   }
   const avoid = new RegExp(unsafe, "i");
-  const reactClick = (element) => Object.keys(element).some((key) => /^__react(?:Props|EventHandlers)\$/.test(key) && typeof element[key]?.onClick === "function");
-  const handled = (element) => window.__speechRecorder?.clickable(element) || typeof element.onclick === "function" || reactClick(element);
+  const reactClick = (element: HTMLElement) => Object.keys(element).some((key) => /^__react(?:Props|EventHandlers)\$/.test(key) && typeof element[key]?.onClick === "function");
+  const handled = (element: HTMLElement) => window.__speechRecorder?.clickable(element) || typeof element.onclick === "function" || reactClick(element);
   const controls = "a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=tab],[role=switch],[role=checkbox],[role=menuitem],[role=combobox],[role=option]";
   const widgets = wide ? ",[role=tab],[role=switch],[role=combobox],[role=menuitem],[aria-haspopup]:not([aria-haspopup=false]),[aria-expanded],summary" : "";
   const chosen = all(`button,[role=button],a[href]${widgets}`);
   if (wide) {
     // Web app controls with no role: a click handler, or a pointer cursor that its parent does not share.
-    const pointer = (element) => element && getComputedStyle(element).cursor === "pointer";
+    const pointer = (element: HTMLElement) => element && getComputedStyle(element).cursor === "pointer";
     for (const element of all("body *")) {
-      if (!(element instanceof HTMLElement) || element.matches(controls) || element.closest(`${controls},label`) || element.querySelector(controls)) continue;
+      if (!(element instanceof HTMLElement) || element.matches(controls) || element.closest<HTMLElement>(`${controls},label`) || element.querySelector<HTMLElement>(controls)) continue;
       if (!handled(element) && (!pointer(element) || pointer(element.parentElement))) continue;
       const box = element.getBoundingClientRect();
       if (box.width * box.height > innerWidth * innerHeight * 0.5 || chosen.some((other) => other.contains(element))) continue;
@@ -55,7 +57,7 @@ function candidates({ kind, unsafe, wide, within = false, raw = false }) {
     }
     chosen.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   }
-  const inside = (element) => !within || (window.__opened ?? []).some((root) => root.contains(element));
+  const inside = (element: HTMLElement) => !within || (window.__opened ?? []).some((root) => root.contains(element));
   const usable = chosen.filter((element) => {
     if (!inside(element) || !visible(element) || element.disabled || element.getAttribute("aria-disabled") === "true") return false;
     if (element.form && ["submit", "reset", "image"].includes(element.type)) return false;
@@ -66,19 +68,19 @@ function candidates({ kind, unsafe, wide, within = false, raw = false }) {
     // An icon with no words (a trash can, a sign-out arrow) says what it does only in its classes, id, or test
     // id, or in those of the icon inside it, so those must not name a lasting change either.
     if (!name.trim()) {
-      const hints = [element, ...element.querySelectorAll("*")].slice(0, 8).flatMap((item) => [item.id, item.getAttribute("class"), item.getAttribute("data-testid"), item.getAttribute("data-test-id"), item.getAttribute("data-icon"), item.getAttribute("href")])
+      const hints = [element, ...element.querySelectorAll<HTMLElement>("*")].slice(0, 8).flatMap((item) => [item.id, item.getAttribute("class"), item.getAttribute("data-testid"), item.getAttribute("data-test-id"), item.getAttribute("data-icon"), item.getAttribute("href")])
         .filter(Boolean).join(" ").replace(/[-_]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
       if (/\b(?:delete|remove|trash|bin|discard|destroy|log ?out|sign ?out|power|unsubscribe|pay|buy|checkout|send|submit|publish|share|upload|download)\b/i.test(hints)) return false;
     }
     return true;
   });
   if (!wide || raw) return usable;
-  const words = (element) => `${element.getAttribute("aria-label") ?? ""} ${element.innerText ?? ""}`.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 40);
-  const classes = (element) => [...element.classList].filter((name) => !/\d|^(?:is-)?(?:active|selected|open|current|focus\w*|hover\w*)$/i.test(name)).sort().join(".");
+  const words = (element: HTMLElement) => `${element.getAttribute("aria-label") ?? ""} ${element.innerText ?? ""}`.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 40);
+  const classes = (element: HTMLElement) => [...element.classList].filter((name) => !/\d|^(?:is-)?(?:active|selected|open|current|focus\w*|hover\w*)$/i.test(name)).sort().join(".");
   // An icon-only control is told apart by its title, its label's id, what it controls, its test id, and its icon.
-  const icon = (element) => [...element.querySelectorAll("*")].slice(0, 4).map((item) => `${item.localName}.${classes(item)}${item.getAttribute("data-icon") ?? ""}${item.getAttribute("href") ?? ""}`).join(" ");
-  const extra = (element) => ["title", "aria-labelledby", "aria-controls", "data-testid", "data-test-id"].map((name) => (element.getAttribute(name) ?? "").replace(/\d+/g, "#")).join(",");
-  const signature = (element) => [element.localName, element.getAttribute("role") ?? "", classes(element), element.parentElement?.localName ?? "", classes(element.parentElement ?? element), words(element), extra(element), words(element) ? "" : icon(element)].join("|");
+  const icon = (element: HTMLElement) => [...element.querySelectorAll<HTMLElement>("*")].slice(0, 4).map((item) => `${item.localName}.${classes(item)}${item.getAttribute("data-icon") ?? ""}${item.getAttribute("href") ?? ""}`).join(" ");
+  const extra = (element: HTMLElement) => ["title", "aria-labelledby", "aria-controls", "data-testid", "data-test-id"].map((name) => (element.getAttribute(name) ?? "").replace(/\d+/g, "#")).join(",");
+  const signature = (element: HTMLElement) => [element.localName, element.getAttribute("role") ?? "", classes(element), element.parentElement?.localName ?? "", classes(element.parentElement ?? element), words(element), extra(element), words(element) ? "" : icon(element)].join("|");
   const seen = new Set();
   return usable.filter((element) => {
     const key = signature(element);
@@ -89,16 +91,16 @@ function candidates({ kind, unsafe, wide, within = false, raw = false }) {
 }
 
 // Tabs and sections are pressed only when what they reveal is scanned.
-const pick = async (page, kind, index, wide = false, within = false) => {
+const pick = async (page: Page, kind: string, index: number, wide = false, within = false) => {
   const handle = await page.evaluateHandle(([source, options, at]) =>
     new Function(`return (${source})`)()(options)[at] ?? null, [candidates.toString(), { kind, unsafe: unsafeName, wide, within }, index]);
   return handle.asElement();
 };
-const count = (page, kind, wide = false, within = false, raw = false) => page.evaluate(([source, options]) =>
+const count = (page: Page, kind: string, wide = false, within = false, raw = false) => page.evaluate(([source, options]) =>
   new Function(`return (${source})`)()(options).length, [candidates.toString(), { kind, unsafe: unsafeName, wide, within, raw }]);
 
 function remember() {
-  window.__visibleList = [...document.querySelectorAll("body *")].filter((element) =>
+  window.__visibleList = [...document.querySelectorAll<HTMLElement>("body *")].filter((element) =>
     element.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
   window.__visibleBefore = new WeakSet(window.__visibleList);
   window.__speechRecorder?.start();
@@ -107,13 +109,13 @@ function remember() {
 
 // Waits for something to open and describes it. Resolves as soon as it appears.
 async function findOverlay() {
-  const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-  const covers = (element) => {
+  const visible = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const covers = (element: HTMLElement) => {
     const box = element.getBoundingClientRect();
     return box.width >= innerWidth * 0.9 && box.height >= innerHeight * 0.9;
   };
   const look = () => {
-    const fresh = [...document.querySelectorAll("body *")].filter((element) => visible(element) && !window.__visibleBefore.has(element));
+    const fresh = [...document.querySelectorAll<HTMLElement>("body *")].filter((element) => visible(element) && !window.__visibleBefore.has(element));
     const dialog = fresh.find((element) => element.matches("dialog,[role=dialog],[role=alertdialog]"));
     const floating = fresh.filter((element) => ["fixed", "absolute"].includes(getComputedStyle(element).position));
     const mask = floating.some(covers);
@@ -121,11 +123,11 @@ async function findOverlay() {
     const called = fresh.find((element) => [...element.classList, element.id].some((token) => /(?:^|[-_])(?:modal|dialog|lightbox|popup)(?:$|[-_])/i.test(token))
       && !covers(element) && element.innerText?.trim().length > 2);
     const panel = dialog ?? floating.find((element) => !covers(element) && element.innerText?.trim().length > 2
-      && element.offsetWidth * element.offsetHeight > 5000 && element.querySelector("a,button,input,select,textarea,[role=menuitem],[role=option]")) ?? called;
+      && element.offsetWidth * element.offsetHeight > 5000 && element.querySelector<HTMLElement>("a,button,input,select,textarea,[role=menuitem],[role=option]")) ?? called;
     if (!panel) return null;
-    const several = panel.querySelectorAll("a,button,[role=menuitem],[role=option],[role=menuitemradio]").length > 1;
+    const several = panel.querySelectorAll<HTMLElement>("a,button,[role=menuitem],[role=option],[role=menuitemradio]").length > 1;
     if (!dialog && !mask && !called && !several) return null;
-    return { panel, modal: Boolean(dialog || mask || called), certain: Boolean(dialog || mask), hasRole: Boolean(dialog ?? panel.querySelector("[role=dialog],[role=alertdialog],dialog")) };
+    return { panel, modal: Boolean(dialog || mask || called), certain: Boolean(dialog || mask), hasRole: Boolean(dialog ?? panel.querySelector<HTMLElement>("[role=dialog],[role=alertdialog],dialog")) };
   };
   const end = performance.now() + 700;
   let found = look();
@@ -142,12 +144,12 @@ async function findOverlay() {
 }
 
 // Keeps the outermost elements that became visible, and returns a name for them.
-function markOpened(element) {
+function markOpened(element: HTMLElement) {
   const visible = (item) => item.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-  const fresh = element ? [element] : [...document.querySelectorAll("body *")].filter((item) => visible(item) && !window.__visibleBefore.has(item));
+  const fresh = element ? [element] : [...document.querySelectorAll<HTMLElement>("body *")].filter((item) => visible(item) && !window.__visibleBefore.has(item));
   const all = new Set(fresh);
-  window.__opened = fresh.filter((item) => !all.has(item.parentElement) && !item.closest("svg")
-    && (item.innerText?.trim() || item.querySelector("img,button,a,input,select,textarea")));
+  window.__opened = fresh.filter((item) => !all.has(item.parentElement) && !item.closest<HTMLElement>("svg")
+    && (item.innerText?.trim() || item.querySelector<HTMLElement>("img,button,a,input,select,textarea")));
   return window.__opened.map((item) => `${item.localName}#${item.id}.${item.className}:${(item.innerText ?? "").trim().slice(0, 40)}`).join("|");
 }
 
@@ -155,28 +157,28 @@ function markOpened(element) {
 // After an empty form is sent: each field with an error shown next to it must be marked invalid, and the
 // error must be linked to it, or a screen reader moving through the fields never hears which one is wrong.
 function readFieldErrors(button) {
-  const form = button.form ?? button.closest("form");
+  const form = button.form ?? button.closest<HTMLElement>("form");
   if (!form) return [];
-  const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const visible = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const errorWords = /\b(?:required|invalid|enter|must|error|please|missing|incorrect|too (?:short|long)|not valid)\b/i;
   const changed = window.__speechRecorder?.changes() ?? [];
   const found = [];
   const selector = "input:not([type=hidden],[type=submit],[type=button],[type=image],[type=reset]),select,textarea";
-  const fieldsIn = (element) => element.querySelectorAll(selector).length;
-  for (const field of form.querySelectorAll(selector)) {
+  const fieldsIn = (element: HTMLElement) => element.querySelectorAll<HTMLElement>(selector).length;
+  for (const field of form.querySelectorAll<HTMLElement>(selector)) {
     if (!visible(field)) continue;
     // The error that belongs to this field: inside the field's own wrapper, or, when fields share one
     // wrapper, between this field and the next one. A grouped radio or checkbox uses its fieldset.
-    const group = /^(?:radio|checkbox)$/.test(field.type) ? field.closest("fieldset") : null;
+    const group = /^(?:radio|checkbox)$/.test(field.type) ? field.closest<HTMLElement>("fieldset") : null;
     let candidates;
-    if (group) candidates = [...group.querySelectorAll("*")];
+    if (group) candidates = [...group.querySelectorAll<HTMLElement>("*")];
     else if (fieldsIn(field.parentElement) > 1) {
       candidates = [];
-      for (let next = field.nextElementSibling; next && !next.matches(selector) && !next.querySelector(selector); next = next.nextElementSibling) candidates.push(next, ...next.querySelectorAll("*"));
+      for (let next = field.nextElementSibling; next && !next.matches(selector) && !next.querySelector<HTMLElement>(selector); next = next.nextElementSibling) candidates.push(next, ...next.querySelectorAll<HTMLElement>("*"));
     } else {
       let box = field.parentElement;
       for (let depth = 0; depth < 3 && box.parentElement && box.parentElement !== form && fieldsIn(box.parentElement) === 1; depth++) box = box.parentElement;
-      candidates = [...box.querySelectorAll("*")];
+      candidates = [...box.querySelectorAll<HTMLElement>("*")];
     }
     const message = candidates.find((element) => element !== field && !element.contains(field) && !element.matches("label,legend") && visible(element)
       && (!window.__visibleBefore.has(element) || changed.includes(element)) && errorWords.test(element.innerText ?? "") && element.innerText.trim().length < 200);
@@ -191,7 +193,7 @@ function readFieldErrors(button) {
 }
 
 // What a control says about its own state, and how it looks, so a change of look with no change of state shows.
-function controlState(element) {
+function controlState(element: HTMLElement) {
   return {
     aria: ["aria-pressed", "aria-checked", "aria-expanded", "aria-selected", "aria-current"].map((name) => element.getAttribute(name)).join("|"),
     classes: [...element.classList],
@@ -200,11 +202,11 @@ function controlState(element) {
 }
 
 async function readSubmission(button) {
-  const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-  const ownText = (element) => [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.data.trim());
+  const visible = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const ownText = (element: HTMLElement) => [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.data.trim());
   const live = "[aria-live]:not([aria-live=off]),[role=status],[role=alert],[role=log]";
   const look = () => [...new Set([
-    ...[...document.querySelectorAll("body *")].filter((element) => visible(element) && !window.__visibleBefore.has(element) && ownText(element)),
+    ...[...document.querySelectorAll<HTMLElement>("body *")].filter((element) => visible(element) && !window.__visibleBefore.has(element) && ownText(element)),
     ...window.__speechRecorder.changes().filter(visible),
   ])].filter((element) => !button.contains(element) && !element.contains(button) && element.innerText?.trim().length > 2 && element.innerText.length < 600);
   const end = performance.now() + 1500;
@@ -225,11 +227,11 @@ async function readSubmission(button) {
   const named = fields.some((field) => {
     const labels = [...field.labels ?? []].map((label) => label.textContent).join(" ");
     const around = labels || field.getAttribute("aria-label") || field.placeholder || field.parentElement.innerText || field.name;
-    return (around.toLowerCase().match(/\p{L}{4,}/gu) ?? []).some((word) => !generic.has(word) && words.toLowerCase().includes(word));
+    return (around.toLowerCase().match(/\p{L}{4,}/gu) ?? []).some((word: string) => !generic.has(word) && words.toLowerCase().includes(word));
   });
   const marked = fields.some((field) => field.getAttribute("aria-invalid") === "true");
   return {
-    message, text: words.slice(0, 160), focusMoved, announced: messages.some((element) => element.closest(live) || element.querySelector(live)),
+    message, text: words.slice(0, 160), focusMoved, announced: messages.some((element) => element.closest<HTMLElement>(live) || element.querySelector<HTMLElement>(live)),
     looksLikeError: /error|invalid|required|missing|correct|please|must|cannot|can't/i.test(words), identified: named || marked,
   };
 }
@@ -240,8 +242,8 @@ async function readChange(trigger) {
   const live = "[aria-live]:not([aria-live=off]),[role=status],[role=alert],[role=log],[role=timer],[role=progressbar],[role=meter]";
   await new Promise((resolve) => setTimeout(resolve, 400));
   const changed = (window.__speechRecorder?.changes() ?? []).filter((element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
-    && window.__visibleBefore.has(element) && !trigger.contains(element) && !element.contains(trigger) && !element.closest(live) && !element.querySelector(live)
-    && !element.contains(document.activeElement) && !element.closest("input,textarea,select,[contenteditable],[role=textbox]")
+    && window.__visibleBefore.has(element) && !trigger.contains(element) && !element.contains(trigger) && !element.closest<HTMLElement>(live) && !element.querySelector<HTMLElement>(live)
+    && !element.contains(document.activeElement) && !element.closest<HTMLElement>("input,textarea,select,[contenteditable],[role=textbox]")
     && element.innerText?.trim().length >= 1 && element.innerText.trim().length <= 60);
   const outermost = changed.filter((element) => !changed.some((other) => other !== element && other.contains(element)))[0];
   return outermost ? { element: outermost, text: outermost.innerText.replace(/\s+/g, " ").trim() } : null;
@@ -249,15 +251,15 @@ async function readChange(trigger) {
 
 // Reads a short message that a control showed, such as a toast, and whether anyone would hear it.
 async function readMessage(trigger) {
-  const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-  const ownText = (element) => [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.data.trim());
+  const visible = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const ownText = (element: HTMLElement) => [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.data.trim());
   const live = "[aria-live]:not([aria-live=off]),[role=status],[role=alert],[role=log]";
   const look = () => [...new Set([
-    ...[...document.querySelectorAll("body *")].filter((element) => visible(element) && !window.__visibleBefore.has(element) && ownText(element)),
+    ...[...document.querySelectorAll<HTMLElement>("body *")].filter((element) => visible(element) && !window.__visibleBefore.has(element) && ownText(element)),
     ...(window.__speechRecorder?.changes() ?? []).filter(visible),
   ])].filter((element) => !trigger.contains(element) && !element.contains(trigger) && element.innerText?.trim().length > 2 && element.innerText.length < 200
-    && !element.closest("a,button,input,select,textarea,label,[role=link],[role=button],[role=menuitem],[role=option],[role=tab],[role=menu],[role=listbox],ul,ol,nav")
-    && !element.querySelector("a,button,input,select,textarea"));
+    && !element.closest<HTMLElement>("a,button,input,select,textarea,label,[role=link],[role=button],[role=menuitem],[role=option],[role=tab],[role=menu],[role=listbox],ul,ol,nav")
+    && !element.querySelector<HTMLElement>("a,button,input,select,textarea"));
   // A control that says it opens something (a menu, a disclosure) is not showing a message.
   if (trigger.hasAttribute("aria-expanded") || trigger.hasAttribute("aria-controls") || trigger.hasAttribute("aria-haspopup")) return null;
   const end = performance.now() + 1200;
@@ -271,35 +273,35 @@ async function readMessage(trigger) {
   const active = document.activeElement;
   return {
     message, seenAt: performance.now(), text: message.innerText.replace(/\s+/g, " ").trim().slice(0, 120),
-    announced: Boolean(message.closest(live) || message.querySelector(live)), focusMoved: message.contains(active),
+    announced: Boolean(message.closest<HTMLElement>(live) || message.querySelector<HTMLElement>(live)), focusMoved: message.contains(active),
   };
 }
 
 const focusable = "a[href],button:not(:disabled),input:not([type=hidden],:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex^='-'])";
 
 // Dialog rules: focus stays inside, Escape closes, and focus goes back to the trigger.
-async function checkDialog(page, panel, trigger, opener, report) {
-  const where = () => panel.evaluate((element) => {
+async function checkDialog(page: Page, panel, trigger, opener, report: Run) {
+  const where = () => panel.evaluate((element: HTMLElement) => {
     const active = document.activeElement;
     return element.contains(active) ? "inside" : !active || active === document.body ? "browser" : "outside";
   });
-  const start = await panel.evaluate((element, selector) => {
-    const first = [...element.querySelectorAll(selector)].find((item) => item.checkVisibility({ visibilityProperty: true }));
-    return { total: element.querySelectorAll(selector).length, first: !first || document.activeElement === first, inside: element.contains(document.activeElement) };
+  const start = await panel.evaluate((element: HTMLElement, selector: string) => {
+    const first = [...element.querySelectorAll<HTMLElement>(selector)].find((item) => item.checkVisibility({ visibilityProperty: true }));
+    return { total: element.querySelectorAll<HTMLElement>(selector).length, first: !first || document.activeElement === first, inside: element.contains(document.activeElement) };
   }, focusable);
   if (start.inside && !start.first) await report("kb-first-focus", panel, `${opener} opens a dialog, but focus skips its first control.`);
-  if (!start.inside) await panel.evaluate((element, selector) => element.querySelector(selector)?.focus(), focusable);
+  if (!start.inside) await panel.evaluate((element: HTMLElement, selector: string) => element.querySelector<HTMLElement>(selector)?.focus(), focusable);
   for (let press = 0; press < Math.min(start.total + 2, 30); press++) {
     await page.keyboard.press("Tab");
     // Going through the browser's own buttons is how a native dialog behaves.
     if (await where() === "outside") {
       await report("kb-focus-escapes", panel, `Tab moves from the dialog opened by ${opener} to the page behind it.`);
-      await panel.evaluate((element, selector) => element.querySelector(selector)?.focus(), focusable);
+      await panel.evaluate((element: HTMLElement, selector: string) => element.querySelector<HTMLElement>(selector)?.focus(), focusable);
       break;
     }
   }
-  if (await where() !== "inside") await panel.evaluate((element, selector) => element.querySelector(selector)?.focus(), focusable);
-  const closed = () => panel.evaluate(async (element) => {
+  if (await where() !== "inside") await panel.evaluate((element: HTMLElement, selector: string) => element.querySelector<HTMLElement>(selector)?.focus(), focusable);
+  const closed = () => panel.evaluate(async (element: HTMLElement) => {
     const end = performance.now() + 800;
     while (element.isConnected && element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
       if (performance.now() > end) return false;
@@ -311,14 +313,14 @@ async function checkDialog(page, panel, trigger, opener, report) {
   let how = "Escape";
   if (!await closed()) {
     await report("kb-escape", panel, `Escape does not close the dialog opened by ${opener}.`);
-    const close = await panel.evaluateHandle((element) => [...element.querySelectorAll("button,[role=button]")].find((item) =>
+    const close = await panel.evaluateHandle((element: HTMLElement) => [...element.querySelectorAll<HTMLElement>("button,[role=button]")].find((item) =>
       /^(?:close(?: dialog| window)?|cancel|dismiss|x|×|✕)$/i.test((item.getAttribute("aria-label") || item.innerText || item.title).trim())) ?? null);
     if (!close.asElement()) return;
     await close.asElement().click({ timeout: 1500 }).catch(() => {});
     if (!await closed()) return;
     how = "its close button";
   }
-  const returned = await trigger.evaluate(async (element) => {
+  const returned = await trigger.evaluate(async (element: HTMLElement) => {
     if (!element.isConnected || !element.checkVisibility()) return true;
     for (const end = performance.now() + 700; performance.now() < end;) {
       if (element.contains(document.activeElement)) return true;
@@ -330,10 +332,10 @@ async function checkDialog(page, panel, trigger, opener, report) {
 }
 
 // Finds rows that reveal a control on hover, and checks that focus reveals it too.
-async function checkHoverRows(page, report) {
+async function checkHoverRows(page: Page, report: Run) {
   const rows = await page.evaluateHandle(() => {
     const seen = new Set();
-    return [...document.querySelectorAll("tr,li,[role=row],[class*=row i],[class*=card i]")].filter((row) => {
+    return [...document.querySelectorAll<HTMLElement>("tr,li,[role=row],[class*=row i],[class*=card i]")].filter((row) => {
       const box = row.getBoundingClientRect();
       const key = `${row.localName} ${row.className}`;
       if (box.width < 40 || box.height < 12 || box.height > 400 || seen.has(key) || !row.checkVisibility()) return false;
@@ -348,17 +350,17 @@ async function checkHoverRows(page, report) {
     if (!element) continue;
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.activeElement?.blur());
-    await element.evaluate((node, source) => {
+    await element.evaluate((node, source: string) => {
       const shown = new Function(`return ${source}`)();
-      window.__rowBefore = new Set([...node.querySelectorAll("a,button,[role=button]")].filter(shown));
+      window.__rowBefore = new Set([...node.querySelectorAll<HTMLElement>("a,button,[role=button]")].filter(shown));
     }, visible);
     if (!await element.hover({ timeout: 1000 }).then(() => true, () => false)) continue;
-    const revealed = await element.evaluateHandle(async (node, source) => {
+    const revealed = await element.evaluateHandle(async (node, source: string) => {
       const shown = new Function(`return ${source}`)();
       const end = performance.now() + 350;
       let found;
       do {
-        found = [...node.querySelectorAll("a,button,[role=button]")].find((item) => shown(item) && !window.__rowBefore.has(item));
+        found = [...node.querySelectorAll<HTMLElement>("a,button,[role=button]")].find((item) => shown(item) && !window.__rowBefore.has(item));
         if (!found) await new Promise((resolve) => setTimeout(resolve, 40));
       } while (!found && performance.now() < end);
       return found ?? null;
@@ -368,13 +370,13 @@ async function checkHoverRows(page, report) {
     if (!control) continue;
     const described = await control.evaluate((item) => (item.getAttribute("aria-label") || item.innerText || item.title || "a control").trim());
     await page.mouse.move(0, 0);
-    const works = await element.evaluate(async (node, source) => {
+    const works = await element.evaluate(async (node, source: string) => {
       const shown = new Function(`return ${source}`)();
       const later = () => new Promise((resolve) => setTimeout(resolve, 250));
       await later();
       const name = window.__rowBefore;
-      const appeared = () => [...node.querySelectorAll("a,button,[role=button]")].find((item) => shown(item) && !name.has(item) && item.tabIndex >= 0);
-      for (const target of [...node.querySelectorAll("a[href],button,[tabindex]"), node]) {
+      const appeared = () => [...node.querySelectorAll<HTMLElement>("a,button,[role=button]")].find((item) => shown(item) && !name.has(item) && item.tabIndex >= 0);
+      for (const target of [...node.querySelectorAll<HTMLElement>("a[href],button,[tabindex]"), node]) {
         if (target.tabIndex < 0) continue;
         target.focus();
         if (document.activeElement !== target) continue;
@@ -390,9 +392,9 @@ async function checkHoverRows(page, report) {
 
 // Tooltips: one shown on mouse hover must also show on keyboard focus (WCAG 1.4.13), and be linked to its
 // control so a screen reader reads it there.
-async function checkTooltips(page, report) {
-  const triggers = await page.evaluateHandle(() => [...document.querySelectorAll("[data-tooltip],[data-tippy-content],[data-bs-toggle=tooltip],[data-toggle=tooltip],[data-tip],[class*=tooltip i]:not([role=tooltip]),[aria-describedby]")]
-    .filter((element) => element.checkVisibility() && element.getBoundingClientRect().width > 0 && !element.closest("[role=tooltip]"))
+async function checkTooltips(page: Page, report: Run) {
+  const triggers = await page.evaluateHandle(() => [...document.querySelectorAll<HTMLElement>("[data-tooltip],[data-tippy-content],[data-bs-toggle=tooltip],[data-toggle=tooltip],[data-tip],[class*=tooltip i]:not([role=tooltip]),[aria-describedby]")]
+    .filter((element) => element.checkVisibility() && element.getBoundingClientRect().width > 0 && !element.closest<HTMLElement>("[role=tooltip]"))
     .slice(0, 10));
   const visible = "(item) => item.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && item.getBoundingClientRect().width > 1";
   let checked = 0;
@@ -401,15 +403,15 @@ async function checkTooltips(page, report) {
     if (!trigger) continue;
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.activeElement?.blur());
-    await page.evaluate((source) => {
+    await page.evaluate((source: string) => {
       const shown = new Function(`return ${source}`)();
-      window.__tipBefore = new Set([...document.querySelectorAll("body *")].filter(shown));
+      window.__tipBefore = new Set([...document.querySelectorAll<HTMLElement>("body *")].filter(shown));
     }, visible);
-    const find = () => trigger.evaluateHandle(async (node, source) => {
+    const find = () => trigger.evaluateHandle(async (node, source: string) => {
       const shown = new Function(`return ${source}`)();
       const end = performance.now() + 600;
       do {
-        const tip = [...document.querySelectorAll("[role=tooltip],[class*=tooltip i],[class*=tippy i],[class*=popover i]")]
+        const tip = [...document.querySelectorAll<HTMLElement>("[role=tooltip],[class*=tooltip i],[class*=tippy i],[class*=popover i]")]
           .find((item) => shown(item) && !window.__tipBefore.has(item) && !node.contains(item) && !item.contains(node) && item.innerText.trim());
         if (tip) return tip;
         await new Promise((resolve) => setTimeout(resolve, 50));
@@ -426,13 +428,13 @@ async function checkTooltips(page, report) {
     await onHover.evaluate(async (item) => {
       for (const end = performance.now() + 800; performance.now() < end && item.isConnected && item.checkVisibility();) await new Promise((resolve) => setTimeout(resolve, 50));
     });
-    await page.evaluate((source) => {
+    await page.evaluate((source: string) => {
       const shown = new Function(`return ${source}`)();
-      window.__tipBefore = new Set([...document.querySelectorAll("body *")].filter(shown));
+      window.__tipBefore = new Set([...document.querySelectorAll<HTMLElement>("body *")].filter(shown));
     }, visible);
     const focused = await trigger.evaluate((node) => {
       // The trigger, or the first focusable element inside it, as Tab would reach it.
-      const target = node.tabIndex >= 0 ? node : node.querySelector("a[href],button,input,select,textarea,[tabindex]:not([tabindex^='-'])");
+      const target = node.tabIndex >= 0 ? node : node.querySelector<HTMLElement>("a[href],button,input,select,textarea,[tabindex]:not([tabindex^='-'])");
       target?.focus();
       return Boolean(target) && document.activeElement === target;
     });
@@ -444,7 +446,7 @@ async function checkTooltips(page, report) {
     }
     const tip = onFocus ?? onHover;
     const linked = await trigger.evaluate((node, item) => {
-      const target = node.tabIndex >= 0 ? node : node.querySelector("a[href],button,input,select,textarea,[tabindex]:not([tabindex^='-'])") ?? node;
+      const target = node.tabIndex >= 0 ? node : node.querySelector<HTMLElement>("a[href],button,input,select,textarea,[tabindex]:not([tabindex^='-'])") ?? node;
       const ids = `${target.getAttribute("aria-describedby") ?? ""} ${target.getAttribute("aria-labelledby") ?? ""}`.split(/\s+/).filter(Boolean);
       const said = `${target.getAttribute("aria-label") ?? ""} ${target.title ?? ""}`.toLowerCase();
       return ids.some((id) => { const referenced = document.getElementById(id); return referenced && (referenced === item || referenced.contains(item) || item.contains(referenced)); })
@@ -456,7 +458,7 @@ async function checkTooltips(page, report) {
   return checked;
 }
 
-const describe = (element) => element.evaluate((node) => {
+const describe = (element: HTMLElement) => element.evaluate((node) => {
   const clone = node.cloneNode(false);
   clone.removeAttribute("value");
   const html = clone.outerHTML.slice(0, 1200);
@@ -482,7 +484,7 @@ const describe = (element) => element.evaluate((node) => {
 });
 
 // Runs in its own context. Once armed, nothing the page tries to send or open leaves the browser.
-export async function probeInteractions(browser, { url, ready, submitForms, record, scanOpened = null, storageState, keepCookies = false, denyPermissions = false }) {
+export async function probeInteractions(browser: Browser, { url, ready, submitForms, record, scanOpened = null, storageState, keepCookies = false, denyPermissions = false }) {
   const context = await browser.newContext({ locale: "en-US", storageState, serviceWorkers: "block", acceptDownloads: false });
   const stats = { menus: 0, controls: 0, forms: 0, blocked: 0, untried: 0, failed: 0, opened: 0, inner: 0, alike: 0 };
   let openers = [];
@@ -503,7 +505,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
     });
     await context.routeWebSocket(/.*/, (socket) => {
       const server = socket.connectToServer();
-      socket.onMessage((message) => { if (armed) stats.blocked++; else server.send(message); });
+      socket.onMessage((message: string) => { if (armed) stats.blocked++; else server.send(message); });
     });
     await watchStatusMessages(page);
     const open = async () => {
@@ -518,7 +520,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
       await page.evaluate(axe.source);
       armed = true;
     };
-    const report = async (rule, element, summary, options = {}) =>
+    const report = async (rule: string, element: HTMLElement, summary: string, options = {}) =>
       record(page, { rule, summary, count: 1, frame: page.mainFrame(), ...await describe(element), ...options });
     // The control a press finding came from, and the message it showed, so the screen reader pass can press it
     // again and listen (src/heard-press.ts). Only controls on the page itself, not inside a frame or an opened panel.
@@ -557,8 +559,8 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
       const trigger = await pick(page, "menus", index);
       if (!trigger) continue;
       stats.menus++;
-      const opened = async () => trigger.evaluate(async (element) => {
-        const menu = element.parentElement.querySelector("ul,ol,[role=menu]");
+      const opened = async () => trigger.evaluate(async (element: HTMLElement) => {
+        const menu = element.parentElement.querySelector<HTMLElement>("ul,ol,[role=menu]");
         const end = performance.now() + 500;
         while (!menu.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
           if (performance.now() > end) return false;
@@ -572,10 +574,10 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
         await trigger.hover({ timeout: 1500 }).catch(() => {});
         shown = await opened();
       }
-      if (shown && !await trigger.evaluate((element) => element.hasAttribute("aria-expanded"))) silent.push(await describe(trigger));
+      if (shown && !await trigger.evaluate((element: HTMLElement) => element.hasAttribute("aria-expanded"))) silent.push(await describe(trigger));
       if (shown) {
-        const name = await trigger.evaluate((element) => (element.getAttribute("aria-label") || element.innerText || "a menu").replace(/\s+/g, " ").trim().slice(0, 60));
-        await examine(name, await trigger.evaluateHandle((element) => element.parentElement.querySelector("ul,ol,[role=menu]")));
+        const name = await trigger.evaluate((element: HTMLElement) => (element.getAttribute("aria-label") || element.innerText || "a menu").replace(/\s+/g, " ").trim().slice(0, 60));
+        await examine(name, await trigger.evaluateHandle((element: HTMLElement) => element.parentElement.querySelector<HTMLElement>("ul,ol,[role=menu]")));
       }
     }
     if (silent.length) {
@@ -601,7 +603,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
         for (const end = performance.now() + 200; performance.now() < end;) {
           const active = document.activeElement;
           if (active && active !== document.body) return `moved focus to ${active.localName}${active.id ? `#${active.id}` : ""}`;
-          if ([...document.querySelectorAll("dialog,[role=dialog]")].some((item) => item.checkVisibility() && !window.__visibleBefore.has(item))) return "opened a dialog";
+          if ([...document.querySelectorAll<HTMLElement>("dialog,[role=dialog]")].some((item) => item.checkVisibility() && !window.__visibleBefore.has(item))) return "opened a dialog";
           await new Promise((resolve) => setTimeout(resolve, 30));
         }
         return null;
@@ -624,7 +626,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
         for (const end = performance.now() + 200; performance.now() < end;) {
           const active = document.activeElement;
           if (active && active !== document.body) return `moved focus to ${active.localName}${active.id ? `#${active.id}` : ""}`;
-          if ([...document.querySelectorAll("dialog,[role=dialog]")].some((item) => item.checkVisibility() && !window.__visibleBefore.has(item))) return "opened a dialog";
+          if ([...document.querySelectorAll<HTMLElement>("dialog,[role=dialog]")].some((item) => item.checkVisibility() && !window.__visibleBefore.has(item))) return "opened a dialog";
           await new Promise((resolve) => setTimeout(resolve, 30));
         }
         return null;
@@ -647,7 +649,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
       const before = page.url();
       const titleBefore = await page.title();
       await page.evaluate(remember);
-      const own = await trigger.evaluate((element) => {
+      const own = await trigger.evaluate((element: HTMLElement) => {
         const name = (element.getAttribute("aria-label") || element.innerText || element.title || "").replace(/\s+/g, " ").trim().slice(0, 60);
         return name ? `"${name}"` : `an unnamed ${element.localName}${element.classList.length ? ` (.${[...element.classList].join(".")})` : ""}`;
       });
@@ -664,7 +666,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
       const overlay = await page.evaluateHandle(findOverlay);
       const state = await overlay.evaluate((found) => found && { modal: found.modal, certain: found.certain, hasRole: found.hasRole, focused: found.focused });
       // Scan before the dialog checks, because those close it again.
-      const bare = (words) => words.replace(/^"(.*)"$/, "$1");
+      const bare = (words: string[]) => words.replace(/^"(.*)"$/, "$1");
       const revealed = page.url() === before && await examine(parentName ? `${bare(own)}, inside ${bare(parentName)}` : bare(own));
       const inner = wide && !parentName && revealed ? await count(page, "triggers", wide, true) : 0;
       if (state) {
@@ -682,7 +684,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
           dialogs.add(seen);
           await checkDialog(page, panel, trigger, opener, report);
         }
-        if (!state.modal && !await trigger.evaluate((element) => element.hasAttribute("aria-expanded"))) {
+        if (!state.modal && !await trigger.evaluate((element: HTMLElement) => element.hasAttribute("aria-expanded"))) {
           await report("sr-opened-silently", trigger, `${opener} opens a panel, but has no aria-expanded.`, await pressedBy(trigger));
         }
       }
@@ -700,15 +702,15 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
         const landed = await page.evaluate(async () => {
           await new Promise((resolve) => setTimeout(resolve, 500));
           const active = document.activeElement;
-          const onContent = active && active !== document.body && (active.matches("h1,h2,[role=heading],main,[role=main]") || active.closest("main,[role=main]") === active || active.tabIndex === -1);
+          const onContent = active && active !== document.body && (active.matches("h1,h2,[role=heading],main,[role=main]") || active.closest<HTMLElement>("main,[role=main]") === active || active.tabIndex === -1);
           const live = "[aria-live]:not([aria-live=off]),[role=status],[role=alert]";
-          const told = (window.__speechRecorder?.changes() ?? []).some((element) => element.closest(live));
+          const told = (window.__speechRecorder?.changes() ?? []).some((element) => element.closest<HTMLElement>(live));
           // Some frameworks (Next.js) announce the new page from a live region inside a shadow root,
           // which the recorder cannot see, so a filled live region there counts as announced.
           const roots = [];
-          const walk = (root) => { for (const element of root.querySelectorAll("*")) if (element.shadowRoot) { roots.push(element.shadowRoot); walk(element.shadowRoot); } };
+          const walk = (root) => { for (const element of root.querySelectorAll<HTMLElement>("*")) if (element.shadowRoot) { roots.push(element.shadowRoot); walk(element.shadowRoot); } };
           walk(document);
-          const shadowTold = roots.some((root) => [...root.querySelectorAll(live)].some((region) => region.textContent.trim()));
+          const shadowTold = roots.some((root) => [...root.querySelectorAll<HTMLElement>(live)].some((region) => region.textContent.trim()));
           return onContent || told || shadowTold;
         });
         if (!landed) await report("sr-route-focus", trigger, `${label} changed the page to ${new URL(page.url()).pathname} without loading a new page, but focus did not move to the new content and nothing was announced.`);
@@ -722,19 +724,19 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
       // A message such as a toast must reach a screen reader too: a live region, or focus moved to it.
       // Revealed content only rules this out when it is a panel with controls, not a toast.
       const panelShown = revealed && await page.evaluate(() => (window.__opened ?? []).some((item) =>
-        item.matches("a,button,input,select,textarea,[role=menuitem],[role=option]") || item.querySelector("a,button,input,select,textarea,[role=menuitem],[role=option]")));
+        item.matches("a,button,input,select,textarea,[role=menuitem],[role=option]") || item.querySelector<HTMLElement>("a,button,input,select,textarea,[role=menuitem],[role=option]")));
       // What a press showed in place: a panel (a section, a custom dropdown, a menu) or content that replaced
       // other content (a tab). Neither is a message.
       const shown = revealed ? await page.evaluate((element) => {
         const visible = (item) => item.checkVisibility({ visibilityProperty: true, opacityProperty: true });
         const replaced = (window.__visibleList ?? []).some((item) => item.isConnected && !visible(item) && !element.contains(item) && item.innerText?.trim());
         const opened = window.__opened ?? [];
-        const leaves = opened.reduce((total, item) => total + (item.children.length ? [...item.querySelectorAll("*")].filter((child) => !child.children.length && child.innerText?.trim()).length : 1), 0);
-        const panel = leaves >= 2 || opened.some((item) => item.matches("a,button,input,select,textarea,[role]") || item.querySelector("a,button,input,select,textarea,[role]"));
+        const leaves = opened.reduce((total, item) => total + (item.children.length ? [...item.querySelectorAll<HTMLElement>("*")].filter((child) => !child.children.length && child.innerText?.trim()).length : 1), 0);
+        const panel = leaves >= 2 || opened.some((item) => item.matches("a,button,input,select,textarea,[role]") || item.querySelector<HTMLElement>("a,button,input,select,textarea,[role]"));
         return { panel, replaced };
       }, trigger).catch(() => ({})) : {};
       // Content shown in place must say it is open: aria-expanded on what opened it. Tabs are left to their own rules.
-      if (!state && shown.panel && !shown.replaced && page.url() === before && await trigger.evaluate((element) => element.isConnected
+      if (!state && shown.panel && !shown.replaced && page.url() === before && await trigger.evaluate((element: HTMLElement) => element.isConnected
         && !element.hasAttribute("aria-expanded") && !element.matches("[role=tab],[role=option],[role=menuitem],[role=radio],summary")).catch(() => false)) {
         await report("sr-opened-silently", trigger, `${label} shows more content, but has no aria-expanded, so a screen reader does not say that it opened.`, await pressedBy(trigger));
       }
@@ -746,7 +748,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
         }
         if (note && !note.focusMoved) {
           // How long the message stays. People who read slowly, or use a magnifier, need time to find it.
-          const seconds = await shown.evaluate(async (found, limit) => {
+          const seconds = await shown.evaluate(async (found, limit: number) => {
             const start = found.seenAt;
             // A live region usually stays in the page and is only emptied, so the message is gone once its text is.
             const gone = () => !found.message.isConnected || !found.message.checkVisibility({ visibilityProperty: true, opacityProperty: true })
@@ -765,7 +767,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
         }
       }
       // A control that removes itself must hand focus on.
-      const lost = !state && page.url() === before && await trigger.evaluate((element) =>
+      const lost = !state && page.url() === before && await trigger.evaluate((element: HTMLElement) =>
         (!element.isConnected || !element.checkVisibility()) && (!document.activeElement || document.activeElement === document.body));
       // A mouse click can lose focus where the keyboard does not, so only a repeat from the keyboard counts.
       let confirmed = false;
@@ -775,7 +777,7 @@ export async function probeInteractions(browser, { url, ready, submitForms, reco
         if (again) {
           await again.focus();
           await page.keyboard.press("Enter");
-          confirmed = await again.evaluate(async (element) => {
+          confirmed = await again.evaluate(async (element: HTMLElement) => {
             for (const end = performance.now() + 1200; performance.now() < end;) {
               await new Promise((resolve) => setTimeout(resolve, 50));
               if (document.activeElement && document.activeElement !== document.body && document.activeElement !== element) return false;

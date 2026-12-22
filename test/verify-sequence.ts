@@ -9,6 +9,7 @@ import { createAuditSession, runAudit } from "../src/audit.ts";
 import { decodePng } from "../src/png.ts";
 import { evidenceBundle } from "../src/bundle.ts";
 import { defaultCoverage } from "../src/checkpoints.ts";
+import type { Check, NavStep, Run, Step } from "../src/types.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "vision-cli-"));
 const tool = join(folder, "fake-vision");
@@ -45,12 +46,12 @@ try {
   const control = await runAudit({ "browser-only": true, fault: "control", report: "results/sequence-control.json", vision: true }, session);
   try {
     for (const { report, reportPath } of [healthy, control]) {
-      assert.ok(report.navigation.every((step) => step.context), "every step records where focus was");
-      assert.ok(report.navigation.every((step) => step.screenshot), "with vision on, every step has a viewport screenshot");
+      assert.ok(report.navigation.every((step: NavStep) => step.context), "every step records where focus was");
+      assert.ok(report.navigation.every((step: NavStep) => step.screenshot), "with vision on, every step has a viewport screenshot");
       assert.ok(report.focusMap?.length, `the report has a focus order map: ${report.errors.join("; ")}`);
       const map = decodePng(await readFile(join(dirname(reportPath), report.focusMap[0].image)));
       assert.ok(map.height >= 600, "the map is a full-page image");
-      assert.ok(report.navigation.filter((step) => step.mapBox).length >= 3, "focused steps have a place on the map");
+      assert.ok(report.navigation.filter((step: NavStep) => step.mapBox).length >= 3, "focused steps have a place on the map");
       assert.equal(report.vision.model, "Claude Code CLI");
       assert.equal(report.vision.failedRequests, 0);
       assert.ok(report.vision.steps >= 3 && report.vision.requests === Math.ceil(report.vision.steps / 4), "steps are sent in batches of four");
@@ -59,16 +60,16 @@ try {
       const zip = await JSZip.loadAsync(await evidenceBundle([{ run: report, source: reportPath }]));
       assert.ok(zip.file(/^maps\/run-1-focus-map-1\.png$/).length, "the download holds the map");
     }
-    const kinds = (report) => report.checks.filter((check) => check.rule).map((check) => check.id);
+    const kinds = (report: Run) => report.checks.filter((check: Check) => check.rule).map((check: Check) => check.id);
     assert.ok(!kinds(healthy.report).includes("sequence-label-in-name"), "the healthy page has no label mismatch");
     assert.ok(!kinds(healthy.report).includes("ai-vision-label"));
-    const mismatch = control.report.checks.find((check) => check.id === "sequence-label-in-name");
+    const mismatch = control.report.checks.find((check: Check) => check.id === "sequence-label-in-name");
     assert.ok(mismatch, "the fault that renames the checkbox is caught from the page");
     assert.match(mismatch.summary, /Shortlisted only.*Miscellaneous option/);
     assert.equal(mismatch.result, "needs-review");
     assert.ok(kinds(control.report).includes("ai-vision-label"), "the vision check reports it too");
     assert.ok(!kinds(healthy.report).includes("sequence-direction"), "the sample journey moves in reading order");
-    assert.deepEqual(defaultCoverage.map((id) => healthy.report.checkpoints.find((entry) => entry.id === id).result), ["pass", "blocked", "blocked"], "advisory findings change no verdict");
+    assert.deepEqual(defaultCoverage.map((id) => healthy.report.checkpoints.find((entry: string) => entry.id === id).result), ["pass", "blocked", "blocked"], "advisory findings change no verdict");
     // A second vision run on the same images is answered from the cache.
     const before = (await readFile(log, "utf8")).split("\n").filter(Boolean).length;
     const again = await runAudit({ "browser-only": true, report: "results/sequence-healthy-again.json", vision: true }, session);

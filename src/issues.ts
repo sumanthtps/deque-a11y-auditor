@@ -1,3 +1,4 @@
+import type { Check, NavStep, Step } from "./types.ts";
 // Turns the findings of every page and reader run into issues: each problem once, with every place it was found.
 //   1. One element found by several checks (axe-core, the screen reader scan, VoiceOver or NVDA, an AI check) for
 //      the same checkpoint is one place. The other checks' words stay with it as "Also found".
@@ -18,7 +19,7 @@ const hidden = (value) => value == null || value === "Restricted evidence";
 
 // Markup with the parts that differ between copies of one component taken out: ids and references, addresses,
 // data attributes, inline styles, numbers, and text.
-export function markupPattern(html) {
+export function markupPattern(html: string) {
   if (hidden(html)) return "";
   return String(html)
     .replace(/\s(?:id|for|href|src|srcset|style|name|value|title|alt|placeholder|aria-(?:labelledby|describedby|controls|owns|activedescendant|label)|data-[\w-]+)="[^"]*"/gi, "")
@@ -29,7 +30,7 @@ export function markupPattern(html) {
 }
 
 // The places a finding covers: a grouped finding (12 SVG elements) counts each element.
-const placesIn = (check) => Math.max(1, Number(check.count) || 1);
+const placesIn = (check: Check) => Math.max(1, Number(check.count) || 1);
 
 function better(a, b) {
   return rank(results, a.check.result) - rank(results, b.check.result)
@@ -41,7 +42,7 @@ function better(a, b) {
 export function issueList(entries) {
   const found = [];
   for (const [runIndex, { run, source }] of entries.entries()) {
-    const steps = new Map((run.navigation ?? []).map((step) => [step.number, step]));
+    const steps = new Map((run.navigation ?? []).map((step: NavStep) => [step.number, step]));
     const page = run.page ?? run.case;
     for (const check of run.checks ?? []) {
       if (!check.rule) continue;
@@ -124,7 +125,7 @@ export function issueList(entries) {
 
 // Totals for the summary at the top of the report.
 export function issueTotals(issues) {
-  const by = (key, values) => Object.fromEntries(values.map((value) => [value, issues.filter((issue) => issue[key] === value).length]));
+  const by = (key: string, values) => Object.fromEntries(values.map((value) => [value, issues.filter((issue) => issue[key] === value).length]));
   return {
     issues: issues.length,
     places: issues.reduce((total, issue) => total + issue.count, 0),

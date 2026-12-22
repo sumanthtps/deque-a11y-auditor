@@ -4,8 +4,9 @@ import { chromium } from "playwright";
 import { contentItems, findJumps } from "../src/order.ts";
 import { readPage, readingFindings, silentItems } from "../src/reading-order.ts";
 import { createReader, parseCursor } from "../src/screen-readers.ts";
+import { messageOf } from "../src/files.ts";
 
-const item = (text, left, top, width = 100, height = 20, more = {}) => ({ text, phrase: text, box: { left, top, right: left + width, bottom: top + height }, ...more });
+const item = (text: string, left, top, width = 100, height = 20, more = {}) => ({ text, phrase: text, box: { left, top, right: left + width, bottom: top + height }, ...more });
 const jumps = (items) => findJumps(items).map(({ item: { text } }) => text);
 assert.deepEqual(jumps([item("Moisturise", 800, 100), item("Exfoliate", 400, 100), item("Cleanse", 0, 100)]), ["Exfoliate", "Cleanse"]);
 assert.deepEqual(jumps([item("Step two", 0, 200), item("Step one", 0, 100)]), ["Step one"]);
@@ -24,7 +25,7 @@ assert.equal(parseCursor("x\u001f\u001f\u001fMacintosh HD:Applications:Google Ch
 // Reading stops as soon as another app is in front.
 const stray = { clearSpokenPhraseLog() {}, async cursorNext() {}, async cursorItem() { return { text: "Private window", phrase: "", app: "Notes", box: null }; } };
 const blank = { evaluate: async () => {}, bringToFront: async () => {}, locator: () => ({ focus: async () => {} }) };
-await assert.rejects(readPage(blank, stray), (error) => /nothing it read was saved/.test(error.message) && !error.message.includes("Private"));
+await assert.rejects(readPage(blank, stray), (error) => /nothing it read was saved/.test(messageOf(error)) && !messageOf(error).includes("Private"));
 
 const silent = await chromium.launch();
 try {
@@ -35,7 +36,7 @@ try {
   await page.evaluate(axe.source);
   const find = (spoken, whole) => page.evaluate(([source, list, all]) => {
     window.__readElements = list.map(([id]) => document.getElementById(id));
-    return new Function(`return (${source})`)()({ heard: list.map(([, text], index) => ({ index, text })), whole: all })
+    return new Function(`return (${source})`)()({ heard: list.map(([, text], index: number) => ({ index, text })), whole: all })
       .map(({ kind, index, hidden }) => `${kind} ${window.__readElements[index].id}${hidden ? " hidden" : ""}`);
   }, [silentItems.toString(), spoken, whole]);
   const spoken = [["a", "Start"], ["b", "Read the"], ["policy", "policy link"], ["b", "before you begin"], ["inbox", "Inbox button"], ["blank", "button"], ["save", "Save button"], ["d", "End"]];
@@ -56,7 +57,7 @@ if (native) {
   const reader = await createReader(process.platform, "applescript");
   const positions = reader.positions !== false;
   const browser = await chromium.launch({ headless: false });
-  const step = (text, style = "") => `<div style="${style}">${text}</div>`;
+  const step = (text: string, style = "") => `<div style="${style}">${text}</div>`;
   const pages = {
     faulty: ["Moisturise", "Exfoliate", "Cleanse"].map((text) => step(text, "float:right;width:33%")).join("") + '<p style="clear:both" aria-hidden="true">Ten minutes remaining</p><div aria-hidden="true"><button>Mute</button></div><button style="width:40px;height:24px"></button><p>The end</p>',
     corrected: `<div style="display:flex">${["Cleanse", "Exfoliate", "Moisturise"].map((text) => step(text, "width:33%")).join("")}</div><p>Ten minutes remaining</p><button>Mute</button><button>Inbox <span>3</span></button><p>The end</p>`,

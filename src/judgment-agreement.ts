@@ -16,11 +16,13 @@ import { resolveAi } from "./ai-models.ts";
 import { judge, judgmentItems } from "./ai-judgment.ts";
 import { serveAct } from "./act-gate.ts";
 import { serveFolder } from "./aria-at.ts";
+import type { Page } from "playwright";
+import { messageOf } from "./files.ts";
 
 // The ACT rules that ask the same question as each check.
 export const actJudgment = { qt1vmo: "image", "5effbb": "link", b49b2e: "heading", cc0f0a: "label" };
 
-export function pageVerdict(results, kind, minConfidence = 0.6) {
+export function pageVerdict(results, kind: string, minConfidence = 0.6) {
   const mine = results.filter(({ item }) => item.kind === kind);
   if (!mine.length) return null;
   // A page fails when any item confidently fails; it is unknown only when nothing fails and some are unsure.
@@ -65,7 +67,7 @@ async function main() {
   const own = fileURLToPath(new URL("../fixtures/judgment/", import.meta.url));
   const manifest = JSON.parse(await readFile(join(own, "manifest.json"), "utf8"));
   const ownServer = await serveFolder(own);
-  for (const entry of manifest.pages.filter((page) => vision || page.kind !== "image")) pages.push({ source: "practice", name: entry.page, kind: entry.kind, expected: entry.expected, url: new URL(entry.page, ownServer.url).href });
+  for (const entry of manifest.pages.filter((page: Page) => vision || page.kind !== "image")) pages.push({ source: "practice", name: entry.page, kind: entry.kind, expected: entry.expected, url: new URL(entry.page, ownServer.url).href });
   let actServer = null;
   if (values.act) {
     actServer = await serveAct(values.act);
@@ -93,7 +95,7 @@ async function main() {
           note = results.map(({ item, verdict: answer, error }) => `"${item.name}": ${error ? `error ${error}` : answer ? `${answer.descriptive} (${answer.confidence}) ${answer.problem}` : "no answer"}`).join("; ").slice(0, 300);
         }
       } catch (error) {
-        note = `error: ${error.message.slice(0, 200)}`;
+        note = `error: ${messageOf(error).slice(0, 200)}`;
       } finally {
         await page.close();
       }

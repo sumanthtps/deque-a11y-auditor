@@ -10,6 +10,9 @@
 //                       with a real screen reader, so that the reader never hears them.
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, relative, sep } from "node:path";
+import type { Page } from "playwright";
+import type { Check, NavStep, Run, Step } from "./types.ts";
+import { messageOf } from "./files.ts";
 
 const sizes = { small: { width: 640, height: 360 }, medium: { width: 960, height: 540 }, large: { width: 1280, height: 720 } };
 const modes = ["off", "failures", "all"];
@@ -37,7 +40,7 @@ export function videoSettings(env = process.env, flags = {}) {
   };
 }
 
-export const clock = (ms) => {
+export const clock = (ms: number) => {
   const total = Math.max(0, ms);
   const hours = Math.floor(total / 3600000);
   const minutes = Math.floor(total / 60000) % 60;
@@ -45,26 +48,26 @@ export const clock = (ms) => {
   const millis = Math.floor(total % 1000);
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
 };
-export const shortClock = (ms) => {
+export const shortClock = (ms: number) => {
   const seconds = Math.floor(Math.max(0, ms) / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
 // WebVTT text: a cue can't hold a blank line or the "-->" arrow, and &, < and > are markup.
-const cueText = (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/--&gt;/g, "→").replace(/\r?\n\s*\r?\n/g, "\n").trim() || " ";
+const cueText = (text: string) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/--&gt;/g, "→").replace(/\r?\n\s*\r?\n/g, "\n").trim() || " ";
 
 export function webVtt(cues) {
-  return `WEBVTT\n\n${cues.filter((cue) => cue.end > cue.start).map((cue, index) => `${index + 1}\n${clock(cue.start)} --> ${clock(cue.end)}\n${cueText(cue.text)}\n`).join("\n")}`;
+  return `WEBVTT\n\n${cues.filter((cue) => cue.end > cue.start).map((cue, index: number) => `${index + 1}\n${clock(cue.start)} --> ${clock(cue.end)}\n${cueText(cue.text)}\n`).join("\n")}`;
 }
 
 // Captions and chapters from the steps of a run: each step from its start to the next one's start.
-export function videoTracks(steps, checks, { length, phases = [] } = {}) {
-  const timed = steps.filter((step) => Number.isFinite(step.videoAt)).sort((a, b) => a.videoAt - b.videoAt);
-  const end = (index) => Math.max(timed[index].videoAt + 500, timed[index + 1]?.videoAt ?? length ?? (timed[index].videoAt + (timed[index].durationMs ?? 2000) + 1500));
-  const at = (number) => checks.filter((check) => check.step === number);
-  const captions = timed.map((step, index) => {
-    const heard = [...new Set(at(step.number).flatMap((check) => check.announcements ?? []).filter(Boolean))];
-    const found = at(step.number).find((check) => check.summary || check.help);
+export function videoTracks(steps: NavStep[], checks: Check[], { length, phases = [] } = {}) {
+  const timed = steps.filter((step: NavStep) => Number.isFinite(step.videoAt)).sort((a, b) => a.videoAt - b.videoAt);
+  const end = (index: number) => Math.max(timed[index].videoAt + 500, timed[index + 1]?.videoAt ?? length ?? (timed[index].videoAt + (timed[index].durationMs ?? 2000) + 1500));
+  const at = (number) => checks.filter((check: Check) => check.step === number);
+  const captions = timed.map((step: NavStep, index: number) => {
+    const heard = [...new Set(at(step.number).flatMap((check: Check) => check.announcements ?? []).filter(Boolean))];
+    const found = at(step.number).find((check: Check) => check.summary || check.help);
     const text = heard.length ? `Heard: ${heard.join(" / ")}`
       : found ? `${found.result === "fail" ? "Failed" : "Found"}: ${found.summary ?? found.help}`
       : step.result === "observed" ? `${step.key} to ${step.after ?? "the next control"}` : `Step ${step.number}, ${step.key}: nothing was heard`;
@@ -74,20 +77,20 @@ export function videoTracks(steps, checks, { length, phases = [] } = {}) {
   const sorted = phases.filter((phase) => Number.isFinite(phase.at)).sort((a, b) => a.at - b.at);
   const chapters = sorted.length
     ? sorted.map((phase, index) => ({ start: phase.at, end: Math.max(phase.at + 500, sorted[index + 1]?.at ?? length ?? phase.at + 2000), text: phase.name }))
-    : timed.map((step, index) => ({ start: step.videoAt, end: end(index), text: `Step ${step.number}: ${step.key}${step.result && !["pass", "observed"].includes(step.result) ? ` (${step.result.replaceAll("-", " ")})` : ""}` }));
+    : timed.map((step: NavStep, index: number) => ({ start: step.videoAt, end: end(index), text: `Step ${step.number}: ${step.key}${step.result && !["pass", "observed"].includes(step.result) ? ` (${step.result.replaceAll("-", " ")})` : ""}` }));
   return { captions, chapters };
 }
 
 // Records one page. `now()` is the time into the video, for marking steps. Overlays are hidden while
 // screenshots are taken, so that they never show in the evidence or the focus map.
-export async function startVideo(page, settings, { file, redact = false, realReader = false, log = () => {} } = {}) {
+export async function startVideo(page: Page, settings, { file, redact = false, realReader = false, log = () => {} } = {}) {
   if (!settings || settings.mode === "off") return null;
   const overlays = settings.overlays === "on" || (settings.overlays === "auto" && !realReader);
   try {
     await mkdir(dirname(file), { recursive: true });
     await page.screencast.start({ path: file, size: settings.size, fps: settings.fps, quality: settings.quality });
   } catch (error) {
-    log(`Video: recording could not start: ${error.message}`);
+    log(`Video: recording could not start: ${messageOf(error)}`);
     return null;
   }
   const started = Date.now();
@@ -100,7 +103,7 @@ export async function startVideo(page, settings, { file, redact = false, realRea
     now: () => Date.now() - started,
     phases: [],
     phase(name) { this.phases.push({ at: Date.now() - started, name }); },
-    async chapter(title, description) {
+    async chapter(title: string, description) {
       if (overlays) await page.screencast.showChapter(title, { description, duration: 900 }).catch(() => {});
     },
     async hidden(work) {
@@ -122,7 +125,7 @@ export async function startVideo(page, settings, { file, redact = false, realRea
 }
 
 // Saves the video's details on the report, or deletes it when only failed runs keep their video.
-export async function finishVideo(recorder, report, reportPath, settings) {
+export async function finishVideo(recorder, report: Run, reportPath, settings) {
   if (!recorder) return;
   const length = await recorder.stop();
   if (recorder.phases.length) report.videoPhases = recorder.phases;

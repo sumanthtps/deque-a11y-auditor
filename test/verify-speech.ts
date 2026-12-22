@@ -72,7 +72,7 @@ const interactRules = ["sr-change-silent", "sr-message-silent", "nav-ambiguous-l
   // AI findings are measured against expert verdicts by src/judgment-agreement.ts instead.
   ...Object.keys(speechRules).filter((rule) => speechRules[rule].ai), "sr-reading-jump", "sr-text-not-read", "sr-control-not-read", "sr-read-without-name", "sr-image-not-read", ...Object.keys(speechRules).filter((rule) => rule.startsWith("kb-")), ...Object.keys(patterns).map((key) => key.split(" ")[0])];
 const browser = await chromium.launch();
-async function scan(query, prepare) {
+async function scan(query: string, prepare) {
   const page = await browser.newPage();
   await watchStatusMessages(page);
   await page.goto(new URL(`../fixtures/speech.html${query}`, import.meta.url).href);
@@ -98,7 +98,7 @@ try {
   };
   // Apps often scroll inside a fixed panel, where most content starts below the window.
   const panel = await scan("", () => {
-    document.querySelector("main").style.cssText = "position:fixed;inset:0 0 auto 0;height:200px;overflow:auto";
+    document.querySelector<HTMLElement>("main").style.cssText = "position:fixed;inset:0 0 auto 0;height:200px;overflow:auto";
   });
   for (const [findings, [rule, selector]] of [bad, panel].flatMap((findings) => Object.entries(expected).map((entry) => [findings, entry]))) {
     const found = findings.filter((finding) => finding.rule === rule);
@@ -111,16 +111,16 @@ try {
 
   const late = await scan("?good", () => {
     document.title = "React App";
-    document.querySelector("#save").addEventListener("click", () => {
+    document.querySelector<HTMLElement>("#save").addEventListener("click", () => {
       const toast = document.createElement("div");
       toast.setAttribute("role", "status");
       toast.textContent = "Link copied";
-      document.querySelector("main").append(toast);
+      document.querySelector<HTMLElement>("main").append(toast);
     });
   });
   const reactPage = await scan("?good", () => {
     document.title = "[INSERT TITLE HERE]";
-    document.querySelector("main").insertAdjacentHTML("beforeend", `<div id="edit" tabindex="0"><b>Edit</b></div>
+    document.querySelector<HTMLElement>("main").insertAdjacentHTML("beforeend", `<div id="edit" tabindex="0"><b>Edit</b></div>
       <div id="wrapper"><button>Real button</button></div><p><img alt="decorative icon" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></p><div class="Card__heading">Round one</div><div class="footer__title">Contact us or <a href="#b">start a trial</a></div>
       <div style="font-size:24px">.<p style="font-size:16px">${"Long body text inside a large container. ".repeat(20)}</p></div>
       <div style="position:relative;width:200px;height:40px;overflow:hidden"><div class="Card__heading" style="position:absolute;left:400px">Hidden slide</div></div>`);
@@ -129,10 +129,10 @@ try {
   assert.deepEqual(reactPage.map(({ rule }) => rule).sort(), ["sr-clickable-no-role", "sr-default-title", "sr-placeholder-alt", "sr-visual-heading"],
     "React handlers count as clickable, except on a wrapper around a real control");
   const changing = await scan("?good", () => {
-    const link = document.querySelector("main a");
+    const link = document.querySelector<HTMLElement>("main a");
     link.innerHTML = '<img alt="icecream.jpg" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">';
     let count = 0;
-    setInterval(() => document.querySelector("main").insertAdjacentHTML("beforeend", `<button>Item ${count++}</button>`), 1);
+    setInterval(() => document.querySelector<HTMLElement>("main").insertAdjacentHTML("beforeend", `<button>Item ${count++}</button>`), 1);
   });
   assert.deepEqual(changing.map(({ rule, checkpoint }) => [rule, checkpoint]), [["sr-placeholder-alt", "1.1.1.a"]],
     "A page that keeps changing must still be scanned, and a linked image is an active image");
@@ -140,7 +140,7 @@ try {
   assert.deepEqual(new Set([...Object.keys(expected), ...late.map(({ rule }) => rule), ...interactRules]), new Set(Object.keys(speechRules)), "Every rule needs a seeded fault");
 
   const single = await browser.newPage();
-  const markup = async (body, lang = "en") => {
+  const markup = async (body: string, lang = "en") => {
     await single.setContent(`<!doctype html><html lang="${lang}"><title>Pattern check</title><main><h1>Pattern</h1>${body}</main></html>`);
     const { findings, skipped } = await scanSpeech(single);
     assert.deepEqual(skipped, []);
@@ -151,7 +151,7 @@ try {
     assert.deepEqual(await markup(faulty, lang), [rule], `${key} must find its fault and nothing else`);
     assert.deepEqual(await markup(corrected), [], `${key} must accept the corrected markup`);
   }
-  const details = async (body) => {
+  const details = async (body: string) => {
     await single.setContent(`<!doctype html><html lang="en"><title>Label check</title><main><h1>Label</h1>${body}</main></html>`);
     const { findings, skipped } = await scanSpeech(single);
     assert.deepEqual(skipped, []);
@@ -184,7 +184,7 @@ try {
   assert.deepEqual(await details('<a href="http://[bad">Broken address</a>'), [], "A malformed address must not stop the scan");
   // A web component that does not display its light children must not stop the scan.
   await single.setContent('<!doctype html><html lang="en"><title>Component</title><main><h1>Component</h1><div id="host"><a href="/x">Unslotted</a></div><button aria-label="Proceed">Submit</button></main></html>');
-  await single.evaluate(() => { document.querySelector("#host").attachShadow({ mode: "open" }).innerHTML = "<p>Shadow content</p>"; });
+  await single.evaluate(() => { document.querySelector<HTMLElement>("#host").attachShadow({ mode: "open" }).innerHTML = "<p>Shadow content</p>"; });
   const component = await scanSpeech(single);
   assert.deepEqual([component.skipped, component.findings.map(({ rule }) => rule)], [[], ["sr-label-in-name"]]);
   // Many small buttons must not make ordinary text look large.
@@ -238,7 +238,7 @@ try {
 
     const sheet = (await XlsxPopulate.fromFileAsync(join(temporary, "out-violations.xlsx"))).sheet("Violations");
     const rows = sheet.usedRange().value();
-    const row = (id) => rows.find(([rule]) => rule === id);
+    const row = (id: string) => rows.find(([rule]) => rule === id);
     assert.deepEqual([row("sr-silent-status")[6], row("sr-silent-status")[20]], ["Yes", "Needs Review"]);
     assert.deepEqual([row("sr-label-in-name")[6], row("sr-label-in-name")[20]], ["No", "Violation"]);
     assert.match(row("sr-label-in-name")[21], /Deque checkpoint 2\.5\.3\.a\nFix\n1\. Remove the aria-label/);

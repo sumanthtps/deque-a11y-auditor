@@ -10,6 +10,8 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { generateJson, mapLimit } from "./ai-models.ts";
+import type { Page } from "playwright";
+import { messageOf } from "./files.ts";
 
 export const judgmentKinds = {
   image: {
@@ -46,22 +48,22 @@ const answerSchema = z.strictObject({ items: z.array(verdictItem) });
 // Runs in the page: every image, link or control, heading, and field label that a person would judge,
 // with the text around it.
 function collect(kinds) {
-  const shown = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+  const shown = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
     && element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().height > 0;
   const clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
-  const name = (element) => clean(window.axe.commons.text.accessibleText(element));
-  const selector = (element) => window.axe.utils.getSelector(element);
-  const around = (element) => clean((element.closest("p,li,td,th,figure,dd,blockquote,label,fieldset") ?? element.parentElement)?.innerText).slice(0, 300);
-  const headingAbove = (element) => {
-    const all = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")].filter((heading) => heading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const name = (element: HTMLElement) => clean(window.axe.commons.text.accessibleText(element));
+  const selector = (element: HTMLElement) => window.axe.utils.getSelector(element);
+  const around = (element: HTMLElement) => clean((element.closest<HTMLElement>("p,li,td,th,figure,dd,blockquote,label,fieldset") ?? element.parentElement)?.innerText).slice(0, 300);
+  const headingAbove = (element: HTMLElement) => {
+    const all = [...document.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,[role=heading]")].filter((heading) => heading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
     return clean(all.at(-1)?.innerText).slice(0, 120);
   };
   window.axe.setup(document);
   const items = [];
   try {
     if (kinds.includes("image")) {
-      for (const element of document.querySelectorAll("img,[role=img],svg[aria-label],input[type=image]")) {
-        if (!shown(element) || element.closest("[aria-hidden=true]")) continue;
+      for (const element of document.querySelectorAll<HTMLElement>("img,[role=img],svg[aria-label],input[type=image]")) {
+        if (!shown(element) || element.closest<HTMLElement>("[aria-hidden=true]")) continue;
         const text = name(element);
         if (!text) continue;
         const box = element.getBoundingClientRect();
@@ -71,15 +73,15 @@ function collect(kinds) {
     }
     if (kinds.includes("link")) {
       // 2.4.4 Link Purpose is about links; buttons are names of controls (4.1.2, 2.4.6).
-      for (const element of document.querySelectorAll("a[href],[role=link]")) {
-        if (!shown(element) || element.closest("[aria-hidden=true]")) continue;
+      for (const element of document.querySelectorAll<HTMLElement>("a[href],[role=link]")) {
+        if (!shown(element) || element.closest<HTMLElement>("[aria-hidden=true]")) continue;
         const text = name(element);
         if (!text) continue;
         items.push({ kind: "link", name: text, href: element.getAttribute("href") ?? "", context: around(element), heading: headingAbove(element), target: selector(element) });
       }
     }
     if (kinds.includes("heading")) {
-      for (const element of document.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")) {
+      for (const element of document.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,[role=heading]")) {
         if (!shown(element)) continue;
         const text = name(element) || clean(element.innerText);
         if (!text) continue;
@@ -90,11 +92,11 @@ function collect(kinds) {
       }
     }
     if (kinds.includes("label")) {
-      for (const element of document.querySelectorAll("input:not([type=hidden],[type=submit],[type=button],[type=image],[type=reset]),select,textarea,[role=textbox],[role=combobox],[role=listbox]")) {
+      for (const element of document.querySelectorAll<HTMLElement>("input:not([type=hidden],[type=submit],[type=button],[type=image],[type=reset]),select,textarea,[role=textbox],[role=combobox],[role=listbox]")) {
         if (!shown(element)) continue;
         const text = name(element);
         if (!text) continue;
-        items.push({ kind: "label", name: text, field: element.getAttribute("type") ?? element.localName, context: clean(element.closest("form,fieldset,section,main")?.innerText).slice(0, 300), target: selector(element) });
+        items.push({ kind: "label", name: text, field: element.getAttribute("type") ?? element.localName, context: clean(element.closest<HTMLElement>("form,fieldset,section,main")?.innerText).slice(0, 300), target: selector(element) });
       }
     }
   } finally {
@@ -103,12 +105,12 @@ function collect(kinds) {
   return items.slice(0, 80);
 }
 
-export async function judgmentItems(page, kinds = Object.keys(judgmentKinds)) {
+export async function judgmentItems(page: Page, kinds = Object.keys(judgmentKinds)) {
   if (!await page.evaluate(() => Boolean(window.axe))) await page.evaluate((await import("axe-core")).default.source);
   return page.evaluate(collect, kinds);
 }
 
-const system = (kind) => [
+const system = (kind: string) => [
   `You review web content for accessibility like an experienced tester. ${judgmentKinds[kind].question}`,
   "Judge each item on its own, in its context. Answer descriptive true when it is fine, false when it fails, or null when you cannot tell.",
   "Give the problem in one sentence (empty when there is none), the evidence you used (what you saw in the context or image), and how sure you are from 0 to 1.",
@@ -140,14 +142,14 @@ export async function judge(items, ai, { page = null, folder = null, batch = 6 }
     }
     const prompt = JSON.stringify({
       note: kind === "image" ? (files.length ? "The image is attached." : "The image could not be captured; judge from the text only and lower your confidence.") : undefined,
-      items: group.map((item, index) => ({ index, ...Object.fromEntries(Object.entries(item).filter(([key]) => !["kind", "target"].includes(key))) })),
+      items: group.map((item, index: number) => ({ index, ...Object.fromEntries(Object.entries(item).filter(([key]) => !["kind", "target"].includes(key))) })),
     });
     try {
       const { items: verdicts } = await generateJson({ model: ai.model, system: system(kind), prompt, schema: answerSchema, images: files, maxOutputTokens: 300 * group.length, timeoutMs: 300_000 });
-      return group.map((item, index) => ({ item, verdict: verdicts.find((verdict) => verdict.index === index) ?? null }));
+      return group.map((item, index: number) => ({ item, verdict: verdicts.find((verdict) => verdict.index === index) ?? null }));
     } catch (error) {
       failed++;
-      return group.map((item) => ({ item, verdict: null, error: error.message.slice(0, 200) }));
+      return group.map((item) => ({ item, verdict: null, error: messageOf(error).slice(0, 200) }));
     }
   });
   return { results: answers.flat(), failed, requests: groups.length };

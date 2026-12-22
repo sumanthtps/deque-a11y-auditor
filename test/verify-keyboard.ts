@@ -9,23 +9,24 @@ import { chromium } from "playwright";
 import { readJson } from "../src/files.ts";
 import { keyboardPass } from "../src/keyboard.ts";
 import { speechRules } from "../src/speech-rules.ts";
+import type { Run } from "../src/types.ts";
 
 const fixture = await readFile(new URL("../fixtures/keyboard.html", import.meta.url));
 const server = createServer((_request, response) => response.writeHead(200, { "Content-Type": "text/html" }).end(fixture));
 await once(server.listen(0, "127.0.0.1"), "listening");
 const base = `http://127.0.0.1:${server.address().port}/`;
 const temporary = await mkdtemp(join(tmpdir(), "deque-keyboard-"));
-async function discover(name, query, ...options) {
+async function discover(name, query: string, ...options) {
   const report = join(temporary, `${name}.json`);
   const child = spawn(process.execPath, ["src/discover.ts", "--url", base + query, "--report", report, "--keep-cookies", ...options], { stdio: "inherit" });
   await once(child, "close");
   return (await readJson(report))[0];
 }
-const keyboard = (run) => run.checks.filter(({ id }) => id.startsWith("kb-"));
+const keyboard = (run: Run) => run.checks.filter(({ id }) => id.startsWith("kb-"));
 const browser = await chromium.launch();
 try {
   const [bad, good, still] = await Promise.all([discover("bad", "", "--interact"), discover("good", "?good", "--interact"), discover("still", "")]);
-  const found = (run) => [...new Set(keyboard(run).map(({ id }) => id))].sort();
+  const found = (run: Run) => [...new Set(keyboard(run).map(({ id }) => id))].sort();
   const passive = ["kb-disabled-stop", "kb-focus-hidden", "kb-focus-order", "kb-no-indicator", "kb-no-key-handler", "kb-not-reachable", "kb-shortcut", "kb-static-stop"];
   // Seeded on the practice site, which npm run selftest checks.
   const practiceSite = ["kb-reflow-order", "kb-skip-link", "kb-no-indicator-forced-colors", "kb-tooltip-focus", "kb-sr-shortcut"];
@@ -37,7 +38,7 @@ try {
   assert.deepEqual(reach.map(({ result, selector }) => [result, selector]).sort(), [["fail", '["#unfocusable"]'], ["needs-review", '["#removed"]']]);
   assert.equal(keyboard(bad).find(({ id }) => id === "kb-no-indicator").selector, '["#plain"]');
 
-  const visit = async (query) => {
+  const visit = async (query: string) => {
     const page = await browser.newPage();
     await page.goto(base + query);
     const result = await keyboardPass(page);

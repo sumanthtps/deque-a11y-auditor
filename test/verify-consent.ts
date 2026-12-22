@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { chromium } from "playwright";
 import { acceptCookies, grantPermissions, mediaArguments, passCookieNotice } from "../src/consent.ts";
 
-const banner = (text, button = "Accept all", extra = "") => `<div id="note" ${extra}><p>${text}</p><button onclick="document.cookie='choice=yes';this.closest('#note').remove()">${button}</button><button>Reject</button></div>`;
+const banner = (text: string, button = "Accept all", extra = "") => `<div id="note" ${extra}><p>${text}</p><button onclick="document.cookie='choice=yes';this.closest('#note').remove()">${button}</button><button>Reject</button></div>`;
 const pages = {
   "/banner": banner("We use cookies to improve this site."),
   "/late": `<script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", ${JSON.stringify(banner("This site uses cookies.", "OK"))}), 900)</script>`,

@@ -1,0 +1,83 @@
+// What the auditor's scripts add to the page's window while they run inside the browser.
+import type axeCore from "axe-core";
+
+declare global {
+  // axe-core in the page, with the internal helpers the speech and reading-order scans use.
+  interface AxeInPage {
+    setup(node?: Element | Document): unknown;
+    teardown(): void;
+    run: typeof axeCore.run;
+    configure: typeof axeCore.configure;
+    utils: {
+      getNodeFromTree(element: Node): unknown;
+      getSelector(element: Element, options?: Record<string, unknown>): string;
+    };
+    commons: {
+      text: {
+        accessibleText(element: Element, options?: Record<string, unknown>): string;
+        sanitize?(text: string): string;
+        visibleVirtual?(node: unknown): string;
+      };
+      dom: {
+        isVisibleToScreenReaders(element: Element): boolean;
+        isFocusable(element: Element): boolean;
+        [helper: string]: unknown;
+      };
+      aria: {
+        getRole(element: Element, options?: Record<string, unknown>): string | null;
+        getRoleType(role: string | Element | null): string | null;
+        [helper: string]: unknown;
+      };
+    };
+  }
+
+  interface SpeechRecorder {
+    start(): void;
+    changes(): Element[];
+    reset(): void;
+    clickable(element: Element): boolean;
+    typed(element: Element): boolean;
+    existed(region: Element): boolean;
+  }
+
+  interface GuidepupVirtualBundle {
+    virtual: {
+      start(options: { container: Element; displayCursor?: boolean }): Promise<void>;
+      stop(): Promise<void>;
+      clearSpokenPhraseLog(): Promise<void>;
+      spokenPhraseLog(): Promise<string[]>;
+      [command: string]: unknown;
+    };
+  }
+
+  interface Window {
+    axe: AxeInPage;
+    __speechRecorder: SpeechRecorder;
+    // keyboard.ts: the Tab walk's helpers and the stops it has seen.
+    __keyboard: {
+      stops: Element[];
+      look(element: Element): unknown;
+      textOf(element: Element): string;
+      stop(selector?: string): Promise<unknown>;
+      [helper: string]: unknown;
+    };
+    __guidepupVirtual: GuidepupVirtualBundle;
+    __guidepupVirtualStarted?: boolean;
+    __virtualFocusMark?: Element | null;
+    // interact.ts: what was visible before a press, to find what the press opened.
+    __visibleList: Element[];
+    __visibleBefore: WeakSet<Element>;
+    __opened: Element[];
+    __tipBefore: Set<Element>;
+    __rowBefore: Set<Element>;
+    // explorer.ts: ids for the elements an exploration has seen.
+    __explorerIds?: WeakMap<Element, number>;
+    __explorerNext?: number;
+    __explorerElements?: Map<number, Element>;
+    __explorerSnapshot(): unknown;
+    // Test helpers (test/verify-reading-order.ts).
+    __readElements: (Element | null)[];
+  }
+}
+
+export {};

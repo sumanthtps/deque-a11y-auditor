@@ -3,6 +3,7 @@
 // a button that lost its name or a heading that changed level.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { Page } from "playwright";
 
 // Lines removed and added, in order, from a longest-common-subsequence walk.
 export function lineDiff(before, after) {
@@ -23,12 +24,12 @@ export function lineDiff(before, after) {
   return lines;
 }
 
-export async function ariaTree(page) {
+export async function ariaTree(page: Page) {
   return (await page.locator("body").ariaSnapshot({ timeout: 10000 })).trim();
 }
 
 // Compares the page with the saved tree. The first run saves it; update replaces it.
-export async function checkAriaSnapshot(page, file, { update = false } = {}) {
+export async function checkAriaSnapshot(page: Page, file: string, { update = false } = {}) {
   // Git on Windows can check the file out with CRLF line endings, so both sides use LF.
   const now = (await ariaTree(page)).replace(/\r\n/g, "\n");
   const saved = await readFile(file, "utf8").then((text) => text.replace(/\r\n/g, "\n").trim(), () => null);

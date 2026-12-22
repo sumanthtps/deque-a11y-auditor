@@ -2,7 +2,7 @@ import "./env.ts";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
-import { supportedUrl, writeJson } from "./files.ts";
+import { messageOf, supportedUrl, writeJson } from "./files.ts";
 
 let browser;
 let input;
@@ -26,7 +26,7 @@ try {
   const path = await writeJson(values.output, await context.storageState({ indexedDB: true }), 0o600);
   console.log(`Saved browser session to ${path}`);
 } catch (error) {
-  console.error(error.message);
+  console.error(messageOf(error));
   process.exitCode = 2;
 } finally {
   input?.close();

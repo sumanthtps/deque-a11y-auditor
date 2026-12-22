@@ -2,24 +2,25 @@
 // page's headings, links, form fields, and landmarks out of context. This builds the same lists from
 // the accessibility tree and flags entries that make no sense on their own.
 import axe from "axe-core";
+import type { Page } from "playwright";
 
-export async function quickNavLists(page) {
+export async function quickNavLists(page: Page) {
   await page.evaluate(axe.source);
   return page.evaluate(() => {
     window.axe.setup(document);
-    const shown = (element) => element.checkVisibility({ visibilityProperty: true }) || element.matches("[role=heading]");
-    const name = (element) => window.axe.commons.text.accessibleText(element).replace(/\s+/g, " ").trim();
-    const role = (element) => window.axe.commons.aria.getRole(element);
-    const exposed = (element) => !element.closest("[aria-hidden=true]") && shown(element);
-    const selector = (element) => window.axe.utils.getSelector(element);
-    const headings = [...document.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")].filter(exposed)
+    const shown = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true }) || element.matches("[role=heading]");
+    const name = (element: HTMLElement) => window.axe.commons.text.accessibleText(element).replace(/\s+/g, " ").trim();
+    const role = (element: HTMLElement) => window.axe.commons.aria.getRole(element);
+    const exposed = (element: HTMLElement) => !element.closest<HTMLElement>("[aria-hidden=true]") && shown(element);
+    const selector = (element: HTMLElement) => window.axe.utils.getSelector(element);
+    const headings = [...document.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,[role=heading]")].filter(exposed)
       .map((element) => ({ level: Number(element.getAttribute("aria-level") || element.localName.slice(1)) || 2, text: name(element), target: selector(element) }));
-    const links = [...document.querySelectorAll("a[href],[role=link]")].filter(exposed)
+    const links = [...document.querySelectorAll<HTMLElement>("a[href],[role=link]")].filter(exposed)
       .map((element) => ({ text: name(element), href: element.href ? new URL(element.href, location.href).href.split("#")[0] + (element.hash || "") : null, target: selector(element) }));
-    const fields = [...document.querySelectorAll("input:not([type=hidden],[type=submit],[type=button],[type=reset],[type=image]),select,textarea,[role=textbox],[role=combobox],[role=searchbox],[role=spinbutton],[role=slider]")]
+    const fields = [...document.querySelectorAll<HTMLElement>("input:not([type=hidden],[type=submit],[type=button],[type=reset],[type=image]),select,textarea,[role=textbox],[role=combobox],[role=searchbox],[role=spinbutton],[role=slider]")]
       .filter(exposed).map((element) => ({ text: name(element), role: role(element), target: selector(element) }));
     const landmarkSelector = "main,nav,aside,header,footer,form[aria-label],form[aria-labelledby],section[aria-label],section[aria-labelledby],search,[role=main],[role=navigation],[role=complementary],[role=banner],[role=contentinfo],[role=search],[role=region],[role=form]";
-    const landmarks = [...document.querySelectorAll(landmarkSelector)].filter(exposed)
+    const landmarks = [...document.querySelectorAll<HTMLElement>(landmarkSelector)].filter(exposed)
       .map((element) => ({ role: role(element), text: name(element), target: selector(element) })).filter((item) => item.role && !["generic", "none", "presentation"].includes(item.role));
     window.axe.teardown();
     return { headings, links, fields, landmarks };

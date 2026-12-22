@@ -1,9 +1,10 @@
+import type { BrowserContext, Page } from "playwright";
 // Chromium supplies a test pattern and a tone, so the real camera and microphone are never opened.
 export const mediaArguments = (browserName) => browserName === "chromium"
   ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] : [];
 
 // Clipboard reading is left out because it would expose what the person last copied.
-export async function grantPermissions(context, url) {
+export async function grantPermissions(context: BrowserContext, url: string | URL) {
   const granted = [];
   await context.setGeolocation({ latitude: 0, longitude: 0 });
   for (const permission of ["camera", "microphone", "geolocation", "notifications"]) {
@@ -21,11 +22,11 @@ export async function grantPermissions(context, url) {
 function findAccept() {
   const known = "#onetrust-accept-btn-handler,#CybotCookiebotDialogBodyLevelButtonLevelOptinAllowAll,#didomi-notice-agree-button,.fc-cta-consent,#truste-consent-button";
   const accept = /^(?:i['’]m ok with (?:analytics )?cookies|(?:yes,? )?(?:i )?(?:accept|allow|agree|ok|okay|got it|i understand)(?: (?:all|cookies|all cookies|to all|and continue|and close|& continue|& close|(?:additional|optional|analytics|recommended) cookies))*)[.!]?$/i;
-  const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+  const visible = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
     && element.getBoundingClientRect().width > 0 && element.getBoundingClientRect().height > 0;
-  const nameOf = (element) => (element.getAttribute("aria-label") || element.innerText || element.value || "").replace(/\s+/g, " ").trim();
+  const nameOf = (element: HTMLElement) => (element.getAttribute("aria-label") || element.innerText || element.value || "").replace(/\s+/g, " ").trim();
   // "Accept" on its own could agree to terms, so the notice around it must be about cookies.
-  const aboutCookies = (element) => {
+  const aboutCookies = (element: HTMLElement) => {
     for (let box = element.parentElement, depth = 0; box && box !== document.body && depth < 8; box = box.parentElement, depth++) {
       const text = box.innerText ?? "";
       if (text.length > 4000) return false;
@@ -33,11 +34,11 @@ function findAccept() {
     }
     return false;
   };
-  const button = [...document.querySelectorAll(known)].find(visible)
-    ?? [...document.querySelectorAll("button,[role=button],input[type=button],input[type=submit]")].find((element) =>
+  const button = [...document.querySelectorAll<HTMLElement>(known)].find(visible)
+    ?? [...document.querySelectorAll<HTMLElement>("button,[role=button],input[type=button],input[type=submit]")].find((element) =>
       visible(element) && !element.disabled && accept.test(nameOf(element)) && aboutCookies(element));
   if (!button) return null;
-  document.querySelector("[data-audit-accept]")?.removeAttribute("data-audit-accept");
+  document.querySelector<HTMLElement>("[data-audit-accept]")?.removeAttribute("data-audit-accept");
   button.setAttribute("data-audit-accept", "");
   return nameOf(button) || "Accept";
 }
@@ -49,7 +50,7 @@ export const bannerNote = ({ name, closed }) => ({
     : `A cookie notice stayed open after "${name}" was pressed. It may cover parts of the page.`,
 });
 
-export async function acceptCookies(page, { limit = 2500 } = {}) {
+export async function acceptCookies(page: Page, { limit = 2500 } = {}) {
   let deadline = Date.now() + limit;
   let name = null;
   do {
@@ -74,7 +75,7 @@ export async function acceptCookies(page, { limit = 2500 } = {}) {
 
 // Pressing the button takes focus away from where the page put it, which would distort a keyboard check.
 // A reload shows the page as a returning visitor gets it.
-export async function passCookieNotice(page) {
+export async function passCookieNotice(page: Page) {
   const notice = await acceptCookies(page);
   if (!notice?.closed) return notice;
   await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 });

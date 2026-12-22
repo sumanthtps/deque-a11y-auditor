@@ -12,11 +12,12 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { targetUrl } from "./files.ts";
+import { messageOf, targetUrl } from "./files.ts";
 import { sentence, writeComparison } from "./compare.ts";
 import { guidedQuestion, guidedSummary } from "./guided.ts";
 import { checkpointForAxeRule, speechCheckpoints, speechRules } from "./speech-rules.ts";
 import { scriptPath, version } from "./cli.ts";
+import type { Check, Run } from "./types.ts";
 
 const findingResults = new Set(["fail", "needs-review", "advisory", "inconclusive", "blocked"]);
 const readersHere = { darwin: ["voiceover"], win32: ["nvda"] };
@@ -26,7 +27,7 @@ const readersHere = { darwin: ["voiceover"], win32: ["nvda"] };
 export function settings(env = process.env, cwd = process.cwd(), { home = homedir(), temp = tmpdir() } = {}) {
   const timeoutMs = Number(env.A11Y_MCP_TIMEOUT_MS ?? 15 * 60_000);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 10_000 || timeoutMs > 4 * 60 * 60_000) throw new Error("A11Y_MCP_TIMEOUT_MS must be 10000 to 14400000 ms.");
-  const tooWide = (folder) => folder === parse(folder).root || folder === resolve(home);
+  const tooWide = (folder: string) => folder === parse(folder).root || folder === resolve(home);
   let workspace = null;
   if (env.A11Y_MCP_WORKSPACE) {
     workspace = resolve(cwd, env.A11Y_MCP_WORKSPACE);
@@ -82,14 +83,14 @@ const real = (path) => {
 };
 
 // A path the assistant names must stay inside the allowed folders after links are followed.
-export function insideFolder(file, folders, base = folders.at(-1) ?? process.cwd()) {
+export function insideFolder(file: string, folders, base = folders.at(-1) ?? process.cwd()) {
   let full;
   try {
     full = realpathSync.native(resolve(base, file));
   } catch {
     throw new Error(`${file} was not found.`);
   }
-  const ok = folders.filter(Boolean).some((folder) => {
+  const ok = folders.filter(Boolean).some((folder: string) => {
     const rest = relative(real(folder), full);
     return rest && !rest.startsWith(`..${sep}`) && rest !== ".." && !isAbsolute(rest);
   });
@@ -106,7 +107,7 @@ const needs = {
 };
 const secretNames = [...needs.interviewer, ...needs.candidate];
 
-export function missingFor(role, env = process.env) {
+export function missingFor(role: string, env = process.env) {
   return (needs[role] ?? []).filter((name) => !env[name]);
 }
 
@@ -126,7 +127,7 @@ export function signInStatus(env = process.env, cwd = process.cwd()) {
 }
 
 // A last guard: if a credential ever reached a run's output, it is replaced before the assistant sees it.
-export function hideSecrets(text, env = process.env) {
+export function hideSecrets(text: string, env = process.env) {
   let out = String(text ?? "");
   for (const name of secretNames) {
     const value = env[name];
@@ -156,7 +157,7 @@ export function stopTree(child, { platform = process.platform, run = spawnSync }
   else child.kill("SIGTERM");
 }
 
-export function runScript(name, args, { timeoutMs, cwd = process.cwd(), spawnFn = spawn, signal = null, graceMs = 10_000, onTick = null, tickMs = 20_000, platform = process.platform } = {}) {
+export function runScript(name, args: string[], { timeoutMs, cwd = process.cwd(), spawnFn = spawn, signal = null, graceMs = 10_000, onTick = null, tickMs = 20_000, platform = process.platform } = {}) {
   return new Promise((resolvePromise) => {
     if (signal?.aborted) return resolvePromise({ code: 2, output: "Cancelled before it started." });
     // The child's output goes to us, never to stdout: stdout carries the MCP messages.
@@ -194,12 +195,12 @@ export function runScript(name, args, { timeoutMs, cwd = process.cwd(), spawnFn 
   });
 }
 
-const shorten = (text, size = 400) => (text && text.length > size ? `${text.slice(0, size - 1)}…` : text ?? null);
+const shorten = (text: string, size = 400) => (text && text.length > size ? `${text.slice(0, size - 1)}…` : text ?? null);
 
 export function findingsOf(json, { results = [...findingResults], limit = 50 } = {}) {
   const runs = Array.isArray(json) ? json : [json];
   const wanted = new Set(results);
-  const all = runs.flatMap((run) => (run.checks ?? []).filter((check) => wanted.has(check.result)).map((check) => ({
+  const all = runs.flatMap((run) => (run.checks ?? []).filter((check: Check) => wanted.has(check.result)).map((check: Check) => ({
     page: run.case ?? null,
     id: check.id ?? check.rule?.id ?? null,
     result: check.result,
@@ -216,7 +217,7 @@ export function findingsOf(json, { results = [...findingResults], limit = 50 } =
 
 export function summaryOf(json) {
   const runs = Array.isArray(json) ? json : [json];
-  const count = (result) => runs.reduce((sum, run) => sum + (run.checks ?? []).filter((check) => check.result === result).length, 0);
+  const count = (result) => runs.reduce((sum, run) => sum + (run.checks ?? []).filter((check: Check) => check.result === result).length, 0);
   return {
     pages: runs.map((run) => ({ page: run.case, result: run.result, errors: (run.errors ?? []).slice(0, 5) })),
     counts: { fail: count("fail"), needsReview: count("needs-review"), advisory: count("advisory"), inconclusive: count("inconclusive"), pass: count("pass") },
@@ -226,12 +227,12 @@ export function summaryOf(json) {
 }
 
 let axeRules = null;
-async function axeRule(id) {
+async function axeRule(id: string) {
   axeRules ??= (await import("axe-core")).default.getRules();
-  return axeRules.find((rule) => rule.ruleId === id);
+  return axeRules.find((rule: string) => rule.ruleId === id);
 }
 
-export async function explain(id) {
+export async function explain(id: string) {
   const own = speechRules[id];
   if (own) {
     const checkpoint = speechCheckpoints[own.checkpoint];
@@ -248,13 +249,13 @@ export async function explain(id) {
 }
 
 const text = (value) => ({ content: [{ type: "text", text: hideSecrets(typeof value === "string" ? value : JSON.stringify(value, null, 2)) }] });
-const failure = (message) => ({ isError: true, content: [{ type: "text", text: hideSecrets(message) }] });
+const failure = (message: string) => ({ isError: true, content: [{ type: "text", text: hideSecrets(message) }] });
 
-async function readReport(file) {
+async function readReport(file: string) {
   return JSON.parse(await readFile(file, "utf8"));
 }
 
-async function finished(tool, folder, report, { code, output }) {
+async function finished(tool, folder: string, report: Run, { code, output }) {
   let json = null;
   try {
     json = await readReport(report);
@@ -284,13 +285,13 @@ export function createServer(options = settings()) {
   const folders = [options.root, options.workspace].filter(Boolean);
   const base = options.workspace ?? options.root;
   // Assistants that asked for progress hear about long runs, so they do not give up on them.
-  const progress = (extra, label) => {
+  const progress = (extra, label: string) => {
     const token = extra?._meta?.progressToken;
     if (token === undefined) return null;
     let count = 0;
-    return (seconds) => extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: ++count, message: `${label}: ${seconds} seconds so far` } }).catch(() => {});
+    return (seconds: number) => extra.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: ++count, message: `${label}: ${seconds} seconds so far` } }).catch(() => {});
   };
-  const runFor = (extra, label, name, args) => exclusive(() => runScript(name, args, {
+  const runFor = (extra, label: string, name, args: string[]) => exclusive(() => runScript(name, args, {
     timeoutMs: options.timeoutMs, cwd: base, signal: extra?.signal, onTick: progress(extra, label),
   }));
 
@@ -298,7 +299,7 @@ export function createServer(options = settings()) {
   const roleInput = z.enum(["interviewer", "candidate"]).optional().describe("Sign in first as this role, with the credentials in the server's environment variables (see sign_in_status). For candidate, the page is the interview link.");
   const landingReady = z.string().min(1).max(300).optional().describe("With role: a CSS selector that exists only when signed in, so a run on an ended session is reported as blocked, not as results.");
   const maskedEvidence = z.boolean().optional().describe("With role: keep screenshots, selectors and page text in the report, with typed values masked. Only for a test account (default: restricted evidence).");
-  const signInArgs = (role, ready, masked) => {
+  const signInArgs = (role: string, ready, masked) => {
     if (!role) return { args: [] };
     const missing = missingFor(role);
     if (missing.length) return { error: `Signing in as the ${role} needs ${missing.join(" and ")} in the environment the MCP server starts with. Set them in the assistant's MCP settings for this server, not in a tool call.` };
@@ -323,7 +324,7 @@ export function createServer(options = settings()) {
     annotations: runTool,
   }, async ({ url, button, max_tabs: maxTabs, explore, role, landing_ready: ready, masked_evidence: masked }, extra) => {
     let address;
-    try { address = checkUrl(url, options); } catch (error) { return failure(error.message); }
+    try { address = checkUrl(url, options); } catch (error) { return failure(messageOf(error)); }
     const signIn = signInArgs(role, ready, masked);
     if (signIn.error) return failure(signIn.error);
     const folder = runFolder(options.root, "audit-page");
@@ -371,7 +372,7 @@ export function createServer(options = settings()) {
         throw new Error(`${reader === "voiceover" ? "VoiceOver needs macOS" : "NVDA needs Windows"}. On this computer use browser-only or virtual${readersHere[process.platform] ? `, or ${readersHere[process.platform][0]}` : ""}.`);
       }
     } catch (error) {
-      return failure(error.message);
+      return failure(messageOf(error));
     }
     const folder = runFolder(options.root, "test-case");
     await mkdir(folder, { recursive: true });
@@ -397,7 +398,7 @@ export function createServer(options = settings()) {
   }, async ({ url, items, role, landing_ready: ready, masked_evidence: masked }, extra) => {
     if (!readersHere[process.platform]) return failure("The read-through needs VoiceOver on macOS or NVDA on Windows. Use audit_page here instead.");
     let address;
-    try { address = checkUrl(url, options); } catch (error) { return failure(error.message); }
+    try { address = checkUrl(url, options); } catch (error) { return failure(messageOf(error)); }
     const signIn = signInArgs(role, ready, masked);
     if (signIn.error) return failure(signIn.error);
     const folder = runFolder(options.root, "reading-order");
@@ -421,7 +422,7 @@ export function createServer(options = settings()) {
       if (!/\.json$/i.test(file)) throw new Error("Give the evidence .json file.");
       return text(findingsOf(await readReport(file), { results, limit }));
     } catch (error) {
-      return failure(error.message);
+      return failure(messageOf(error));
     }
   });
 
@@ -474,7 +475,7 @@ export function createServer(options = settings()) {
         fixed: all("fixed").slice(0, limit),
       });
     } catch (error) {
-      return failure(error.message);
+      return failure(messageOf(error));
     }
   });
 

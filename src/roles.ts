@@ -6,6 +6,8 @@ import { targetUrl } from "./files.ts";
 import { locate } from "./focus.ts";
 import { bannerNote, grantPermissions, passCookieNotice } from "./consent.ts";
 import { candidateEntry, interviewerSession, signInSettings } from "./sign-in.ts";
+import type { Browser, Page } from "playwright";
+import type { Step } from "./types.ts";
 
 // Puts captured values into an address. A value that is missing is an error, never an empty string.
 export function fillAddress(template, captured) {
@@ -17,10 +19,10 @@ export function fillAddress(template, captured) {
 
 // The value a capture step reads: an address for href and src (made absolute), a field's value, the
 // element's text, or any other attribute.
-export async function readCapture(page, { selector, attribute = "text" }, timeout = 15_000) {
+export async function readCapture(page: Page, { selector, attribute = "text" }, timeout = 15_000) {
   const locator = locate(page, selector);
   await locator.waitFor({ state: "attached", timeout });
-  const value = await locator.evaluate((element, wanted) => {
+  const value = await locator.evaluate((element: HTMLElement, wanted) => {
     if (wanted === "text") return element.innerText;
     if (wanted === "value") return element.value;
     if ((wanted === "href" || wanted === "src") && element[wanted]) return element[wanted];
@@ -30,7 +32,7 @@ export async function readCapture(page, { selector, attribute = "text" }, timeou
   return value.trim();
 }
 
-export function roleWindows(browser, plan, { env = process.env, timing, report, values = {}, log = () => {} }) {
+export function roleWindows(browser: Browser, plan, { env = process.env, timing, report, values = {}, log = () => {} }) {
   const settings = signInSettings(env);
   const open = new Map();
   const captured = {};
@@ -72,7 +74,7 @@ export function roleWindows(browser, plan, { env = process.env, timing, report, 
       front = window;
       return true;
     },
-    async capture(window, step) {
+    async capture(window, step: Step) {
       captured[step.capture.name] = await readCapture(window.page, step.capture, timing.readyMs);
     },
     async close() {

@@ -41,7 +41,7 @@ export function virtualReader() {
       window.__guidepupVirtualStarted = true;
     });
   }
-  const run = (body, argument) => (page ? page.evaluate(body, argument) : Promise.resolve(undefined));
+  const run = (body: string, argument) => (page ? page.evaluate(body, argument) : Promise.resolve(undefined));
   return {
     name: "virtual",
     driver: "Guidepup Virtual Screen Reader",
@@ -59,7 +59,7 @@ export function virtualReader() {
     // The key goes to the browser itself, so native controls do what a real key does (a checkbox toggles,
     // a link follows); the virtual reader follows the focus change. When focus stays put, the reader reads
     // the item again, as a real reader announces the new state of the control in focus.
-    async press(target, key) {
+    async press(target, key: string) {
       await attach(target);
       const marker = await target.evaluate(() => {
         window.__virtualFocusMark = document.activeElement;
@@ -77,7 +77,7 @@ export function virtualReader() {
           const active = document.activeElement;
           if (active?.matches?.("input[type=checkbox],input[type=radio]")) {
             const group = active.type === "radio" && active.name
-              ? [...(active.form ?? document).querySelectorAll("input[type=radio]")].filter((radio) => radio.name === active.name)
+              ? [...(active.form ?? document).querySelectorAll<HTMLElement>("input[type=radio]")].filter((radio) => radio.name === active.name)
               : [active];
             for (const control of group) control.toggleAttribute("checked", control.checked);
           }
@@ -91,7 +91,7 @@ export function virtualReader() {
       }
     },
     // A journey can start with a virtual-cursor step, or have one after a page load, so attach first.
-    async virtual(command, target) {
+    async virtual(command: string, target) {
       if (target ?? page) await attach(target ?? page);
       return run((name) => window.__guidepupVirtual.virtual[name](), command);
     },

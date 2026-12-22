@@ -3,8 +3,10 @@
 // control belongs to announced when focus enters it. All of it comes from element positions and the DOM,
 // so it is repeatable. The findings are for a person to review; they never change a checkpoint verdict.
 import { findJumps } from "./order.ts";
+import type { BrowserContext, Page } from "playwright";
+import type { NavStep, Step, StepContext } from "./types.ts";
 
-const understanding = (slug) => `https://www.w3.org/WAI/WCAG22/Understanding/${slug}`;
+const understanding = (slug: string) => `https://www.w3.org/WAI/WCAG22/Understanding/${slug}`;
 
 const squash = (value) => String(value ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
@@ -13,12 +15,12 @@ export function readContext() {
   let element = document.activeElement;
   while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
   if (!element || element === document.body || element === document.documentElement) {
-    const modalOpen = [...document.querySelectorAll("dialog[open], [role=dialog][aria-modal=true], [role=alertdialog][aria-modal=true]")]
+    const modalOpen = [...document.querySelectorAll<HTMLElement>("dialog[open], [role=dialog][aria-modal=true], [role=alertdialog][aria-modal=true]")]
       .some((node) => (node.matches(":modal") || node.getAttribute("aria-modal") === "true") && node.getClientRects().length);
     return { url: location.href.split("#")[0], focused: false, modalOpen };
   }
   const text = (node) => (node?.innerText ?? node?.textContent ?? "").replace(/\s+/g, " ").trim();
-  const byIds = (ids) => (ids ?? "").split(/\s+/).filter(Boolean).map((id) => text(element.getRootNode().getElementById?.(id) ?? document.getElementById(id))).join(" ").trim();
+  const byIds = (ids: string[]) => (ids ?? "").split(/\s+/).filter(Boolean).map((id: string) => text(element.getRootNode().getElementById?.(id) ?? document.getElementById(id))).join(" ").trim();
   const nameOf = (node) => node && (node.getAttribute("aria-label") || byIds(node.getAttribute("aria-labelledby")) || "");
   const rect = element.getBoundingClientRect();
   let pinned = false;
@@ -34,22 +36,22 @@ export function readContext() {
   const own = ["INPUT", "SELECT", "TEXTAREA"].includes(element.tagName) ? "" : text(element);
   const visibleLabel = (labels.join(" ") || own || element.getAttribute("placeholder") || "").slice(0, 200);
   const accessibleName = (nameOf(element) || visibleLabel || element.getAttribute("title") || element.getAttribute("alt") || "").slice(0, 200);
-  const dialog = element.closest("dialog[open], [role=dialog], [role=alertdialog]");
-  const openModals = [...document.querySelectorAll("dialog[open], [role=dialog][aria-modal=true], [role=alertdialog][aria-modal=true]")]
+  const dialog = element.closest<HTMLElement>("dialog[open], [role=dialog], [role=alertdialog]");
+  const openModals = [...document.querySelectorAll<HTMLElement>("dialog[open], [role=dialog][aria-modal=true], [role=alertdialog][aria-modal=true]")]
     .filter((node) => node.matches(":modal") || node.getAttribute("aria-modal") === "true")
     .filter((node) => node.getClientRects().length && getComputedStyle(node).visibility !== "hidden");
-  const fieldset = element.closest("fieldset");
-  const group = element.closest("[role=group], [role=radiogroup], [role=toolbar], [role=tablist], [role=menu], [role=menubar], [role=listbox]");
-  const groupName = (fieldset && text(fieldset.querySelector(":scope > legend"))) || nameOf(group) || "";
-  const item = element.closest("li, [role=listitem], [role=option], [role=menuitem], [role=tab], [role=treeitem]");
-  const list = item?.parentElement?.closest("ul, ol, [role=list], [role=listbox], [role=menu], [role=tablist], [role=tree]");
-  const siblings = list ? [...list.querySelectorAll(":scope > li, :scope > [role=listitem], :scope > [role=option], :scope > [role=menuitem], :scope > [role=tab], :scope > [role=treeitem]")] : [];
-  const cell = element.closest("td, th, [role=gridcell], [role=cell]");
+  const fieldset = element.closest<HTMLElement>("fieldset");
+  const group = element.closest<HTMLElement>("[role=group], [role=radiogroup], [role=toolbar], [role=tablist], [role=menu], [role=menubar], [role=listbox]");
+  const groupName = (fieldset && text(fieldset.querySelector<HTMLElement>(":scope > legend"))) || nameOf(group) || "";
+  const item = element.closest<HTMLElement>("li, [role=listitem], [role=option], [role=menuitem], [role=tab], [role=treeitem]");
+  const list = item?.parentElement?.closest<HTMLElement>("ul, ol, [role=list], [role=listbox], [role=menu], [role=tablist], [role=tree]");
+  const siblings = list ? [...list.querySelectorAll<HTMLElement>(":scope > li, :scope > [role=listitem], :scope > [role=option], :scope > [role=menuitem], :scope > [role=tab], :scope > [role=treeitem]")] : [];
+  const cell = element.closest<HTMLElement>("td, th, [role=gridcell], [role=cell]");
   let columnHeader = "";
   if (cell) {
-    const table = cell.closest("table, [role=grid], [role=table]");
+    const table = cell.closest<HTMLElement>("table, [role=grid], [role=table]");
     const index = [...cell.parentElement.children].indexOf(cell);
-    const header = table?.querySelector("thead tr, [role=row]")?.children[index];
+    const header = table?.querySelector<HTMLElement>("thead tr, [role=row]")?.children[index];
     if (header && header !== cell) columnHeader = text(header).slice(0, 120);
   }
   return {
@@ -66,7 +68,7 @@ export function readContext() {
     pinned,
     rtl: style.direction === "rtl",
     hidden: !rect.width || !rect.height || style.visibility === "hidden" || Number(style.opacity) === 0,
-    dialog: dialog ? { name: nameOf(dialog) || text(dialog.querySelector("h1, h2, h3")).slice(0, 120) } : null,
+    dialog: dialog ? { name: nameOf(dialog) || text(dialog.querySelector<HTMLElement>("h1, h2, h3")).slice(0, 120) } : null,
     modalOpen: openModals.length > 0,
     insideModal: openModals.some((node) => node.contains(element)),
     group: groupName ? { name: groupName.slice(0, 120) } : null,
@@ -75,7 +77,7 @@ export function readContext() {
   };
 }
 
-export async function stepContext(page) {
+export async function stepContext(page: Page) {
   try {
     return await page.evaluate(readContext);
   } catch {
@@ -84,18 +86,18 @@ export async function stepContext(page) {
 }
 
 // The map segment a step belongs to: a new page or an opened or closed dialog starts a new one.
-export const segmentKey = (context) => context ? `${context.url}\u0000${context.dialog?.name ?? ""}\u0000${Boolean(context.modalOpen)}` : null;
+export const segmentKey = (context: StepContext | null | undefined) => context ? `${context.url}\u0000${context.dialog?.name ?? ""}\u0000${Boolean(context.modalOpen)}` : null;
 
-const label = (context) => context?.accessibleName || context?.visibleLabel || context?.tag || "element";
+const label = (context: StepContext | null | undefined) => context?.accessibleName || context?.visibleLabel || context?.tag || "element";
 
 // steps: [{ number, key, context, heard: [phrases] }] in order. Returns findings for review.
-export function sequenceFindings(steps) {
+export function sequenceFindings(steps: NavStep[]) {
   const findings = [];
-  const add = (kind, step, summary, extra = {}) => findings.push({ kind, step: step.number, key: step.key, summary, html: step.context?.html, ...extra });
+  const add = (kind: string, step: NavStep, summary: string, extra = {}) => findings.push({ kind, step: step.number, key: step.key, summary, html: step.context?.html, ...extra });
 
   // Direction: within one page and dialog, each Tab should move forward in reading order; Shift+Tab backward.
   const runs = [];
-  steps.forEach((step, index) => {
+  steps.forEach((step: NavStep, index: number) => {
     const tabbing = step.key === "Tab" || step.key === "Shift+Tab";
     const previous = runs.at(-1);
     // A run is unbroken Tab presses (or Shift+Tab presses) on one page: any other key in between ends it.
@@ -113,7 +115,7 @@ export function sequenceFindings(steps) {
     const trusted = before && /^(?:Shift\+)?Tab$|^Arrow/.test(before.key);
     if (trusted && before.role === run.steps[0].role && before.context?.focused && segmentKey(before.context) === segmentKey(run.steps[0].context)) run.steps.unshift(before);
     const ordered = run.key === "Shift+Tab" ? [...run.steps].reverse() : run.steps;
-    const items = ordered.filter((step) => step.context?.focused && !step.context.hidden).map((step) => ({
+    const items = ordered.filter((step: NavStep) => step.context?.focused && !step.context.hidden).map((step: NavStep) => ({
       text: label(step.context) || "x", phrase: label(step.context), box: step.context.box, pinned: step.context.pinned, rtl: step.context.rtl, step,
     }));
     for (const { previous, item, above } of findJumps(items)) {
@@ -122,7 +124,7 @@ export function sequenceFindings(steps) {
     }
   }
 
-  steps.forEach((step, index) => {
+  steps.forEach((step: NavStep, index: number) => {
     const context = step.context;
     const previous = steps[index - 1]?.context;
     if (!context?.focused) return;

@@ -1,5 +1,7 @@
 import { acceptCookies } from "./consent.ts";
 import { waitForQuietDom } from "./speech-scan.ts";
+import type { BrowserContext } from "playwright";
+import { messageOf } from "./files.ts";
 
 // Following these could sign out, change data, or start a download.
 const unsafe = /(?:^|[^a-z])(?:(?:log|sign)(?:[\s_-]|%20)?(?:out|off)|delete|remove|destroy|unsubscribe|cancel|deactivate|revoke|reset|download|export|impersonate|switch(?:[\s_-]|%20)?account)(?:[^a-z]|$)/i;
@@ -29,10 +31,10 @@ export function sectionOf(address) {
   return `${parts.length > 1 ? `/${parts.slice(0, -1).join("/")}/*` : `/${parts.join("/")}`}${query ? `?${query}` : ""}`;
 }
 
-export const isUnsafeLink = (address, text) => unsafe.test(new URL(address).pathname + new URL(address).search) || unsafe.test(text);
+export const isUnsafeLink = (address, text: string) => unsafe.test(new URL(address).pathname + new URL(address).search) || unsafe.test(text);
 
 // Finds pages by following links in the order they appear, so the same site gives the same list.
-export async function findPages(context, { url, limit, perSection, ready, keepCookies }) {
+export async function findPages(context: BrowserContext, { url, limit, perSection, ready, keepCookies }) {
   const first = pageAddress(url, new URL(url).origin);
   const queue = [first];
   const known = new Set(queue);
@@ -64,12 +66,12 @@ export async function findPages(context, { url, limit, perSection, ready, keepCo
         if (!reached) throw new Error("Leads to another site");
         if (reached !== address && known.has(reached)) throw new Error("Leads to a page that is already listed");
         known.add(reached);
-        links = await page.evaluate(() => [...document.querySelectorAll("a[href]")].filter((link) => !link.hasAttribute("download"))
+        links = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("a[href]")].filter((link) => !link.hasAttribute("download"))
           .map((link) => ({ href: String(link.href?.baseVal ?? link.href), text: (link.innerText || link.getAttribute("aria-label") || "").trim().slice(0, 80) })));
       } catch (error) {
         // Without its first page there is nothing to test.
-        if (!pages.length) throw new Error(`The first page could not be opened. ${error.message.split("\n")[0]}`);
-        untested.push({ url: address, reason: error.message.split("\n")[0] });
+        if (!pages.length) throw new Error(`The first page could not be opened. ${messageOf(error).split("\n")[0]}`);
+        untested.push({ url: address, reason: messageOf(error).split("\n")[0] });
         continue;
       }
       sections.set(section, (sections.get(section) ?? 0) + 1);

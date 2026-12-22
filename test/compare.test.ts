@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compareJourney, compareRuns, findingKey, loadRuns, sentence, writeComparison } from "../src/compare.ts";
 import { settingSummary } from "../src/screen-readers.ts";
+import type { Check } from "../src/types.ts";
 
-const finding = (id, selector, result = "fail", extra = {}) => ({ id, result, selector: JSON.stringify([selector]), checkpoint: "4.1.2.a", rule: { id, help: `${id} help` }, step: 1, ...extra });
-const run = (checks, extra = {}) => ({ case: "Home page", result: "fail", screenReader: "browser-only", checks, ...extra });
+const finding = (id: string, selector: string, result = "fail", extra = {}) => ({ id, result, selector: JSON.stringify([selector]), checkpoint: "4.1.2.a", rule: { id, help: `${id} help` }, step: 1, ...extra });
+const run = (checks: Check[], extra = {}) => ({ case: "Home page", result: "fail", screenReader: "browser-only", checks, ...extra });
 
 test("a finding is the same when its rule and element match, even if generated ids change", () => {
   assert.equal(findingKey(finding("label", "#field-12345")), findingKey(finding("label", "#field-67890")));
@@ -27,7 +28,7 @@ test("compareJourney sorts findings into new, fixed and still open", () => {
 });
 
 test("repeated keys, as in restricted evidence, are matched by count", () => {
-  const hidden = (id) => finding(id, "Restricted evidence");
+  const hidden = (id: string) => finding(id, "Restricted evidence");
   const { added, fixed, open } = compareJourney(run([hidden("label"), hidden("label"), hidden("label")]), run([hidden("label")]));
   assert.equal(open.length, 1);
   assert.equal(fixed.length, 2);

@@ -31,10 +31,10 @@ const transport = new StdioClientTransport({
   },
   stderr: "inherit",
 });
-const leaks = (text) => Object.entries(secrets).filter(([, value]) => text.includes(value)).map(([name]) => name);
+const leaks = (text: string) => Object.entries(secrets).filter(([, value]) => text.includes(value)).map(([name]) => name);
 const answers = [];
 const client = new Client({ name: "verify-mcp", version: "1.0.0" });
-const call = async (name, args) => {
+const call = async (name, args: string[]) => {
   const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 900_000 });
   const body = result.content[0].text;
   answers.push(body);
@@ -99,7 +99,7 @@ try {
 
   // No credential in any answer, or in any file the runs saved.
   assert.deepEqual(leaks(answers.join("\n")), [], "no answer holds a credential");
-  const files = async (folder) => (await Promise.all((await readdir(folder, { withFileTypes: true })).map((entry) => (entry.isDirectory() ? files(join(folder, entry.name)) : [join(folder, entry.name)])))).flat();
+  const files = async (folder: string) => (await Promise.all((await readdir(folder, { withFileTypes: true })).map((entry) => (entry.isDirectory() ? files(join(folder, entry.name)) : [join(folder, entry.name)])))).flat();
   for (const file of await files(root)) {
     if (/\.(json|html|txt|md)$/i.test(file)) assert.deepEqual(leaks(await readFile(file, "utf8")), [], `${file} holds no credential`);
   }
