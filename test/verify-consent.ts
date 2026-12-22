@@ -6,7 +6,7 @@ import { acceptCookies, grantPermissions, mediaArguments, passCookieNotice } fro
 import { portOf } from "./helpers.ts";
 
 const banner = (text: string, button = "Accept all", extra = "") => `<div id="note" ${extra}><p>${text}</p><button onclick="document.cookie='choice=yes';this.closest('#note').remove()">${button}</button><button>Reject</button></div>`;
-const pages = {
+const pages: Record<string, string> = {
   "/banner": banner("We use cookies to improve this site."),
   "/late": `<script>setTimeout(() => document.body.insertAdjacentHTML("beforeend", ${JSON.stringify(banner("This site uses cookies.", "OK"))}), 900)</script>`,
   "/frame": '<iframe src="/banner" title="Notice"></iframe>',
@@ -20,12 +20,12 @@ const pages = {
   "/plain": "<button>Accept</button><p>Accept the candidate.</p>",
   "/camera": "<video></video>",
 };
-const server = createServer((request, response) => response.writeHead(200, { "Content-Type": "text/html" }).end(`<!doctype html><html lang="en"><title>Consent</title><body>${pages[request.url] ?? ""}</body></html>`));
+const server = createServer((request, response) => response.writeHead(200, { "Content-Type": "text/html" }).end(`<!doctype html><html lang="en"><title>Consent</title><body>${pages[request.url ?? ""] ?? ""}</body></html>`));
 await once(server.listen(0, "127.0.0.1"), "listening");
 const base = `http://127.0.0.1:${portOf(server)}`;
 const browser = await chromium.launch({ args: mediaArguments("chromium") });
 try {
-  const visit = async (path) => {
+  const visit = async (path: string) => {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(base + path);
@@ -50,7 +50,7 @@ try {
     const opened = await visitor.newPage();
     await opened.goto(base + path);
     assert.deepEqual(await passCookieNotice(opened), { name: "Accept all", closed: true });
-    assert.equal(await opened.evaluate(() => document.activeElement.id), "email", `${path} must keep the page's own focus`);
+    assert.equal(await opened.evaluate(() => document.activeElement?.id), "email", `${path} must keep the page's own focus`);
     assert.equal(await opened.getByRole("button").count(), 0);
     await visitor.close();
   }

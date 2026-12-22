@@ -21,7 +21,7 @@ try {
       problems.push(`${report} was not made by the earlier steps.`);
       continue;
     }
-    for (const scheme of ["light", "dark"]) {
+    for (const scheme of ["light", "dark"] as const) {
       const page = await browser.newPage({ colorScheme: scheme, viewport: { width: 1280, height: 900 } });
       await page.goto(pathToFileURL(resolve(report)).href);
       await page.evaluate(axe.source);
@@ -37,7 +37,7 @@ try {
     }
   }
   for (const deck of decks) {
-    for (const scheme of ["light", "dark"]) {
+    for (const scheme of ["light", "dark"] as const) {
       const page = await browser.newPage({ colorScheme: scheme, viewport: { width: 1280, height: 800 } });
       await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
       await page.goto(pathToFileURL(resolve(deck)).href);

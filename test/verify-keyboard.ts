@@ -17,11 +17,11 @@ const server = createServer((_request, response) => response.writeHead(200, { "C
 await once(server.listen(0, "127.0.0.1"), "listening");
 const base = `http://127.0.0.1:${portOf(server)}/`;
 const temporary = await mkdtemp(join(tmpdir(), "deque-keyboard-"));
-async function discover(name, query: string, ...options) {
+async function discover(name: string, query: string, ...options: string[]) {
   const report = join(temporary, `${name}.json`);
   const child = spawn(process.execPath, ["src/discover.ts", "--url", base + query, "--report", report, "--keep-cookies", ...options], { stdio: "inherit" });
   await once(child, "close");
-  return (await readJson(report))[0];
+  return (await readJson<Run[]>(report))[0];
 }
 const keyboard = (run: Run) => run.checks.filter(({ id }) => id.startsWith("kb-"));
 const browser = await chromium.launch();
@@ -37,7 +37,7 @@ try {
   assert.deepEqual(keyboard(good).map(({ id, summary }) => `${id}: ${summary}`), [], "The corrected page must be silent");
   const reach = keyboard(bad).filter(({ id }) => id === "kb-not-reachable");
   assert.deepEqual(reach.map(({ result, selector }) => [result, selector]).sort(), [["fail", '["#unfocusable"]'], ["needs-review", '["#removed"]']]);
-  assert.equal(keyboard(bad).find(({ id }) => id === "kb-no-indicator").selector, '["#plain"]');
+  assert.equal(keyboard(bad).find(({ id }) => id === "kb-no-indicator")!.selector, '["#plain"]');
 
   const visit = async (query: string) => {
     const page = await browser.newPage();

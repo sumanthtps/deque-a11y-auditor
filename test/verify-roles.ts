@@ -39,7 +39,7 @@ const leaks = (text: string) => Object.entries(secrets).filter(([, value]) => te
 
 try {
   // 1. The interviewer signs in once, the session is saved without the password, and the next call reuses it.
-  const said = [];
+  const said: string[] = [];
   const file = await sessionForRole("interviewer", { log: (line) => said.push(line) });
   assert.equal(file, env.HR_INTERVIEWER_SESSION);
   const saved = await readFile(file, "utf8");
@@ -66,7 +66,7 @@ try {
   }
   const { report, reportPath } = result;
   assert.deepEqual(report.errors, [], `the journey ran: ${report.errors.join(" ")}`);
-  assert.deepEqual(report.roles.map(({ name, signIn }) => [name, signIn]), [["interviewer", "interviewer"], ["candidate", "candidate"]]);
+  assert.deepEqual(report.roles!.map(({ name, signIn }) => [name, signIn]), [["interviewer", "interviewer"], ["candidate", "candidate"]]);
   assert.deepEqual(report.captures, [{ step: 3, role: "interviewer", name: "interviewLink" }]);
   assert.equal(report.evidenceMode, "restricted", "signed-in roles keep their evidence private");
   const focus = report.checks.filter((check: Check) => check.id === "2.4.3.a");

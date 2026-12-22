@@ -12,9 +12,9 @@ const root = new URL("../", import.meta.url);
 const fixture = await readFile(new URL("fixtures/candidates.html", root), "utf8");
 const temporary = await mkdtemp(join(tmpdir(), "deque-role-suite-"));
 const roles = ["candidate", "interviewer"];
-const received = [];
+const received: string[] = [];
 const server = createServer((request, response) => {
-  const role = request.url?.slice(1);
+  const role = request.url?.slice(1) ?? "";
   if (!roles.includes(role) || request.headers.cookie !== `auditRole=${role}`) {
     response.writeHead(403).end("A separate role session is required.");
     return;
@@ -24,9 +24,9 @@ const server = createServer((request, response) => {
 });
 
 try {
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
+    server.listen(0, "127.0.0.1", () => resolve());
   });
   const base = `http://127.0.0.1:${portOf(server)}`;
   const cases = [];
@@ -56,7 +56,7 @@ try {
   });
   assert.equal(exitCode, 0);
   assert.deepEqual(received, roles);
-  const report = await readJson(join(output, "suite.json"));
+  const report = await readJson<{ runs: { role: string; result: string }[] }>(join(output, "suite.json"));
   assert.deepEqual(report.runs.map(({ role, result }) => [role, result]), roles.map((role) => [role, "browser-only"]));
   console.log("Verified separate authenticated browser sessions and reports for both roles.");
 } finally {

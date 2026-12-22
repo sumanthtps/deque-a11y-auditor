@@ -48,7 +48,7 @@ export function optionsOf(script: string) {
   return options;
 }
 
-const npmScripts = Object.fromEntries(Object.entries(pkg.scripts).map(([name, command]) => [name, command.match(/^node src\/([a-z-]+\.ts)$/)?.[1] ?? null]));
+const npmScripts = Object.fromEntries(Object.entries(pkg.scripts as Record<string, string>).map(([name, command]) => [name, command.match(/^node src\/([a-z-]+\.ts)$/)?.[1] ?? null]));
 
 // Every command line in code: inside fences, and in inline code.
 function commandLines(text: string) {
@@ -68,7 +68,7 @@ export function parseCommand(line: string) {
   return null;
 }
 
-const flagsIn = (args: string[]) => [...args.matchAll(/(?:^|\s)--([a-z][a-z0-9-]*)/g)].map(([, flag]) => flag);
+const flagsIn = (args: string) => [...args.matchAll(/(?:^|\s)--([a-z][a-z0-9-]*)/g)].map(([, flag]) => flag);
 
 test("every npm script, CLI command, and option in the guides exists", () => {
   const problems = [];
@@ -120,7 +120,7 @@ test("the option reader finds the options of the scripts it checks", () => {
   assert.equal(optionsOf("discover.ts").has("no-such-option"), false);
   assert.ok(optionsOf("auto.ts").has("no-screen-reader"));
   assert.deepEqual(parseCommand("npm run audit -- --case x.json --browser-only"), { kind: "npm", name: "audit", script: "audit.ts", args: "--case x.json --browser-only" });
-  assert.equal(parseCommand("npx --yes github:sumanthtps/deque-a11y-auditor discover --url https://example.com").script, "discover.ts");
+  assert.equal(parseCommand("npx --yes github:sumanthtps/deque-a11y-auditor discover --url https://example.com")!.script, "discover.ts");
 });
 
 // Flags of other tools that the guides mention on their own: npm, npx, Playwright, Guidepup, git, and veraPDF.

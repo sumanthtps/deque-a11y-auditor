@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clock, videoSettings, videoTracks, webVtt } from "../src/video.ts";
+import { asCheck } from "./helpers.ts";
 
 test("video settings come from the environment, with safe defaults and clear errors", () => {
   assert.deepEqual(videoSettings({}), { mode: "off", size: { width: 960, height: 540 }, fps: 10, quality: 70, overlays: "auto" });
@@ -22,7 +23,7 @@ test("captions carry what was heard at each step, and chapters name each step", 
     { step: 1, announcements: ["Search, edit text"] },
     { step: 1, announcements: ["Search, edit text"] },
     { step: 2, announcements: [] },
-  ];
+  ].map(asCheck);
   const { captions, chapters } = videoTracks(steps, checks, { length: 6000 });
   assert.deepEqual(captions.map(({ start, end }) => [start, end]), [[1000, 3500], [3500, 6000]]);
   assert.equal(captions[0].text, "Heard: Search, edit text");
