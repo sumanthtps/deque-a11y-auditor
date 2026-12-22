@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,6 +10,9 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { commands, doctor, run, usage, version } from "../src/cli.ts";
 import { checkUrl, createServer, exclusive, explain, findingsOf, hideSecrets, insideFolder, missingFor, privateHost, runFolder, runScript, settings, signInStatus, summaryOf } from "../src/mcp-server.ts";
 import { codeOf } from "../src/files.ts";
+import { asRun, asRuns, fakeChild, fakeSpawn, textOf } from "./helpers.ts";
+import type { SpawnCall } from "./helpers.ts";
+import type { Run } from "../src/types.ts";
 
 const src = (file: string) => fileURLToPath(new URL(`../src/${file}`, import.meta.url));
 
@@ -41,15 +43,14 @@ test("doctor flags an old Node and reports the platform's reader", async () => {
 });
 
 test("run passes the arguments through and returns the child's exit code", async () => {
-  const calls = [];
-  const fake = (command: string, args: string[], options) => {
-    calls.push({ command, args, options });
-    const child = new EventEmitter();
-    child.kill = () => {};
+  const calls: SpawnCall[] = [];
+  const fake = fakeSpawn((call) => {
+    calls.push(call);
+    const child = fakeChild();
     setImmediate(() => child.emit("exit", 1, null));
     return child;
-  };
-  let exited = null;
+  });
+  let exited: number | null = null;
   const code = await run("discover", ["--url", "https://example.com", "--max-tabs", "5"], { spawnFn: fake, exit: (value) => { exited = value; } });
   assert.equal(code, 1);
   assert.equal(exited, 1);
@@ -59,12 +60,11 @@ test("run passes the arguments through and returns the child's exit code", async
 });
 
 test("run reports a killed child as a run that could not finish", async () => {
-  const fake = () => {
-    const child = new EventEmitter();
-    child.kill = () => {};
+  const fake = fakeSpawn(() => {
+    const child = fakeChild();
     setImmediate(() => child.emit("exit", null, "SIGTERM"));
     return child;
-  };
+  });
   assert.equal(await run("audit", [], { spawnFn: fake, exit: () => {} }), 2);
 });
 
@@ -151,7 +151,7 @@ test("insideFolder refuses paths that leave the allowed folders, links included"
 });
 
 test("privateHost knows the disguised forms of local addresses", () => {
-  const host = (address) => new URL(address).hostname;
+  const host = (address: string) => new URL(address).hostname;
   for (const address of ["http://[::ffff:127.0.0.1]/", "http://[::ffff:169.254.169.254]/", "http://[::7f00:1]/", "http://[::]/", "http://0.0.0.1/", "http://localhost./",
     "http://foo.localhost./", "http://[fe90::1]/", "http://[febf::1]/", "http://100.64.0.1/", "http://metadata.google.internal/", "http://0x7f.1/", "http://2130706433/", "http://[ff02::1]/", "http://224.0.0.1/"]) {
     assert.equal(privateHost(host(address)), true, address);
@@ -166,30 +166,24 @@ test("runFolder makes a sortable, file-safe name", () => {
 });
 
 test("exclusive runs one task at a time and survives a failure", async () => {
-  const order = [];
-  const slow = (name, ms: number, fail = false) => () => new Promise((done, reject) => {
+  const order: string[] = [];
+  const slow = (name: string, ms: number, fail = false) => () => new Promise((done, reject) => {
     order.push(`start ${name}`);
     setTimeout(() => { order.push(`end ${name}`); fail ? reject(new Error(name)) : done(name); }, ms);
   });
   const results = await Promise.allSettled([exclusive(slow("a", 20, true)), exclusive(slow("b", 5)), exclusive(slow("c", 1))]);
   assert.deepEqual(order, ["start a", "end a", "start b", "end b", "start c", "end c"]);
   assert.equal(results[0].status, "rejected");
-  assert.equal(results[2].value, "c");
+  assert.equal((results[2] as PromiseFulfilledResult<string>).value, "c");
 });
 
-function stubborn() {
-  const child = new EventEmitter();
-  child.exitCode = null;
-  child.signalCode = null;
-  child.signals = [];
-  child.kill = (signal) => { child.signals.push(signal); };
-  return child;
-}
+// A child that ignores every signal it is sent.
+const stubborn = fakeChild;
 
 test("runScript kills a child that ignores the stop, and the call still ends", async () => {
   const child = stubborn();
   const started = Date.now();
-  const result = await runScript("discover", [], { timeoutMs: 30, graceMs: 30, spawnFn: () => child, platform: "linux" });
+  const result = await runScript("discover", [], { timeoutMs: 30, graceMs: 30, spawnFn: fakeSpawn(() => child), platform: "linux" });
   assert.equal(codeOf(result), 2);
   assert.match(result.output, /Stopped after/);
   assert.deepEqual(child.signals, ["SIGTERM", "SIGKILL"]);
@@ -199,41 +193,42 @@ test("runScript kills a child that ignores the stop, and the call still ends", a
 test("runScript stops the child when the assistant cancels, and skips a run cancelled before it starts", async () => {
   const child = stubborn();
   const controller = new AbortController();
-  const pending = runScript("discover", [], { timeoutMs: 60_000, graceMs: 20, spawnFn: () => child, signal: controller.signal, platform: "linux" });
+  const pending = runScript("discover", [], { timeoutMs: 60_000, graceMs: 20, spawnFn: fakeSpawn(() => child), signal: controller.signal, platform: "linux" });
   controller.abort();
   setImmediate(() => child.emit("close", null, "SIGTERM"));
   const result = await pending;
   assert.equal(codeOf(result), 2);
   assert.match(result.output, /Cancelled by the assistant/);
   let spawned = false;
-  const skipped = await runScript("discover", [], { timeoutMs: 60_000, spawnFn: () => { spawned = true; return stubborn(); }, signal: AbortSignal.abort() });
+  const skipped = await runScript("discover", [], { timeoutMs: 60_000, spawnFn: fakeSpawn(() => { spawned = true; return stubborn(); }), signal: AbortSignal.abort() });
   assert.equal(spawned, false);
   assert.equal(codeOf(skipped), 2);
 });
 
 test("runScript ends a Windows run with taskkill, which stops the whole process tree", async () => {
   const child = stubborn();
-  child.pid = 4321;
-  const calls = [];
+  Object.assign(child, { pid: 4321 });
+  const calls: string[][] = [];
   const { stopTree } = await import("../src/mcp-server.ts");
-  stopTree(child, { platform: "win32", run: (command, args) => calls.push([command, ...args]) });
+  const record = ((command: string, args: string[]) => { calls.push([command, ...args]); }) as unknown as typeof import("node:child_process").spawnSync;
+  stopTree(child, { platform: "win32", run: record });
   assert.deepEqual(calls, [["taskkill", "/pid", "4321", "/T", "/F"]]);
-  child.exitCode = 0;
-  stopTree(child, { platform: "win32", run: (command, args) => calls.push([command, ...args]) });
+  Object.assign(child, { exitCode: 0 });
+  stopTree(child, { platform: "win32", run: record });
   assert.equal(calls.length, 1, "a child that already ended is left alone");
 });
 
 test("runScript sends progress while a run goes on", async () => {
   const child = stubborn();
-  const ticks = [];
-  const pending = runScript("discover", [], { timeoutMs: 60_000, spawnFn: () => child, onTick: (seconds: number) => ticks.push(seconds), tickMs: 10 });
+  const ticks: number[] = [];
+  const pending = runScript("discover", [], { timeoutMs: 60_000, spawnFn: fakeSpawn(() => child), onTick: (seconds: number) => ticks.push(seconds), tickMs: 10 });
   await new Promise((done) => setTimeout(done, 45));
   child.emit("close", 0, null);
   assert.equal((await pending).code, 0);
   assert.ok(ticks.length >= 2);
 });
 
-const sample = [
+const sample: Run[] = asRuns([
   { case: "Landing page", result: "fail", errors: [], checkpoints: [{ id: "4.1.2.a", title: "Name, Role, Value", result: "fail" }, { id: "2.4.2.a", title: "Titles", result: "pass" }], checks: [
     { id: "label", result: "fail", selector: "[\"#email\"]", summary: "Fix any of the following", rule: { id: "label", severity: "Critical", help: "Form elements must have labels" }, checkpoint: "4.1.2.a", suggestedFix: { explanation: "Give the field a label.", after: "<label for=\"email\">Email</label>", verified: true }, step: 1 },
     { id: "kb-skip-link", result: "needs-review", reason: "The skip link does not move focus." },
@@ -241,12 +236,12 @@ const sample = [
     { id: "region", result: "advisory", summary: "x".repeat(500) },
     { id: "title", result: "pass" },
   ] },
-];
+]);
 
 test("findingsOf carries the guided check and its answer", () => {
-  const listed = findingsOf([{ case: "Page", checks: [{ id: "sr-link-purpose", result: "needs-review", rule: { id: "sr-link-purpose", help: "x" }, guided: { answer: "no", note: "Read more" } }] }]);
-  assert.match(listed.findings[0].guided.question, /where this link goes/);
-  assert.equal(listed.findings[0].guided.answer, "no");
+  const listed = findingsOf(asRuns([{ case: "Page", checks: [{ id: "sr-link-purpose", result: "needs-review", rule: { id: "sr-link-purpose", help: "x" }, guided: { answer: "no", note: "Read more" } }] }]));
+  assert.match(listed.findings[0].guided!.question, /where this link goes/);
+  assert.equal(listed.findings[0].guided!.answer, "no");
   assert.equal(findingsOf(sample).findings[0].guided, undefined, "a failure needs no question");
 });
 
@@ -256,7 +251,7 @@ test("findingsOf lists what needs attention, in report order", () => {
   assert.deepEqual(all.findings.map(({ id }) => id), ["label", "kb-skip-link", "region"]);
   assert.deepEqual(all.findings[0].fix, { explanation: "Give the field a label.", after: "<label for=\"email\">Email</label>", verified: true });
   assert.equal(all.findings[0].severity, "Critical");
-  assert.equal(all.findings[2].summary.length, 400);
+  assert.equal(all.findings[2].summary!.length, 400);
   assert.equal(findingsOf(sample, { results: ["pass"] }).findings[0].id, "title");
   const one = findingsOf(sample, { limit: 1 });
   assert.equal(one.total, 3);
@@ -273,19 +268,19 @@ test("summaryOf counts results and keeps checkpoints that did not pass", () => {
 });
 
 test("explain knows the auditor's own rules and axe-core's", async () => {
-  const own = await explain("kb-skip-link");
+  const own = (await explain("kb-skip-link"))!;
   assert.equal(own.source, "auditor rule");
   assert.equal(own.checkpoint, "2.4.1.a");
-  assert.ok(own.fix.length > 0 && own.verify.length > 0);
-  assert.match(own.understanding, /^https:\/\/www\.w3\.org\/WAI\/WCAG22\/Understanding\//);
-  const axe = await explain("label");
+  assert.ok(own.fix!.length > 0 && own.verify!.length > 0);
+  assert.match(own.understanding!, /^https:\/\/www\.w3\.org\/WAI\/WCAG22\/Understanding\//);
+  const axe = (await explain("label"))!;
   assert.equal(axe.source, "axe-core rule");
   assert.equal(axe.checkpoint, "4.1.2.a");
-  assert.match(axe.moreInfo, /dequeuniversity\.com/);
+  assert.match(axe.moreInfo!, /dequeuniversity\.com/);
   assert.equal(await explain("no-such-rule"), null);
 });
 
-async function connected(options) {
+async function connected(options: Parameters<typeof createServer>[0]) {
   const server = createServer(options);
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1.0.0" });
@@ -298,16 +293,17 @@ test("the MCP server lists its tools with schemas", async () => {
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(({ name }) => name).sort(), ["audit_page", "compare_runs", "explain_rule", "list_findings", "list_runs", "reading_order", "run_test_case", "selftest", "sign_in_status"]);
-    const audit = tools.find(({ name }) => name === "audit_page");
+    type Schema = Record<string, { enum?: string[] }>;
+    const audit = tools.find(({ name }) => name === "audit_page")!;
     assert.deepEqual(audit.inputSchema.required, ["url"]);
-    assert.equal(audit.annotations.readOnlyHint, false, "a run can sign in and submit a form");
-    assert.deepEqual(audit.inputSchema.properties.role.enum, ["interviewer", "candidate"]);
+    assert.equal(audit.annotations?.readOnlyHint, false, "a run can sign in and submit a form");
+    assert.deepEqual((audit.inputSchema.properties as Schema).role.enum, ["interviewer", "candidate"]);
     for (const tool of tools) {
       const names = Object.keys(tool.inputSchema.properties ?? {});
       assert.ok(!names.some((name) => /password|email|secret|token|credential/i.test(name)), `${tool.name} takes no credential`);
     }
-    const caseTool = tools.find(({ name }) => name === "run_test_case");
-    assert.deepEqual(caseTool.inputSchema.properties.reader.enum, ["browser-only", "virtual", "voiceover", "nvda"]);
+    const caseTool = tools.find(({ name }) => name === "run_test_case")!;
+    assert.deepEqual((caseTool.inputSchema.properties as Schema).reader.enum, ["browser-only", "virtual", "voiceover", "nvda"]);
   } finally {
     await close();
   }
@@ -322,30 +318,30 @@ test("the MCP tools answer, and refuse what they should, without a browser", asy
     await writeFile(report, JSON.stringify(sample));
     const listed = await client.callTool({ name: "list_findings", arguments: { report, results: ["fail"] } });
     assert.equal(listed.isError, undefined);
-    assert.equal(JSON.parse(listed.content[0].text).findings[0].id, "label");
+    assert.equal(JSON.parse(textOf(listed)).findings[0].id, "label");
 
     const outside = await client.callTool({ name: "list_findings", arguments: { report: resolve("/etc/passwd") } });
     assert.equal(outside.isError, true);
-    assert.match(outside.content[0].text, /outside/);
+    assert.match(textOf(outside), /outside/);
 
     const explained = await client.callTool({ name: "explain_rule", arguments: { rule: "label" } });
-    assert.equal(JSON.parse(explained.content[0].text).checkpoint, "4.1.2.a");
+    assert.equal(JSON.parse(textOf(explained)).checkpoint, "4.1.2.a");
     const unknown = await client.callTool({ name: "explain_rule", arguments: { rule: "nope" } });
     assert.equal(unknown.isError, true);
 
     const local = await client.callTool({ name: "audit_page", arguments: { url: "http://127.0.0.1:9/" } });
     assert.equal(local.isError, true);
-    assert.match(local.content[0].text, /A11Y_MCP_ALLOW_LOCAL=1/);
+    assert.match(textOf(local), /A11Y_MCP_ALLOW_LOCAL=1/);
 
     const wrongReader = await client.callTool({ name: "run_test_case", arguments: { case_file: "cases/candidates.json", reader: process.platform === "darwin" ? "nvda" : "voiceover" } });
     assert.equal(wrongReader.isError, true);
-    assert.match(wrongReader.content[0].text, /needs (macOS|Windows)/);
+    assert.match(textOf(wrongReader), /needs (macOS|Windows)/);
 
     const missingCase = await client.callTool({ name: "run_test_case", arguments: { case_file: "cases/missing.json" } });
     assert.equal(missingCase.isError, true);
 
     const runs = await client.callTool({ name: "list_runs", arguments: {} });
-    const listedRuns = JSON.parse(runs.content[0].text);
+    const listedRuns = JSON.parse(textOf(runs));
     assert.equal(listedRuns.runs[0].evidence[0], report);
 
     // Two saved runs: one finding fixed, one new, one still open.
@@ -355,8 +351,8 @@ test("the MCP tools answer, and refuse what they should, without a browser", asy
     await mkdir(join(root, "later"), { recursive: true });
     await writeFile(join(root, "later", "discovery.json"), JSON.stringify(later));
     const compared = await client.callTool({ name: "compare_runs", arguments: { baseline: report, current: join(root, "later", "discovery.json") } });
-    assert.equal(compared.isError, undefined, compared.content[0].text);
-    const comparison = JSON.parse(compared.content[0].text);
+    assert.equal(compared.isError, undefined, textOf(compared));
+    const comparison = JSON.parse(textOf(compared));
     assert.deepEqual([comparison.counts.new, comparison.counts.fixed, comparison.counts.open], [1, 1, 2]);
     assert.equal(comparison.new[0].id, "button-name");
     assert.equal(comparison.fixed[0].id, "label");
@@ -366,14 +362,14 @@ test("the MCP tools answer, and refuse what they should, without a browser", asy
     assert.equal(away.isError, true);
 
     const status = await client.callTool({ name: "sign_in_status", arguments: {} });
-    assert.ok(JSON.parse(status.content[0].text).interviewer.set);
+    assert.ok(JSON.parse(textOf(status)).interviewer.set);
 
     const noReady = await client.callTool({ name: "audit_page", arguments: { url: "https://example.com", role: "interviewer" } });
     assert.equal(noReady.isError, true);
-    assert.match(noReady.content[0].text, /HR_INTERVIEWER_EMAIL|landing_ready/);
+    assert.match(textOf(noReady), /HR_INTERVIEWER_EMAIL|landing_ready/);
     const twoRoles = await client.callTool({ name: "run_test_case", arguments: { case_file: "cases/practice-two-roles.json", role: "interviewer" } });
     assert.equal(twoRoles.isError, true);
-    assert.match(twoRoles.content[0].text, /roles list/);
+    assert.match(textOf(twoRoles), /roles list/);
 
     if (!["darwin", "win32"].includes(process.platform)) {
       const order = await client.callTool({ name: "reading_order", arguments: { url: "https://example.com" } });
@@ -390,7 +386,7 @@ test("without a working folder the server reads no case files", async () => {
   try {
     const refused = await client.callTool({ name: "run_test_case", arguments: { case_file: resolve("cases/candidates.json") } });
     assert.equal(refused.isError, true);
-    assert.match(refused.content[0].text, /no working folder/);
+    assert.match(textOf(refused), /no working folder/);
   } finally {
     await close();
   }
