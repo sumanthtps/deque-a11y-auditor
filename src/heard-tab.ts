@@ -8,19 +8,32 @@ import { observe } from "./audit.ts";
 import { heardFindings } from "./heard-checks.ts";
 import { maximalPhrases } from "./screen-readers.ts";
 import type { Page } from "playwright";
-import type { Reader, Step } from "./types.ts";
+import type { ExposedStates, HeardStep } from "./heard-checks.ts";
+import type { Finding, Reader } from "./types.ts";
+
+// What the browser exposes for the focused element: a frame, or a control with its name, role, and states.
+export interface FocusedFacts extends Omit<HeardStep, "role"> {
+  role?: string | null;
+  frame?: boolean;
+  target: string;
+  tag?: string;
+  states?: ExposedStates;
+}
+
+// One Tab stop with what the reader said there.
+export type TabStep = FocusedFacts & { speech: string; retried?: boolean };
 
 // What the browser exposes for the focused element. Runs in the page, with axe-core loaded.
-export function focusedFacts() {
-  let element = document.activeElement;
-  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+export function focusedFacts(): FocusedFacts | null {
+  let element = document.activeElement as HTMLInputElement | null;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement as HTMLInputElement;
   if (!element || element === document.body || element === document.documentElement) return null;
   if (element.localName === "iframe") return { frame: true, target: element.id ? `#${element.id}` : "iframe" };
   window.axe.setup(document);
   try {
     const { text, aria } = window.axe.commons;
-    const attribute = (name) => element.getAttribute(name);
-    const tri = (value) => (value === "true" ? true : value === "false" ? false : value === "mixed" ? "mixed" : undefined);
+    const attribute = (name: string) => element.getAttribute(name);
+    const tri = (value: string | null): boolean | "mixed" | undefined => (value === "true" ? true : value === "false" ? false : value === "mixed" ? "mixed" : undefined);
     const role = aria.getRole(element) ?? element.localName;
     const native = "checked" in element && ["checkbox", "radio"].includes(element.type);
     const states = {
@@ -29,7 +42,7 @@ export function focusedFacts() {
       required: element.required || attribute("aria-required") === "true", invalid: attribute("aria-invalid") === "true" || attribute("aria-invalid") === "spelling" || attribute("aria-invalid") === "grammar",
       disabled: attribute("aria-disabled") === "true",
     };
-    const clean = (value) => (value ?? "").replace(/\s+/g, " ").trim();
+    const clean = (value?: string | null) => (value ?? "").replace(/\s+/g, " ").trim();
     // The words a sighted person reads on the control: its own text, or the text of its label.
     const field = element.matches("input,select,textarea");
     const visible = field
@@ -73,8 +86,8 @@ export async function tabWalk(page: Page, reader: Reader, { limit = 60 } = {}) {
   await page.bringToFront();
   await page.locator("#audit-tab-start").focus();
   await delay(600);
-  const steps = [];
-  const seen = new Set();
+  const steps: TabStep[] = [];
+  const seen = new Set<string>();
   let end = "limit";
   let previous = "#audit-tab-start";
   while (steps.length < limit) {
@@ -111,15 +124,15 @@ export async function tabWalk(page: Page, reader: Reader, { limit = 60 } = {}) {
 }
 
 // One finding per rule and control, each with what was said.
-export function tabFindings(steps: Step[], { reader = "The screen reader" } = {}) {
-  const findings = [];
+export function tabFindings(steps: TabStep[], { reader = "The screen reader" } = {}) {
+  const findings: Finding[] = [];
   for (const step of steps) {
     if (step.frame) continue;
     if (!step.speech) {
       findings.push({ rule: "sr-tab-silent", targets: [step.target], summary: `Focus moved to ${step.name ? `"${step.name.slice(0, 60)}"` : `a ${step.role}`}, but ${reader} said nothing, even when Tab was pressed again.`, heard: [] });
       continue;
     }
-    for (const finding of heardFindings(step, { reader })) findings.push({ ...finding, targets: [step.target], heard: [step.speech] });
+    for (const finding of heardFindings({ ...step, role: step.role ?? null }, { reader })) findings.push({ ...finding, targets: [step.target], heard: [step.speech] });
   }
   return findings;
 }

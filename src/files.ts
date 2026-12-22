@@ -48,6 +48,8 @@ export function baseUrl(env: NodeJS.ProcessEnv = process.env) {
 }
 
 // An address from an option, a case file, or a suite file: absolute, or relative to BASE_URL.
+export function targetUrl(value: string, env?: NodeJS.ProcessEnv): URL;
+export function targetUrl(value: string | null | undefined, env?: NodeJS.ProcessEnv): URL | null;
 export function targetUrl(value: string | null | undefined, env: NodeJS.ProcessEnv = process.env) {
   if (!value) return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return supportedUrl(value);

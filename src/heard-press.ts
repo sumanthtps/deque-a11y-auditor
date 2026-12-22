@@ -7,10 +7,32 @@ import { listen } from "./heard-tab.ts";
 import { messageHeard, pressFinding } from "./heard-checks.ts";
 import { anyPhrase, wordsOf } from "./speech-words.ts";
 import type { Page } from "playwright";
-import type { Reader } from "./types.ts";
+import type { ExposedStates } from "./heard-checks.ts";
+import type { Finding, Reader } from "./types.ts";
+
+// A control to press: a scan finding to confirm (with its rule and message) or a state control.
+export interface PressTarget {
+  selector: string;
+  label?: string;
+  role?: string | null;
+  message?: string | null;
+  rule?: string;
+  ref?: unknown;
+}
+
+// What happened when a target was pressed, with what the reader said.
+export interface PressResult extends PressTarget {
+  outcome: "pressed" | "not-found";
+  key?: string;
+  before?: ExposedStates | null;
+  after?: ExposedStates | null;
+  speech?: string;
+  focusSpeech?: string;
+  shown?: boolean | null;
+}
 
 // The scan's findings that a press can confirm, and the words that would mean the reader did announce it.
-export const pressRules = {
+export const pressRules: Record<string, { kind: "message" | "words"; words?: string[] }> = {
   "sr-message-silent": { kind: "message" },
   "sr-change-silent": { kind: "message" },
   "sr-opened-silently": { kind: "words", words: ["expanded", "collapsed"] },
@@ -21,24 +43,25 @@ export const pressRules = {
 const unsafe = /\b(?:delete|remove|trash|discard|destroy|log ?out|sign ?out|power|unsubscribe|pay|buy|checkout|send|submit|publish|share|upload|download|save|post|confirm|accept|reject|decline|archive|cancel)\b/i;
 
 // What the browser exposes about a control's state. Runs in the page.
-export function stateOf(element: HTMLElement) {
+export function stateOf(element: HTMLElement): ExposedStates | null {
   if (!element?.isConnected) return null;
-  const tri = (value) => (value === "true" ? true : value === "false" ? false : value === "mixed" ? "mixed" : undefined);
-  const native = "checked" in element && ["checkbox", "radio"].includes(element.type);
+  const control = element as HTMLInputElement;
+  const tri = (value: string | null): boolean | "mixed" | undefined => (value === "true" ? true : value === "false" ? false : value === "mixed" ? "mixed" : undefined);
+  const native = "checked" in element && ["checkbox", "radio"].includes(control.type);
   return {
     expanded: tri(element.getAttribute("aria-expanded")), pressed: tri(element.getAttribute("aria-pressed")), selected: tri(element.getAttribute("aria-selected")),
-    checked: native ? (element.indeterminate ? "mixed" : element.checked) : tri(element.getAttribute("aria-checked")),
+    checked: native ? (control.indeterminate ? "mixed" : control.checked) : tri(element.getAttribute("aria-checked")),
   };
 }
 
 // Controls whose press changes a state that a screen reader should say: disclosures, toggles, switches,
 // check boxes, and tabs. Runs in the page, with axe-core loaded.
-export function stateControls({ limit, unsafeSource }) {
+export function stateControls({ limit, unsafeSource }: { limit: number; unsafeSource: string }) {
   const risky = new RegExp(unsafeSource, "i");
   window.axe.setup(document);
   try {
-    const found = [];
-    const seen = new Set();
+    const found: (PressTarget & { label: string })[] = [];
+    const seen = new Set<string>();
     for (const element of document.querySelectorAll<HTMLElement>("[aria-expanded],[aria-pressed],[role=switch],[role=checkbox]:not(input),input[type=checkbox],[role=tab][aria-selected=false],summary")) {
       if (found.length >= limit) break;
       if (element.closest<HTMLElement>("[aria-hidden=true],[inert]") || element.matches(":disabled,[aria-disabled=true]")) continue;
@@ -65,8 +88,8 @@ export const unsafeSource = unsafe.source;
 
 // Presses each target once on a freshly opened page and records what the reader said. `open` opens the
 // page and returns once it is ready. A target is { selector, label, role, message }.
-export async function pressAndListen(page: Page, reader: Reader, targets, { open }) {
-  const results = [];
+export async function pressAndListen(page: Page, reader: Reader, targets: PressTarget[], { open }: { open: () => Promise<unknown> }) {
+  const results: PressResult[] = [];
   for (const target of targets) {
     await open();
     const control = page.locator(target.selector).first();
@@ -75,7 +98,7 @@ export async function pressAndListen(page: Page, reader: Reader, targets, { open
       continue;
     }
     const before = await control.evaluate(stateOf).catch(() => null);
-    const role = target.role ?? await control.evaluate((element) => element.getAttribute("role") || (element.type === "checkbox" ? "checkbox" : element.localName)).catch(() => null);
+    const role = target.role ?? await control.evaluate((element: HTMLInputElement) => element.getAttribute("role") || (element.type === "checkbox" ? "checkbox" : element.localName)).catch(() => null);
     // Opening a page can leave the keyboard in the browser's own toolbar, where a key press would go.
     await page.bringToFront();
     // Focus reaches the control with Tab through the reader, from a marker just before it: Guidepup keeps only
@@ -101,7 +124,7 @@ export async function pressAndListen(page: Page, reader: Reader, targets, { open
     }
     await delay(200);
     await reader.clearSpokenPhraseLog();
-    const key = ["checkbox", "switch", "radio"].includes(role) || await control.evaluate((element) => element.type === "checkbox").catch(() => false) ? "Space" : "Enter";
+    const key = ["checkbox", "switch", "radio"].includes(role ?? "") || await control.evaluate((element: HTMLInputElement) => element.type === "checkbox").catch(() => false) ? "Space" : "Enter";
     await reader.press(page, key, true);
     const speech = await listen(reader, { ms: 5000, quietMs: 1200 });
     const again = page.locator(target.selector).first();
@@ -113,26 +136,26 @@ export async function pressAndListen(page: Page, reader: Reader, targets, { open
 }
 
 // What a press shows about a scan finding: "announced" clears it, "silent" confirms it, null leaves it.
-export function confirmFinding(rule: string, result) {
+export function confirmFinding(rule: string, result: PressResult) {
   const kind = pressRules[rule]?.kind;
   if (!kind || result.outcome !== "pressed") return null;
   if (kind === "message") {
-    if (result.message && messageHeard(result.speech, result.message)) return "announced";
+    if (result.message && messageHeard(result.speech ?? "", result.message)) return "announced";
     return result.shown && (result.speech || result.focusSpeech) ? "silent" : null;
   }
   // The control's own name can hold a state word ("Turn on alerts"), so it is left out first.
   const name = wordsOf((result.label ?? "").replace(/^"|"$/g, "")).join(" ");
-  const said = name ? ` ${wordsOf(result.speech).join(" ")} `.replaceAll(` ${name} `, " ") : result.speech ?? "";
-  if (anyPhrase(said, pressRules[rule].words)) return "announced";
+  const said = name ? ` ${wordsOf(result.speech ?? "").join(" ")} `.replaceAll(` ${name} `, " ") : result.speech ?? "";
+  if (anyPhrase(said, pressRules[rule].words ?? [])) return "announced";
   return result.speech || result.focusSpeech ? "silent" : null;
 }
 
 // Findings for the state controls: the new state must be in what the reader said.
-export function stateFindings(results, { reader = "The screen reader" } = {}) {
+export function stateFindings(results: PressResult[], { reader = "The screen reader" } = {}): Finding[] {
   return results.flatMap((result) => {
     // With no speech before or after the press, the reader may not be speaking at all: nothing is decided.
     if (result.outcome !== "pressed" || !result.after || !(result.speech || result.focusSpeech)) return [];
-    const finding = pressFinding({ speech: result.speech, role: result.role, before: result.before ?? {}, after: result.after, label: result.label }, { reader });
+    const finding = pressFinding({ speech: result.speech, role: result.role ?? null, before: result.before ?? {}, after: result.after, label: result.label ?? "" }, { reader });
     return finding ? [{ ...finding, targets: [result.selector], heard: result.speech ? [result.speech] : [] }] : [];
   });
 }

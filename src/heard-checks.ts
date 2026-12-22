@@ -8,9 +8,9 @@ import { anyPhrase, hasText, roleWords, stateWords, withoutHints, wordsOf } from
 // The states the browser exposes for an element (accessible properties), true, false or "mixed".
 export interface ExposedStates {
   checked?: boolean | "mixed";
-  expanded?: boolean;
-  pressed?: boolean;
-  selected?: boolean;
+  expanded?: boolean | "mixed";
+  pressed?: boolean | "mixed";
+  selected?: boolean | "mixed";
   required?: boolean;
   invalid?: boolean;
   disabled?: boolean;

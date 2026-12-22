@@ -18,14 +18,37 @@ import { speechLedger } from "./speech-rules.ts";
 import { waitForQuietDom } from "./speech-scan.ts";
 import { writeViolations } from "./violations.ts";
 import type { Page } from "playwright";
-import type { Reader, Step } from "./types.ts";
+import type { PageFinding } from "./discover.ts";
+import type { PressResult, PressTarget } from "./heard-press.ts";
+import type { TabStep } from "./heard-tab.ts";
+import type { Box, CursorItem, Finding, Reader, ReviewNote, Run } from "./types.ts";
+
+// Where a reader's item is on the page: the element it was on, numbered in window.__readElements.
+interface ItemPlace {
+  index: number | null;
+  pinned?: boolean;
+  rtl?: boolean;
+  box: Box | null;
+}
+
+// One item the reader read, with where it is when the reader gives positions.
+export type ReadItem = ItemPlace & { text: string; phrase: string };
+
+// Something visible that the reader never announced.
+interface SilentItem {
+  kind: string;
+  index: number;
+  label: string;
+  hidden: boolean;
+  named?: boolean;
+}
 
 // Finds the element VoiceOver is on, with a position that does not change when the page scrolls.
-function locateItem({ left, top, right, bottom }) {
+function locateItem({ left, top, right, bottom }: Box): ItemPlace {
   const element = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
   let [x, y] = [window.scrollX, window.scrollY];
   let pinned = false;
-  for (let parent = element; parent && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
+  for (let parent: Element | null = element; parent && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
     if (parent !== element) {
       x += parent.scrollLeft;
       y += parent.scrollTop;
@@ -34,44 +57,45 @@ function locateItem({ left, top, right, bottom }) {
   }
   window.__readElements ??= [];
   return {
-    index: element ? window.__readElements.push(element) - 1 : null, pinned, rtl: Boolean(element) && getComputedStyle(element).direction === "rtl",
+    index: element ? window.__readElements.push(element as HTMLElement) - 1 : null, pinned, rtl: Boolean(element) && getComputedStyle(element!).direction === "rtl",
     box: { left: left + x, top: top + y, right: right + x, bottom: bottom + y },
   };
 }
 
 // VoiceOver follows the app in front. Text from any other app is private and never belongs in a report.
-function inBrowser(item) {
+function inBrowser(item: CursorItem) {
   if (item.app && !/chrom/i.test(item.app)) throw new Error("Another app came to the front, so the read-through stopped and nothing it read was saved. Keep the browser window in front while VoiceOver speaks.");
   return item;
 }
 
 // Everything a sighted person sees in the part that was read, but that VoiceOver never announced.
 // `heard` holds the spoken text of each item with the number of its element.
-export function silentItems({ heard, whole, positions = true }) {
+export function silentItems({ heard, whole, positions = true }: { heard: { index: number | null; text: string }[]; whole: boolean; positions?: boolean }) {
   // A reader without positions never located an element, so the list may not exist yet.
   window.__readElements ??= [];
-  const squashText = (value) => (value ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-  const clean = (value) => (value ?? "").replace(/\s+/g, " ").trim();
+  const squashText = (value?: string | null) => (value ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const clean = (value?: string | null) => (value ?? "").replace(/\s+/g, " ").trim();
   const controls = "a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=combobox],[role=textbox],[role=slider]";
   window.axe.teardown();
   window.axe.setup(document);
   const { text, dom } = window.axe.commons;
   const known = (element: HTMLElement) => window.axe.utils.getNodeFromTree(element);
   const exposed = (element: HTMLElement) => Boolean(known(element)) && dom.isVisibleToScreenReaders(element);
-  const read = heard.map(({ index, text: said }) => ({ element: window.__readElements[index], said: squashText(said), raw: said })).filter(({ element }) => element?.isConnected);
+  const read = heard.map(({ index, text: said }) => ({ element: window.__readElements[index ?? -1], said: squashText(said), raw: said }))
+    .filter((item): item is { element: HTMLElement; said: string; raw: string } => Boolean(item.element?.isConnected));
   const spoken = heard.map(({ text: said }) => squashText(said)).join("|");
   const ordered = read.map(({ element }) => element).sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-  const result = [];
+  const result: SilentItem[] = [];
   const covered = (element: HTMLElement) => {
     if (whole) return true;
     if (ordered.length < 2) return false;
     return Boolean(ordered[0].compareDocumentPosition(element) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY)
-      && ordered.at(-1).compareDocumentPosition(element) & (Node.DOCUMENT_POSITION_PRECEDING | Node.DOCUMENT_POSITION_CONTAINS));
+      && ordered.at(-1)!.compareDocumentPosition(element) & (Node.DOCUMENT_POSITION_PRECEDING | Node.DOCUMENT_POSITION_CONTAINS));
   };
   const seen = (element: HTMLElement) => {
     const box = element.getBoundingClientRect();
     if (box.width < 4 || box.height < 4 || !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
-    for (let item = element; item && item !== document.body; item = item.parentElement) {
+    for (let item: HTMLElement | null = element; item && item !== document.body; item = item.parentElement) {
       const style = getComputedStyle(item);
       const area = item.getBoundingClientRect();
       if (/^rect\(0/.test(style.clip) || /^inset\((?:50|100)%/.test(style.clipPath)) return false;
@@ -80,33 +104,33 @@ export function silentItems({ heard, whole, positions = true }) {
     return box.right + scrollX > 0 && box.bottom + scrollY > 0;
   };
   // VoiceOver gives no position for some form fields. Match those by role and by their place in the order.
-  const spokenRole = { textbox: /edit text|text field|search/i, searchbox: /search|edit text|text field/i, checkbox: /tick ?box|check ?box/i, radio: /radio/i, combobox: /pop-?up|combo|edit text/i,
+  const spokenRole: Record<string, RegExp> = { textbox: /edit text|text field|search/i, searchbox: /search|edit text|text field/i, checkbox: /tick ?box|check ?box/i, radio: /radio/i, combobox: /pop-?up|combo|edit text/i,
     listbox: /pop-?up|list ?box/i, button: /button/i, link: /link/i, switch: /switch/i, slider: /slider/i, spinbutton: /stepper|edit text/i };
-  const placed = new Map();
-  const onControl = (element: HTMLElement) => element?.isConnected && Boolean(element.closest<HTMLElement>(controls));
+  const placed = new Map<HTMLElement, { element: HTMLElement; said: string; raw: string }>();
+  const onControl = (element: HTMLElement | null | undefined) => element?.isConnected && Boolean(element.closest<HTMLElement>(controls));
   for (let at = 0; at < heard.length; at++) {
-    if (onControl(window.__readElements[heard[at].index])) continue;
-    const near = (step: Step) => {
-      for (let index = at + step; heard[index]; index += step) if (window.__readElements[heard[index].index]?.isConnected) return window.__readElements[heard[index].index];
+    if (onControl(window.__readElements[heard[at].index ?? -1])) continue;
+    const near = (step: number) => {
+      for (let index = at + step; heard[index]; index += step) if (window.__readElements[heard[index].index ?? -1]?.isConnected) return window.__readElements[heard[index].index ?? -1];
       return null;
     };
     const [before, after] = [near(-1), near(1)];
     const match = [...document.querySelectorAll<HTMLElement>(controls)].find((element) => !placed.has(element) && exposed(element)
       && !read.some(({ element: item }) => item === element || element.contains(item))
-      && spokenRole[window.axe.commons.aria.getRole(element)]?.test(heard[at].text)
+      && spokenRole[window.axe.commons.aria.getRole(element) ?? ""]?.test(heard[at].text)
       && (!before || before.contains(element) || before.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
       && (!after || after.contains(element) || after.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING));
     if (match) placed.set(match, { element: match, said: squashText(heard[at].text), raw: heard[at].text });
   }
-  const visits = (element: HTMLElement) => placed.has(element) ? [placed.get(element)] : read.filter(({ element: item }) => item === element || element.contains(item));
+  const visits = (element: HTMLElement) => placed.has(element) ? [placed.get(element)!] : read.filter(({ element: item }) => item === element || element.contains(item));
   const add = (kind: string, element: HTMLElement, label: string, more = {}) => {
     window.__readElements.push(element);
     result.push({ kind, index: window.__readElements.length - 1, label: clean(label).slice(0, 60), hidden: !exposed(element), ...more });
   };
 
-  const silent = [];
+  const silent: HTMLElement[] = [];
   for (const element of document.querySelectorAll<HTMLElement>(controls)) {
-    if (!seen(element) || !covered(element) || element.parentElement.closest<HTMLElement>(controls) || element.closest<HTMLElement>("[inert]")) continue;
+    if (!seen(element) || !covered(element) || element.parentElement?.closest(controls) || element.closest<HTMLElement>("[inert]")) continue;
     const name = known(element) ? clean(text.accessibleText(element)) : "";
     const label = name || clean(element.innerText) || element.title || element.getAttribute("placeholder") || "unnamed";
     const reached = visits(element);
@@ -123,13 +147,13 @@ export function silentItems({ heard, whole, positions = true }) {
     if (element.closest<HTMLElement>("script,style,noscript,template,select,option,svg,[contenteditable],textarea") || silent.some((item) => item.contains(element))) continue;
     if (!seen(element) || !covered(element)) continue;
     // Links split a sentence into parts that are spoken one by one.
-    const parts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => squashText(node.data)).filter(Boolean);
+    const parts = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => squashText((node as Text).data)).filter(Boolean);
     const missed = parts.some((part) => {
       if (part.length > 2) return !spoken.includes(part);
       // A short word inside a longer sentence is not a badge.
       if (squashText(element.innerText) !== part) return false;
       // A badge such as "3" must be spoken with the item it belongs to, not just somewhere on the page.
-      const near = element.closest<HTMLElement>(controls) ?? element.parentElement;
+      const near = (element.closest<HTMLElement>(controls) ?? element.parentElement)!;
       // The badge counts as spoken when its control was read with it, such as "Inbox 3 button". A reader
       // without positions cannot show more, and with positions the item's place can land on a neighbor.
       if (spoken.includes(squashText(near.innerText))) return false;
@@ -165,14 +189,14 @@ export async function startReading(page: Page, reader: Reader) {
   });
   await page.bringToFront();
   await reader.clearSpokenPhraseLog();
-  const started = async () => /reading check starts/i.test((await reader.cursorItem()).text);
+  const started = async () => /reading check starts/i.test((await reader.cursorItem!()).text);
   for (let attempt = 0; attempt < 3 && !await started(); attempt++) {
-    await page.evaluate(() => document.activeElement?.blur());
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.locator("#audit-reading-start").focus();
     const deadline = Date.now() + 4000;
     while (Date.now() < deadline && !await started()) await delay(80);
   }
-  const current = inBrowser(await reader.cursorItem());
+  const current = inBrowser(await reader.cursorItem!());
   if (!/reading check starts/i.test(current.text) || !current.box) throw new Error("VoiceOver did not reach the start of the page. Keep the browser window in front and leave the keyboard alone.");
   // The known position of this button gives the offset between the screen and the page.
   const origin = await page.locator("#audit-reading-start").evaluate((element) => {
@@ -185,14 +209,14 @@ export async function startReading(page: Page, reader: Reader) {
 // Finds the element a reader without positions was reading, from the words it said, so its reading order
 // can be compared with the layout too. Only text that one element alone holds is placed: an ambiguous match
 // stays unplaced, because a wrong place would report a jump that is not there. Runs in the page.
-export function placeByText(texts) {
-  const squash = (value) => (value ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+export function placeByText(texts: string[]): ((ItemPlace & { index: number }) | null)[] {
+  const squash = (value?: string | null) => (value ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   // Words NVDA adds around content: roles, states, list sizes, and landmark names.
   const said = /\b(?:heading\s+level\s+\d|heading|level\s+\d|clickable|visited|link|button|edit|check\s*box|radio\s+button|toggle\s+button|menu\s+button|list\s+with\s+\d+\s+items?|out\s+of\s+list|list|graphic|image|banner\s+landmark|main\s+landmark|navigation\s+landmark|complementary\s+landmark|content\s*info\s+landmark|landmark|region|not\s+checked|checked|expanded|collapsed|selected|unavailable|required|blank|table|row\s+\d+|column\s+\d+|\d+\s+of\s+\d+)\b/gi;
   const visible = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && element.getBoundingClientRect().width > 0;
-  const own = (element: HTMLElement) => squash(element.matches("img,[role=img]") ? element.getAttribute("alt") ?? element.getAttribute("aria-label") : element.innerText);
+  const own = (element: Element) => squash(element.matches("img,[role=img]") ? element.getAttribute("alt") ?? element.getAttribute("aria-label") : (element as HTMLElement).innerText);
   const elements = [...document.body.querySelectorAll<HTMLElement>("*")].filter((element) => !element.closest<HTMLElement>("script,style,noscript,template") && visible(element));
-  const byText = new Map();
+  const byText = new Map<string, HTMLElement[]>();
   for (const element of elements) {
     const key = own(element);
     if (key.length < 4) continue;
@@ -208,7 +232,7 @@ export function placeByText(texts) {
     const { left, top, right, bottom } = element.getBoundingClientRect();
     let [x, y] = [window.scrollX, window.scrollY];
     let pinned = false;
-    for (let parent = element; parent && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
+    for (let parent: HTMLElement | null = element; parent && parent !== document.body && parent !== document.documentElement; parent = parent.parentElement) {
       if (parent !== element) {
         x += parent.scrollLeft;
         y += parent.scrollTop;
@@ -221,9 +245,9 @@ export function placeByText(texts) {
 
 // Reads a page with a reader that gives no positions, such as NVDA through Guidepup. A visible
 // button at the end marks the end of the page, because NVDA says nothing more at the bottom.
-async function readPageByText(page: Page, reader: Reader, { limit }) {
+async function readPageByText(page: Page, reader: Reader, { limit }: { limit: number }) {
   await page.evaluate(() => {
-    for (const [id, text, where] of [["audit-reading-start", "Reading check starts", "prepend"], ["audit-reading-before", "Reading check", "prepend"], ["audit-reading-end", "Reading check ends", "append"]]) {
+    for (const [id, text, where] of [["audit-reading-start", "Reading check starts", "prepend"], ["audit-reading-before", "Reading check", "prepend"], ["audit-reading-end", "Reading check ends", "append"]] as const) {
       const marker = document.createElement("button");
       marker.id = id;
       marker.textContent = text;
@@ -235,7 +259,7 @@ async function readPageByText(page: Page, reader: Reader, { limit }) {
   // start marker, NVDA announces it, and the browse cursor follows focus there.
   const heard = async (pattern: RegExp) => (await reader.spokenPhraseLog()).some((phrase: string) => pattern.test(phrase));
   let started = false;
-  const sample = [];
+  const sample: string[] = [];
   for (let attempt = 0; attempt < 3 && !started; attempt++) {
     await page.locator("#audit-reading-before").focus();
     await delay(300);
@@ -247,13 +271,13 @@ async function readPageByText(page: Page, reader: Reader, { limit }) {
     sample.push(...maximalPhrases(await reader.spokenPhraseLog()));
   }
   if (!started) throw new Error(`The screen reader did not reach the start of the page. Keep the browser window in front and leave the keyboard alone. It said: ${JSON.stringify(sample.slice(0, 8).map((phrase) => phrase.slice(0, 80)))}.`);
-  const items = [];
+  const items: ReadItem[] = [];
   let end = "limit";
   let quiet = 0;
   while (items.length < limit) {
     await reader.clearSpokenPhraseLog();
-    await reader.cursorNext(page);
-    let said = [];
+    await reader.cursorNext!(page);
+    let said: string[] = [];
     const wait = Date.now() + 2000;
     while (!said.length && Date.now() < wait) {
       said = maximalPhrases(await reader.spokenPhraseLog());
@@ -275,26 +299,26 @@ async function readPageByText(page: Page, reader: Reader, { limit }) {
     items.push({ text, phrase: "", box: null, index: null });
   }
   await page.evaluate(() => document.querySelectorAll<HTMLElement>("#audit-reading-before, #audit-reading-start, #audit-reading-end").forEach((marker) => marker.remove()));
-  const places = await page.evaluate(placeByText, items.map(({ text }) => text)).catch(() => []);
+  const places: (ItemPlace | null)[] = await page.evaluate(placeByText, items.map(({ text }) => text)).catch(() => []);
   places.forEach((place, index: number) => { if (place) Object.assign(items[index], place); });
   return { items, end, placed: places.filter(Boolean).length };
 }
 
-export async function readPage(page: Page, reader: Reader, { limit = 200 } = {}) {
+export async function readPage(page: Page, reader: Reader, { limit = 200 } = {}): Promise<{ items: ReadItem[]; end: string; placed?: number }> {
   if (reader.positions === false) return readPageByText(page, reader, { limit });
   const start = await startReading(page, reader);
   const { offset } = start;
   let { current } = start;
-  const items = [];
-  const key = ({ text, box }) => `${text}|${box && Object.values(box)}`;
+  const items: ReadItem[] = [];
+  const key = ({ text, box }: CursorItem) => `${text}|${box && Object.values(box)}`;
   let end = "limit";
   while (items.length < limit) {
-    await reader.cursorNext();
-    let next = inBrowser(await reader.cursorItem());
+    await reader.cursorNext!();
+    let next = inBrowser(await reader.cursorItem!());
     const deadline = Date.now() + 1800;
     while (key(next) === key(current) && Date.now() < deadline) {
       await delay(50);
-      next = inBrowser(await reader.cursorItem());
+      next = inBrowser(await reader.cursorItem!());
     }
     if (key(next) === key(current)) {
       end = "end-of-page";
@@ -303,29 +327,29 @@ export async function readPage(page: Page, reader: Reader, { limit = 200 } = {})
     current = next;
     const box = next.box && { left: next.box.left - offset.x, right: next.box.right - offset.x, top: next.box.top - offset.y, bottom: next.box.bottom - offset.y };
     const size = page.viewportSize();
-    if (box && (box.bottom < 0 || box.top > size.height) && !/\S/.test(next.text)) continue;
+    if (box && (box.bottom < 0 || box.top > (size?.height ?? Infinity)) && !/\S/.test(next.text)) continue;
     items.push({ text: next.text, phrase: next.phrase, ...(box ? await page.evaluate(locateItem, box) : { box: null, index: null }) });
   }
   await page.evaluate(() => document.querySelector<HTMLElement>("#audit-reading-start")?.remove());
   return { items, end };
 }
 
-export async function readingFindings(page: Page, items, end, { readerName = "VoiceOver", positions = true } = {}) {
+export async function readingFindings(page: Page, items: ReadItem[], end: string, { readerName = "VoiceOver", positions = true } = {}) {
   await page.evaluate(axe.source);
-  const describe = (indexes) => page.evaluate((list) => {
+  const describe = (indexes: (number | null)[]) => page.evaluate((list) => {
     window.axe.teardown();
     window.axe.setup(document);
-    const elements = list.map((index: number) => window.__readElements?.[index]).filter((element: HTMLElement) => element?.isConnected);
-    const result = { targets: elements.map((element: HTMLElement) => window.axe.utils.getSelector(element)), html: elements[0]?.cloneNode(false).outerHTML.slice(0, 1200) ?? "" };
+    const elements = list.map((index) => window.__readElements?.[index ?? -1]).filter((element): element is HTMLElement => Boolean(element?.isConnected));
+    const result = { targets: elements.map((element) => window.axe.utils.getSelector(element)), html: (elements[0]?.cloneNode(false) as Element | undefined)?.outerHTML.slice(0, 1200) ?? "" };
     window.axe.teardown();
     return result;
   }, indexes);
   const jumps = findJumps(items);
-  const findings = [];
+  const findings: PageFinding[] = [];
   // Neighboring jumps belong to one layout, such as a row shown in reverse.
   for (let index = 0; index < jumps.length; index++) {
     const run = [jumps[index]];
-    while (jumps[index + 1]?.previous === run.at(-1).item) run.push(jumps[++index]);
+    while (jumps[index + 1]?.previous === run.at(-1)!.item) run.push(jumps[++index]);
     const read = [run[0].previous, ...run.map(({ item }) => item)];
     findings.push({
       // One swapped pair is a best practice issue. A longer reversed run can change the meaning.
@@ -333,10 +357,11 @@ export async function readingFindings(page: Page, items, end, { readerName = "Vo
       summary: `${readerName} read ${read.slice(0, 6).map(({ text }) => `"${text.slice(0, 50)}"`).join(", then ")}. Each item is shown ${run[0].above ? "above" : "before"} the one read just before it.`,
     });
   }
-  const silent = await page.evaluate(([source, input]) => new Function(`return (${source})`)()(input),
-    [silentItems.toString(), { heard: items.map(({ text, phrase, index }) => ({ index, text: `${text} ${phrase}`.replace(/You are currently on[\s\S]*$/i, "") })), whole: end === "end-of-page", positions }]);
-  const names = (list) => list.slice(0, 6).map(({ label }) => `"${label}"`).join(", ");
-  const add = async (rule: string, list, summary: string, options = {}) => findings.push({
+  type SilentInput = Parameters<typeof silentItems>[0];
+  const silent: SilentItem[] = await page.evaluate(([source, input]: [string, SilentInput]) => (new Function(`return (${source})`)() as typeof silentItems)(input),
+    [silentItems.toString(), { heard: items.map(({ text, phrase, index }) => ({ index, text: `${text} ${phrase}`.replace(/You are currently on[\s\S]*$/i, "") })), whole: end === "end-of-page", positions }] as [string, SilentInput]);
+  const names = (list: SilentItem[]) => list.slice(0, 6).map(({ label }) => `"${label}"`).join(", ");
+  const add = async (rule: string, list: SilentItem[], summary: string, options: Partial<PageFinding> = {}) => findings.push({
     rule, summary, count: list.length, frame: page.mainFrame(), ...await describe(list.slice(0, 10).map(({ index }) => index)), ...options,
   });
   const ofKind = (kind: string) => silent.filter((item) => item.kind === kind);
@@ -361,12 +386,30 @@ export const readerLabel = (platform = process.platform) => (platform === "win32
 // tabStops: the most Tab stops to listen to (0 skips the Tab pass). presses: the scan's findings that a
 // press can confirm, each { rule, pressedTarget, messageText, label, ref }. stateLimit: the most toggles,
 // disclosures, check boxes, and tabs to press and listen to (0 skips them).
+export interface ReadThroughOptions {
+  url: URL;
+  target: string;
+  source: string;
+  limit?: number;
+  session?: string;
+  restricted?: boolean;
+  ready?: string;
+  role?: string;
+  keepCookies?: boolean;
+  denyPermissions?: boolean;
+  tabStops?: number;
+  presses?: (PageFinding & { pressedTarget: string; label?: string; ref?: unknown })[];
+  stateLimit?: number;
+}
+
 export async function readThrough({ url, target, source, limit = 200, session, restricted = false, ready, role = "signed out", keepCookies = false, denyPermissions = false,
-  tabStops = 0, presses = [], stateLimit = 0 }) {
+  tabStops = 0, presses = [], stateLimit = 0 }: ReadThroughOptions) {
   const reader = await createReader(process.platform, "applescript");
   const label = readerLabel();
   const browser = await chromium.launch({ headless: false, args: denyPermissions ? [] : mediaArguments("chromium") });
-  const run = { ...runRecord(`${label} read-through`, target, browser, "chromium", restricted, role), screenReader: reader.name, driver: reader.driver, heard: [], readerSetup: await readerSetup(reader.name) };
+  const run: Run & { checkpoints: unknown[]; review: (ReviewNote | string)[]; heard: { text: string; jump: boolean }[] } = {
+    ...runRecord(`${label} read-through`, target, browser, "chromium", restricted, role), review: [], screenReader: reader.name, driver: reader.driver, heard: [], readerSetup: await readerSetup(reader.name),
+  };
   try {
     await reader.start();
     const context = await browser.newContext({ locale: "en-US", storageState: session });
@@ -401,18 +444,18 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     // Decided on the page that was read, because the reader's items point at its elements.
     const { findings, jumps } = await readingFindings(page, items, end, { readerName: label, positions: reader.positions !== false });
     // The Tab pass and the presses each start from a freshly opened page.
-    let tab = null;
+    let tab: { steps: TabStep[]; end: string } | null = null;
     if (tabStops > 0) {
       await open();
       tab = await tabWalk(page, reader, { limit: tabStops });
     }
-    let pressed = [];
+    let pressed: PressResult[] = [];
     if (presses.length || stateLimit > 0) {
       await open();
       await page.evaluate(axe.source);
-      const toggles = stateLimit > 0 ? await page.evaluate(stateControls, { limit: stateLimit, unsafeSource }).catch(() => []) : [];
+      const toggles: PressTarget[] = stateLimit > 0 ? await page.evaluate(stateControls, { limit: stateLimit, unsafeSource }).catch(() => []) : [];
       const wanted = new Set(presses.map(({ pressedTarget }) => pressedTarget));
-      const targets = [
+      const targets: PressTarget[] = [
         ...presses.map((item) => ({ selector: item.pressedTarget, label: item.label ?? `"${item.pressedTarget}"`, message: item.messageText ?? null, rule: item.rule, ref: item.ref })),
         ...toggles.filter(({ selector }) => !wanted.has(selector)),
       ];
@@ -425,22 +468,23 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     const jumped = new Set(jumps.map(({ item }) => item));
     run.heard = items.filter(({ text }) => text).map((item) => ({ text: item.text.slice(0, 200), jump: jumped.has(item) }));
     for (const finding of findings) await recordSpeech(page, run, source, { ...finding, foundBy: finding.foundBy ?? label });
-    const listed = async (finding) => ({ ...finding, count: 1, frame: page.mainFrame(),
-      html: await page.locator(finding.targets[0]).first().evaluate((element) => element.cloneNode(false).outerHTML.slice(0, 1200), undefined, { timeout: 1000 }).catch(() => "") });
+    const listed = async (finding: Finding): Promise<PageFinding> => ({ ...finding, count: 1, frame: page.mainFrame(),
+      html: await page.locator(String(finding.targets[0])).first().evaluate((element) => (element.cloneNode(false) as Element).outerHTML.slice(0, 1200), undefined, { timeout: 1000 }).catch(() => "") });
     if (tab) {
-      run.tabHeard = tab.steps.map(({ target: where, role: kind, name, speech, retried }) => ({ target: where, role: kind, name: name.slice(0, 120), speech: speech.slice(0, 300), ...(retried && { retried }) }));
+      run.tabHeard = tab.steps.map(({ target: where, role: kind, name, speech, retried }) => ({ target: where, role: kind, name: (name ?? "").slice(0, 120), speech: speech.slice(0, 300), ...(retried ? { retried } : {}) }));
       for (const finding of tabFindings(tab.steps, { reader: label })) await recordSpeech(page, run, source, { ...await listed(finding), foundBy: `${label} at a Tab stop` });
     }
     if (pressed.length) {
-      run.pressHeard = pressed.map((item) => ({ target: item.selector, label: item.label, ...(item.rule && { rule: item.rule, ref: item.ref, verdict: confirmFinding(item.rule, item) }), outcome: item.outcome, speech: item.speech?.slice(0, 300) ?? "" }));
+      run.pressHeard = pressed.map((item) => ({ target: item.selector, label: item.label, ...(item.rule ? { rule: item.rule, ref: item.ref, verdict: confirmFinding(item.rule, item) } : {}), outcome: item.outcome, speech: item.speech?.slice(0, 300) ?? "" }));
       for (const finding of stateFindings(pressed.filter(({ rule }) => !rule), { reader: label })) await recordSpeech(page, run, source, { ...await listed(finding), foundBy: `${label} after a press` });
-      if (blocked) run.review.push(`${blocked} requests that could change data were blocked while ${label} pressed controls.`);
+      if (blocked) run.review.push({ id: "requests-blocked", help: `${blocked} requests that could change data were blocked while ${label} pressed controls.`, count: blocked });
     }
-    const stopped = { limit: `the ${limit}-item limit, so the rest of the page is untested`, silent: "a point where it stopped speaking, so the rest of the page may be untested", "end-of-page": "the end of the page" }[end];
+    const stopped = ({ limit: `the ${limit}-item limit, so the rest of the page is untested`, silent: "a point where it stopped speaking, so the rest of the page may be untested", "end-of-page": "the end of the page" } as Record<string, string>)[end];
     const order = reader.positions === false
       ? `${label} gives no positions, so ${placed ?? 0} of ${items.length} items were matched to the page by their words, and those were compared with the layout: ${jumps.length} backward jumps.`
       : `It found ${jumps.length} backward jumps.`;
-    const tabLine = tab ? ` Then ${label} listened at ${tab.steps.length} Tab stops (${{ "end-of-page": "every stop on the page", "left-page": "until focus left the page", limit: `the ${tabStops}-stop limit` }[tab.end]}).` : "";
+    const tabEnds: Record<string, string> = { "end-of-page": "every stop on the page", "left-page": "until focus left the page", limit: `the ${tabStops}-stop limit` };
+    const tabLine = tab ? ` Then ${label} listened at ${tab.steps.length} Tab stops (${tabEnds[tab.end]}).` : "";
     const pressLine = pressed.length ? ` It pressed ${pressed.filter(({ outcome }) => outcome === "pressed").length} controls and listened to what followed.` : "";
     run.coverage = `${label} read ${items.length} items and stopped at ${stopped}. ${order}${tabLine}${pressLine} A person must decide whether the spoken order keeps the meaning.`;
     run.checkpoints = speechLedger(run.checks);
@@ -474,7 +518,7 @@ async function main() {
   if (!Number.isInteger(stateLimit) || stateLimit < 0 || stateLimit > 50) throw new Error("--press-toggles must be 0–50.");
   const url = targetUrl(values.url);
   if (values["sign-in"] && values["storage-state"]) throw new Error("Use --sign-in or --storage-state, not both.");
-  if (values["sign-in"]) values["storage-state"] = await sessionForRole(values.role, { url: url.href });
+  if (values["sign-in"]) values["storage-state"] = await sessionForRole(values.role ?? "", { url: url.href });
   const session = values["storage-state"];
   if (session && (!values["landing-ready"] || !values.role)) throw new Error("--storage-state and --sign-in need --role and a --landing-ready selector that exists only when signed in.");
   const source = resolve(values.report);
