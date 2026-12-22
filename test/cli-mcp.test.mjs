@@ -33,6 +33,8 @@ test("doctor flags an old Node and reports the platform's reader", async () => {
   assert.match((await doctor({ node: "24.2.0", platform: "linux", env: {} })).lines[0], /^ok: Node 24\.2\.0$/);
   const mac = await doctor({ node: "24.2.0", platform: "darwin", env: {} });
   assert.ok(mac.lines.some((line) => /Allow VoiceOver to be controlled with AppleScript/.test(line)));
+  assert.ok(mac.lines.some((line) => /^(ok|info): .*WebKit for Playwright/.test(line)), "a Mac hears about WebKit, as a note when it is missing");
+  assert.ok(!(await doctor({ node: "24.2.0", platform: "linux", env: {} })).lines.some((line) => /WebKit/.test(line)));
   const windows = await doctor({ node: "24.2.0", platform: "win32", env: {} });
   assert.ok(windows.lines.some((line) => /npx --package @guidepup\/setup guidepup setup, then npx --package @guidepup\/setup guidepup install nvda/.test(line)));
 });
