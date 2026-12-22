@@ -26,7 +26,7 @@ Back to the [feature index](README.md).
 
 - **The CI suite covers only the bundled sample.** `cases/suite.json` has two cases, and both run the candidate list in `fixtures/candidates.html`. Real sites are audited only when someone adds their own case files.
 - **VoiceOver capture is sampling.** Reading only the last phrase every 125 ms can miss a short phrase spoken quickly, such as "Entering … table", or a group name spoken late (see [accuracy and limits](../guides/12-accuracy-and-limits.md)).
-- **NVDA through Guidepup gives no screen positions**, so NVDA read-throughs compare text only, never layout.
+- **NVDA through Guidepup gives no screen positions.** NVDA read-throughs place each item on the page by its words (section 6), so only text that one element alone holds is compared with the layout; repeated or changed text is left out.
 - **One reader per machine.** Two readers on one desktop would mix their speech, so speech runs cannot be parallelised on one runner.
 - **Chromium, not Safari.** Most VoiceOver users browse with Safari. The suite uses Chromium; only the accuracy run drives Safari (section 3).
 - **No JAWS**, by choice for now. Main frame focus only; focus inside iframes is not followed by the journey checks.
@@ -172,4 +172,36 @@ The AI judge is Ollama `qwen2.5:7b`, and its figures move a few points between r
 
 - A `type` step that types non-secret text from the case file or the environment.
 - A saved candidate session reused across runs, like the interviewer's.
+
+## 6. Listening at Tab stops and after presses, and the reader's setup
+
+**What it does.** After a read-through, the same screen reader presses Tab through the page and listens at every stop, then presses controls and listens to what follows. What it said is compared with what the browser exposes for the element, so a finding says what the reader said and what it should have said. Every report also records the operating system, the screen reader version, and the settings that change speech. LambdaTest and BrowserStack run similar checks on each step of their mobile app screen reader reports (duplicate role and state, visible label missing from the speech, meaningful speech); this does it on the web with VoiceOver and NVDA.
+
+**How it is implemented**
+
+- **Tab stops.** `tabWalk()` in `src/heard-tab.mjs` puts a marker button at the top of a freshly opened page, presses Tab through the reader up to `--tab-stops` times (60), and at each stop listens until the reader has spoken and stayed quiet for 900 ms (4 seconds at most). `focusedFacts()` reads the focused element's name, role, states (`aria-expanded`, `aria-pressed`, `aria-checked` or `checked`, `aria-selected`, required, invalid, `aria-disabled`), and its visible text or label text, with axe-core. A silent stop is pressed again from the element before it, as the journey steps do. The pass ends when focus comes back round or leaves the page.
+- **Checks on the speech.** `heardFindings()` in `src/heard-checks.mjs`: `sr-label-not-heard` (the visible label is not in the speech), `sr-name-not-heard` (the exposed name is not in the speech), `sr-state-not-heard` (an exposed state is not said), `sr-role-in-name` (the name holds the role word, so it is said twice, as in "Submit button, button"), `sr-said-twice` (a role or state said twice in one announcement), `sr-developer-text` (a file name, class name, or code in the speech), and `sr-tab-silent`. Words are compared whole, with NVDA's spellings ("W 3C", "dot jpg") and the same role and state words as the ARIA-AT measure (`src/speech-words.mjs`). Only states that both readers say when focus lands are expected: an unselected tab and a toggle that is not pressed are not, because VoiceOver says nothing for them.
+- **Presses.** `pressAndListen()` in `src/heard-press.mjs` opens the page again for each control, brings it to the front, focuses the control, lets the reader finish, then presses Enter (Space for a check box, switch, or radio button) through the reader and listens for up to 5 seconds. Two kinds of control are pressed:
+  - the scan's findings that a press can confirm (`sr-message-silent`, `sr-change-silent`, `sr-opened-silently`, `sr-state-not-updated`), up to 10 a page, which `src/interact.mjs` now records with the control it pressed (`pressedTarget`) and the message it showed. `confirmFinding()` says "announced" when the reader said the message's first words or a state word, and "silent" when it said something else and the message was on the page. In `auto`, `applyPressVerdicts()` drops an announced finding and turns a silent one into a failure with what the reader said.
+  - toggles found by `stateControls()` (`aria-expanded`, `aria-pressed`, switches, check boxes, unselected tabs, `summary`), up to `--press-toggles` (12 in `auto`), skipping names that sound like a lasting change. `pressFinding()` raises `sr-change-not-heard` when the exposed state changed but the reader did not say the new one.
+  While controls are pressed, navigation and every request other than GET, HEAD, and OPTIONS are blocked, as in the page scan. With VoiceOver, the pass stops if another app comes to the front, so no speech from another app is kept.
+- **NVDA reading order.** `placeByText()` in `src/reading-order.mjs` finds the element each NVDA item came from by its words, after removing the words NVDA adds (roles, states, list sizes, landmarks). Only text that one visible element alone holds is placed; the rest stays unplaced, because a wrong place would report a jump that is not there. The placed items go through the same `findJumps()` as VoiceOver's.
+- **Setup.** `readerSetup()` in `src/screen-readers.mjs` records the macOS version (`sw_vers`) and VoiceOver's version (from `VoiceOver.app`), or the Windows version and the NVDA version Guidepup installed, and the speech settings: VoiceOver's preferences whose names mention verbosity, hints, punctuation, and the like, or NVDA's `speech`, `presentation`, `documentFormatting`, `virtualBuffers`, `keyboard`, and `mouse` settings. Keys that change by themselves (dates, counters, window places) are left out, and the rest gets a fingerprint. It is saved as `readerSetup` in audit, read-through, and ARIA-AT results, shown in the report header, and `compare` says when two runs ran on a different version or settings (`setupChange()`).
+- **Where it runs.** `readThrough()` does the read-through, then the Tab pass, then the presses. `auto` turns all three on for each page it reads; `npm run reading-order` runs the Tab pass by default (`--tab-stops 60`) and presses toggles only with `--press-toggles`.
+
+**Measured.** In the accuracy workflow, the checks run on every ARIA-AT scenario with the facts the person confirmed (their name, role, and state assertions) and on what the reader said there. ARIA-AT's examples are built to be correct, so every finding is a false alarm. See [accuracy and limits](../guides/12-accuracy-and-limits.md) for the numbers. `test/verify-heard.mjs --native` runs VoiceOver and NVDA on `fixtures/heard.html`, where each planted fault must be found and the fixed page must stay silent.
+
+**What it uses.** The readers and browsers of section 1, axe-core for names and roles, `plist` to read VoiceOver's preferences.
+
+**Limitations**
+
+- Only Tab and Enter or Space are measured against people: ARIA-AT's human results cover Tab and Shift+Tab, so the press checks are tested on the planted faults only.
+- The Tab pass and presses add about a minute a page or more, so `auto` does them only on the pages the reader reads (`--read-pages`).
+- A press that loads new content with POST shows an error or nothing, because those requests are blocked.
+- The setup's VoiceOver settings are chosen by their names, because Apple does not document the preference keys.
+
+**Possible improvements**
+
+- Measure arrow keys, Space, and Enter against ARIA-AT's human results for those commands.
+- Press the controls inside menus and dialogs that a press opened, as the scan does.
 

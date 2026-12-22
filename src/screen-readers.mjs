@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { release } from "node:os";
+import { homedir, release } from "node:os";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -236,7 +237,11 @@ export async function readerSetup(readerName, platform = process.platform) {
     const macos = await output("/usr/bin/sw_vers", ["-productVersion"]);
     if (macos) setup.os = `macOS ${macos}`;
     setup.readerVersion = await output("/usr/bin/defaults", ["read", `${voiceOverApp}/Contents/Info.plist`, "CFBundleShortVersionString"]) || null;
-    const xml = await output("/usr/bin/defaults", ["export", "com.apple.VoiceOver4/default", "-"]);
+    // VoiceOver keeps its preferences in a group container on recent macOS, where `defaults` may not reach.
+    const files = [join(homedir(), "Library", "Group Containers", "group.com.apple.VoiceOver", "Library", "Preferences", "com.apple.VoiceOver4", "default.plist"),
+      join(homedir(), "Library", "Preferences", "com.apple.VoiceOver4", "default.plist")];
+    let xml = await output("/usr/bin/defaults", ["export", "com.apple.VoiceOver4/default", "-"]);
+    for (const file of files) if (!xml) xml = await output("/usr/bin/plutil", ["-convert", "xml1", "-o", "-", file]);
     if (xml) {
       try {
         const { default: plist } = await import("plist");

@@ -84,3 +84,13 @@ test("a message counts as heard by its first words", () => {
 test("a file name read in a reader's own spelling is developer text, not a missing name", () => {
   assert.deepEqual(rules({ speech: "link graphic IMG underline 2041 dot jpg", name: "IMG_2041.jpg", role: "link" }), ["sr-developer-text"]);
 });
+
+test("silence after a press counts only when the reader was heard speaking at the control", async () => {
+  const { confirmFinding, stateFindings } = await import("../src/heard-press.mjs");
+  const pressed = { outcome: "pressed", message: "Link copied", shown: true, speech: "" };
+  assert.equal(confirmFinding("sr-message-silent", pressed), null, "No speech at all: the reader may not be speaking");
+  assert.equal(confirmFinding("sr-message-silent", { ...pressed, focusSpeech: "Copy link button" }), "silent");
+  const toggle = { outcome: "pressed", selector: "#more", label: '"Show more"', role: "button", before: { expanded: false }, after: { expanded: true }, speech: "" };
+  assert.deepEqual(stateFindings([toggle]), []);
+  assert.deepEqual(stateFindings([{ ...toggle, focusSpeech: "Show more collapsed button" }]).map(({ rule }) => rule), ["sr-change-not-heard"]);
+});

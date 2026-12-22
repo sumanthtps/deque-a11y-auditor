@@ -76,9 +76,27 @@ export async function pressAndListen(page, reader, targets, { open }) {
     const role = target.role ?? await control.evaluate((element) => element.getAttribute("role") || (element.type === "checkbox" ? "checkbox" : element.localName)).catch(() => null);
     // Opening a page can leave the keyboard in the browser's own toolbar, where a key press would go.
     await page.bringToFront();
-    await control.focus({ timeout: 2000 }).catch(() => {});
-    // Let the reader finish saying where focus landed, so that speech is not taken for the press's result.
-    await listen(reader, { ms: 2500, quietMs: 700 });
+    // Focus reaches the control with Tab through the reader, from a marker just before it: Guidepup keeps only
+    // the speech of its own key presses, and what the reader says there shows that it is speaking, so silence
+    // after the press means something. The marker is fixed in place, so the layout does not move.
+    await control.evaluate((element) => {
+      const marker = document.createElement("button");
+      marker.id = "audit-press-start";
+      marker.textContent = "Press check";
+      marker.style.cssText = "position:fixed;left:0;top:0;z-index:2147483647";
+      element.before(marker);
+    }).catch(() => {});
+    await page.locator("#audit-press-start").focus({ timeout: 2000 }).catch(() => {});
+    await delay(500);
+    await reader.clearSpokenPhraseLog();
+    await reader.press(page, "Tab", true);
+    let focusSpeech = await listen(reader, { ms: 3000, quietMs: 700 });
+    await page.evaluate(() => document.getElementById("audit-press-start")?.remove());
+    if (!await control.evaluate((element) => element === document.activeElement || element.contains(document.activeElement)).catch(() => false)) {
+      await control.focus({ timeout: 2000 }).catch(() => {});
+      await listen(reader, { ms: 2500, quietMs: 700 });
+      focusSpeech = "";
+    }
     await delay(200);
     await reader.clearSpokenPhraseLog();
     const key = ["checkbox", "switch", "radio"].includes(role) || await control.evaluate((element) => element.type === "checkbox").catch(() => false) ? "Space" : "Enter";
@@ -87,7 +105,7 @@ export async function pressAndListen(page, reader, targets, { open }) {
     const again = page.locator(target.selector).first();
     const after = await again.evaluate(stateOf).catch(() => null);
     const shown = target.message ? await page.evaluate((text) => document.body.innerText.replace(/\s+/g, " ").includes(text.replace(/\s+/g, " ").slice(0, 40)), target.message).catch(() => false) : null;
-    results.push({ ...target, role, key, before, after, speech, shown, outcome: "pressed" });
+    results.push({ ...target, role, key, before, after, speech, focusSpeech, shown, outcome: "pressed" });
   }
   return results;
 }
@@ -98,19 +116,20 @@ export function confirmFinding(rule, result) {
   if (!kind || result.outcome !== "pressed") return null;
   if (kind === "message") {
     if (result.message && messageHeard(result.speech, result.message)) return "announced";
-    return result.shown && result.speech ? "silent" : null;
+    return result.shown && (result.speech || result.focusSpeech) ? "silent" : null;
   }
   // The control's own name can hold a state word ("Turn on alerts"), so it is left out first.
   const name = wordsOf((result.label ?? "").replace(/^"|"$/g, "")).join(" ");
   const said = name ? ` ${wordsOf(result.speech).join(" ")} `.replaceAll(` ${name} `, " ") : result.speech ?? "";
   if (anyPhrase(said, pressRules[rule].words)) return "announced";
-  return result.speech ? "silent" : null;
+  return result.speech || result.focusSpeech ? "silent" : null;
 }
 
 // Findings for the state controls: the new state must be in what the reader said.
 export function stateFindings(results, { reader = "The screen reader" } = {}) {
   return results.flatMap((result) => {
-    if (result.outcome !== "pressed" || !result.after) return [];
+    // With no speech before or after the press, the reader may not be speaking at all: nothing is decided.
+    if (result.outcome !== "pressed" || !result.after || !(result.speech || result.focusSpeech)) return [];
     const finding = pressFinding({ speech: result.speech, role: result.role, before: result.before ?? {}, after: result.after, label: result.label }, { reader });
     return finding ? [{ ...finding, targets: [result.selector], heard: result.speech ? [result.speech] : [] }] : [];
   });
