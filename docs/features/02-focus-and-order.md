@@ -12,9 +12,9 @@ Back to the [feature index](README.md).
 
 **How it is implemented**
 
-- After every step, `stepContext()` runs `readContext()` from `src/sequence.mjs` in the page. It records the focused element's box, whether it is pinned (fixed or sticky), the visible label and accessible name, and the dialog, group (fieldset legend or ARIA group name), list (with item count), and table column it sits in.
+- After every step, `stepContext()` runs `readContext()` from `src/sequence.ts` in the page. It records the focused element's box, whether it is pinned (fixed or sticky), the visible label and accessible name, and the dialog, group (fieldset legend or ARIA group name), list (with item count), and table column it sits in.
 - `sequenceFindings()` groups the steps into runs of unbroken Tab or Shift+Tab presses on one page. The step before a run counts as the starting point only if it was itself a Tab, Shift+Tab, or arrow step, because Enter on a skip link legitimately moves where the next Tab starts.
-- Direction comes from `findJumps()` in `src/order.mjs`. Structural announcements ("main", "navigation", "1 of 2"), pinned elements, and containers that hold the next item are dropped. A move is a jump when the next item sits fully above the previous one with overlapping columns, or beside it to the left on the same row (to the right on right-to-left pages). Moving to the top of the next column is allowed.
+- Direction comes from `findJumps()` in `src/order.ts`. Structural announcements ("main", "navigation", "1 of 2"), pinned elements, and containers that hold the next item are dropped. A move is a jump when the next item sits fully above the previous one with overlapping columns, or beside it to the left on the same row (to the right on right-to-left pages). Moving to the top of the next column is allowed.
 - The other kinds: `label-in-name` (visible label words not inside the accessible name, WCAG 2.5.3), `hidden-focus`, `left-dialog`, and four "entered without hearing" checks (`group-not-announced`, `dialog-not-announced`, `list-not-announced`, `column-not-announced`) that compare the context with the captured speech.
 - `sequenceChecks()` turns them into `sequence-*` findings, always **Needs review**, and they never change a checkpoint verdict.
 
@@ -22,7 +22,7 @@ Back to the [feature index](README.md).
 
 **What it does.** Saves the order focus moved through a journey once and flags later runs where another element took focus at a step, an element moved far on the page, or steps stopped taking focus.
 
-**How it is implemented.** `src/baseline.mjs`: `focusSignature()` keeps, per focused step, the key, element, accessible name, and rounded top-left position. `baselineDrift()` compares step by step: a different element or name is an `element` drift, the same element more than 160 px away is a `moved` drift, and missing steps are reported once. `checkBaseline()` writes the file on the first usable run or with `--update-baseline`. Findings are `baseline-order-drift`, Needs review. In CI, baselines are restored from the Actions cache per branch, falling back to `main`, and the `merge` job collects every machine's files and saves one set, so a case finds its baseline whichever shard it lands on.
+**How it is implemented.** `src/baseline.ts`: `focusSignature()` keeps, per focused step, the key, element, accessible name, and rounded top-left position. `baselineDrift()` compares step by step: a different element or name is an `element` drift, the same element more than 160 px away is a `moved` drift, and missing steps are reported once. `checkBaseline()` writes the file on the first usable run or with `--update-baseline`. Findings are `baseline-order-drift`, Needs review. In CI, baselines are restored from the Actions cache per branch, falling back to `main`, and the `merge` job collects every machine's files and saves one set, so a case finds its baseline whichever shard it lands on.
 
 **What it uses.** Playwright, in-page DOM geometry (`getBoundingClientRect`, `getComputedStyle`), the GitHub Actions cache.
 
@@ -44,15 +44,15 @@ Back to the [feature index](README.md).
 
 **What it does.** Draws every focused element of a journey on a full-page screenshot, framed and numbered, with arrows from step to step. A move already flagged as out of order is drawn in red. The map is in the HTML report and the Excel and screenshots download, and the vision check gets crops of it.
 
-**How it is implemented** (`src/focus-map.mjs`)
+**How it is implemented** (`src/focus-map.ts`)
 
 - `focusMapRecorder()` takes a full-page shot at the start with `takeOverview()`, which scrolls through the page once so lazy content loads, scrolls back, and calls `page.screenshot({ fullPage: true })` with the evidence masks applied.
 - A new page or a dialog opening or closing (a change of `segmentKey()`) starts a new segment with a fresh shot, so each map shows the page as it looked for those steps. Later shots do not scroll, because scrolling mid-journey could close an open menu.
-- `save()` decodes the PNG with the small writer in `src/png.mjs`, draws frames, arrows, and number badges with its own pixel routines (`strokeRect`, `line`, `arrow`, `badge` with a built-in 3x5 digit font), and writes `focus-map-N.png`. Steps flagged `sequence-direction` are drawn in the `jump` colour.
+- `save()` decodes the PNG with the small writer in `src/png.ts`, draws frames, arrows, and number badges with its own pixel routines (`strokeRect`, `line`, `arrow`, `badge` with a built-in 3x5 digit font), and writes `focus-map-N.png`. Steps flagged `sequence-direction` are drawn in the `jump` colour.
 - `viewAround()` and `downscale()` cut views around a step and its neighbours for the vision check, at most 1024 px on a side so they stay sharp.
 - `--no-focus-map` turns it off; restricted (private) evidence never gets a map.
 
-**What it uses.** Playwright screenshots, and a dependency-free PNG decoder and encoder in `src/png.mjs`.
+**What it uses.** Playwright screenshots, and a dependency-free PNG decoder and encoder in `src/png.ts`.
 
 **Limitations**
 
@@ -73,7 +73,7 @@ Back to the [feature index](README.md).
 
 **How it is implemented**
 
-- The keyboard pass, `keyboardPass()` in `src/keyboard.mjs`, presses Tab up to 400 times. At each stop, the in-page helper records `hidden` (no size, transparent, or clipped by an `overflow: hidden` ancestor), `offscreen` (outside the viewport), and `covered` (fully under a fixed or sticky element).
+- The keyboard pass, `keyboardPass()` in `src/keyboard.ts`, presses Tab up to 400 times. At each stop, the in-page helper records `hidden` (no size, transparent, or clipped by an `overflow: hidden` ancestor), `offscreen` (outside the viewport), and `covered` (fully under a fixed or sticky element).
 - It then reports `kb-focus-hidden` and `kb-focus-covered`, plus `kb-no-indicator` when nothing changes on screen on focus. Stops whose computed styles stay the same when focused get a pixel check: `changesOnFocus()` screenshots the element with a 10 px margin focused and unfocused (animations off) and compares the pixels. It also reports `kb-no-indicator-forced-colors` after switching to `forcedColors: "active"` with `page.emulateMedia`, because a focus style made only of a shadow or background colour disappears in high contrast mode.
 - During journeys, the sequence check adds `sequence-hidden-focus` (section 1a). The keyboard explorer (section 6) checks again after every key, waiting 600 ms first because skip links often fade in.
 
@@ -98,7 +98,7 @@ Back to the [feature index](README.md).
 
 **How it is implemented**
 
-- `checkDialog()` in `src/interact.mjs` runs when the interaction check (`--interact` on `discover`, on by default in `auto`) opens a dialog. It reports `kb-first-focus` if focus skips the first control, tabs up to the number of controls plus two and reports `kb-focus-escapes` if focus reaches the page behind, presses Escape and reports `kb-escape` if it stays open (then tries a close button), and finally waits up to 700 ms for focus to come back to the trigger, else `kb-focus-return`. `sr-dialog-focus` is reported when a modal opens but focus stays outside it.
+- `checkDialog()` in `src/interact.ts` runs when the interaction check (`--interact` on `discover`, on by default in `auto`) opens a dialog. It reports `kb-first-focus` if focus skips the first control, tabs up to the number of controls plus two and reports `kb-focus-escapes` if focus reaches the page behind, presses Escape and reports `kb-escape` if it stays open (then tries a close button), and finally waits up to 700 ms for focus to come back to the trigger, else `kb-focus-return`. `sr-dialog-focus` is reported when a modal opens but focus stays outside it.
 - Real traps: the keyboard pass notices Tab cycling through a few stops without reaching the rest, then tries Escape and Tab, and Shift+Tab three times. Only when none gets out is it `kb-trap`. A single stuck stop is also tried with Alt+Tab and Ctrl+M (the common "leave the editor" key).
 - During journeys, `sequence-left-dialog` flags a step that lands outside an open modal.
 - The keyboard explorer (section 6) checks dialog focus and return again with random key orders.
@@ -121,7 +121,7 @@ Back to the [feature index](README.md).
 
 **What it does.** When a link changes the address without loading a new page (a single-page app route change), checks that a screen reader user is told: focus moves to the new content, or the change is announced.
 
-**How it is implemented.** In the interaction check (`src/interact.mjs`), after a control changes `location` without a navigation, the page waits 500 ms and passes if any of these is true: focus is on a heading (`h1`, `h2`, `role=heading`), on `main`, or on an element with `tabindex="-1"`; the speech recorder saw a change inside a live region; or a live region inside a shadow root has text (Next.js announces routes that way). Otherwise it reports `sr-route-focus`. The practice page `fixtures/practice/spa-route.html` proves it in the self-test.
+**How it is implemented.** In the interaction check (`src/interact.ts`), after a control changes `location` without a navigation, the page waits 500 ms and passes if any of these is true: focus is on a heading (`h1`, `h2`, `role=heading`), on `main`, or on an element with `tabindex="-1"`; the speech recorder saw a change inside a live region; or a live region inside a shadow root has text (Next.js announces routes that way). Otherwise it reports `sr-route-focus`. The practice page `fixtures/practice/spa-route.html` proves it in the self-test.
 
 **Note on the wording in the feature list.** It is not only "focus moves to the heading". Focus on `main`, on a `tabindex="-1"` container, or a live announcement also passes, because all three tell a screen reader user the page changed.
 
@@ -142,7 +142,7 @@ Back to the [feature index](README.md).
 
 **What it does.** After the scan, presses keys in a seeded random order, the way a curious person would, and after every key checks rules that must always hold: an opened dialog takes focus, focus returns when it closes, Escape closes what is open, focus is not lost, and focus is never invisible. Every finding lists the keys that reproduce it.
 
-**How it is implemented** (`src/explorer.mjs`)
+**How it is implemented** (`src/explorer.ts`)
 
 - `seeded()` is a mulberry32 random number generator, so `--explore-seed` replays exactly the same run. `pickKey()` draws three numbers per press whether it uses them or not, so a timing difference never shifts the rest of the run. Weights favour Tab, prefer Enter or Space on controls not yet pressed, and try Escape often when something is open.
 - `explore()` runs in its own browser context. All non-GET requests and navigations are blocked with `context.route()` (navigations get an empty 204), popups are closed, and Enter or Space on a control with an unsafe name or an off-page link is turned into Tab.

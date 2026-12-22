@@ -10,13 +10,13 @@ Back to the [feature index](README.md).
 
 **How it is implemented**
 
-- **HTML.** `writeHtmlReport()` in `src/reporting.mjs` builds one self-contained file: a skip link, a header with Download HTML, JSON, Excel, "Excel and screenshots" (ZIP), and Print buttons, a side panel with result filters (buttons with `aria-pressed`), a search box with a live count (`role="status"`), contents, then each run with its summary, steps, screenshots, focus order maps, findings grouped by checkpoint, and the coverage map. The evidence JSON is embedded in a `<script type="application/json">` and the script that drives filters and copy buttons is inline. A strict Content-Security-Policy allows nothing from the network: only inline styles and scripts, `data:` images, and the local video file. Each step's screenshot is framed green for a pass and red for a failure (`src/capture.mjs`, `src/png.mjs`).
-- **Excel.** `writeViolations()` in `src/violations.mjs` uses `xlsx-populate` to write one row per finding with Deque's 22 columns (Rule ID, Description, Help, Impact, Selector, Summary, Source Code, Tags, Found By, Screenshot URL, Issue Type, and so on), set column widths, and UTC timestamps.
-- **ZIP.** `evidenceBundle()` in `src/bundle.mjs` uses `jszip` to put the workbook and every step screenshot in one file, with the workbook's screenshot links pointing inside the ZIP.
-- **JSON.** The run record itself (`writeJson()` in `src/files.mjs`), which every other report can be rebuilt from with `npm run report`.
+- **HTML.** `writeHtmlReport()` in `src/reporting.ts` builds one self-contained file: a skip link, a header with Download HTML, JSON, Excel, "Excel and screenshots" (ZIP), and Print buttons, a side panel with result filters (buttons with `aria-pressed`), a search box with a live count (`role="status"`), contents, then each run with its summary, steps, screenshots, focus order maps, findings grouped by checkpoint, and the coverage map. The evidence JSON is embedded in a `<script type="application/json">` and the script that drives filters and copy buttons is inline. A strict Content-Security-Policy allows nothing from the network: only inline styles and scripts, `data:` images, and the local video file. Each step's screenshot is framed green for a pass and red for a failure (`src/capture.ts`, `src/png.ts`).
+- **Excel.** `writeViolations()` in `src/violations.ts` uses `xlsx-populate` to write one row per finding with Deque's 22 columns (Rule ID, Description, Help, Impact, Selector, Summary, Source Code, Tags, Found By, Screenshot URL, Issue Type, and so on), set column widths, and UTC timestamps.
+- **ZIP.** `evidenceBundle()` in `src/bundle.ts` uses `jszip` to put the workbook and every step screenshot in one file, with the workbook's screenshot links pointing inside the ZIP.
+- **JSON.** The run record itself (`writeJson()` in `src/files.ts`), which every other report can be rebuilt from with `npm run report`.
 - **Redaction.** `--redact-screenshots` pixelates screenshots inside the HTML and ZIP (and blurs the video), and any report built later from that evidence stays pixelated. `--private-evidence` (restricted mode) keeps no screenshots, maps, or video.
-- **Shards.** `src/merge-reports.mjs` joins CI shards into one report per reader.
-- **The report is tested for accessibility.** `test/verify-report-a11y.mjs` opens the reports made by the verification steps (and the two slide decks), runs axe-core on them, and runs the auditor's own keyboard pass; any violation fails CI.
+- **Shards.** `src/merge-reports.ts` joins CI shards into one report per reader.
+- **The report is tested for accessibility.** `test/verify-report-a11y.ts` opens the reports made by the verification steps (and the two slide decks), runs axe-core on them, and runs the auditor's own keyboard pass; any violation fails CI.
 
 **What it uses.** Plain HTML, CSS, and JavaScript with no framework, `xlsx-populate` 1.21, `jszip` 3.10.
 
@@ -39,10 +39,10 @@ Back to the [feature index](README.md).
 
 **How it is implemented**
 
-- **Fixes.** `suggestFix()` in `src/fixes.mjs` reads the element's opening tag from the finding's source code (`startTag()`) and returns a fixed template per rule, filled in with what the auditor saw: a `<label for>` for an unnamed field, `aria-label` for an unnamed button or link, `alt` for an image, the visible label moved to the start of the name for label-in-name, a live region for silent messages, `aria-expanded` for silent disclosures, and so on. The same finding always gets the same fix. `addSuggestedFixes()` attaches them.
+- **Fixes.** `suggestFix()` in `src/fixes.ts` reads the element's opening tag from the finding's source code (`startTag()`) and returns a fixed template per rule, filled in with what the auditor saw: a `<label for>` for an unnamed field, `aria-label` for an unnamed button or link, `alt` for an image, the visible label moved to the start of the name for label-in-name, a live region for silent messages, `aria-expanded` for silent disclosures, and so on. The same finding always gets the same fix. `addSuggestedFixes()` attaches them.
 - **Checked fixes.** `verifyFixes()` takes up to 25 axe findings on rules in `checkableRules` (label, select-name, button-name, link-name, image-alt, input-image-alt, label-content-name-mismatch, tabindex), swaps the element for the fixed HTML in the live page, runs only that axe rule on it, and puts the element back. The report then says "Checked: the rule passes with this change" or "Checked: the rule still fails".
 - **Self-test.** Where a practice page names the expected fix, the self-test also checks that the right fix was suggested ("Right fix suggested for N of M").
-- **Reasons.** `explain()` and `addReasons()` in `src/verdicts.mjs` give every check one sentence on why it got its result, for example "Focus reached X and stayed there" or "expected X, but it was not observed".
+- **Reasons.** `explain()` and `addReasons()` in `src/verdicts.ts` give every check one sentence on why it got its result, for example "Focus reached X and stayed there" or "expected X, but it was not observed".
 - **Waivers.** `loadWaivers()` reads `a11y-waivers.json` (or `--waivers`), each with a rule, an optional selector and page pattern (with `*`), a reason, an owner, and an end date. The date must be a real `YYYY-MM-DD` or the run stops with an error. `applyWaivers()` marks matching failures and advisories as Waived, with the reason, owner, and date; after the date they count again, and the report lists the expired waiver.
 
 **What it uses.** axe-core for checking fixes; no AI.
@@ -66,11 +66,11 @@ Back to the [feature index](README.md).
 
 **How it is implemented**
 
-- `componentOf()` in `src/discover.mjs` walks up from the finding's element to the nearest dialog, top-level `header` or `banner`, top-level `footer` or `contentinfo`, `nav`, `aside`, or a named form or search, and records a label such as `the navigation "Main"`.
-- In `src/auto.mjs`, findings are keyed by rule, place, a stable selector, the source code, and the result. A repeat on another page is folded into the first finding's `pages` list and its duplicate step is removed. Several controls that open the same kind of dialog are folded the same way into `states`.
+- `componentOf()` in `src/discover.ts` walks up from the finding's element to the nearest dialog, top-level `header` or `banner`, top-level `footer` or `contentinfo`, `nav`, `aside`, or a named form or search, and records a label such as `the navigation "Main"`.
+- In `src/auto.ts`, findings are keyed by rule, place, a stable selector, the source code, and the result. A repeat on another page is folded into the first finding's `pages` list and its duplicate step is removed. Several controls that open the same kind of dialog are folded the same way into `states`.
 - The report shows "Part of the site header, shared by N pages: fix it once".
 
-- `auto` writes `index.html`, which lists each issue once (`issueList()` in `src/issues.mjs`, drawn by `src/issue-report.mjs`). Findings on one element for one checkpoint, from any check or from the VoiceOver or NVDA run of that page, are one place, led by the strongest finding (a failure first, then axe-core); the others stay as "also found". One element with the same markup on several pages is one place. Places that break one rule are one issue, and places with the same markup apart from ids, numbers, and text are counted together. The full evidence is in `details.html` beside it.
+- `auto` writes `index.html`, which lists each issue once (`issueList()` in `src/issues.ts`, drawn by `src/issue-report.ts`). Findings on one element for one checkpoint, from any check or from the VoiceOver or NVDA run of that page, are one place, led by the strongest finding (a failure first, then axe-core); the others stay as "also found". One element with the same markup on several pages is one place. Places that break one rule are one issue, and places with the same markup apart from ids, numbers, and text are counted together. The full evidence is in `details.html` beside it.
 
 **Note on the wording in the feature list.** The evidence report groups findings by checkpoint and labels each with its component; `auto`'s issue list is the view with each problem once.
 
@@ -88,7 +88,7 @@ Back to the [feature index](README.md).
 
 **What it does.** Shows, per journey, whether things are getting better or worse across runs: the checkpoint pass rate and the number of findings.
 
-**How it is implemented** (`src/history.mjs`)
+**How it is implemented** (`src/history.ts`)
 
 - `scoreOf()` records, per run, the time, case, role, reader, result, pass rate over the judged checkpoints, the number of failures and Needs review findings, and the count per checkpoint.
 - `appendHistory()` adds the runs to a history file (`--history results/history.json`), keeping the last 200 entries. In CI, the `merge` job keeps one history file per reader in the Actions cache per branch, falling back to `main`.
@@ -111,12 +111,12 @@ Back to the [feature index](README.md).
 
 **What it does.** Lists all 55 WCAG 2.2 level A and AA success criteria and says for each whether the auditor decides it fully, partly, or not at all, which rules check it, and which AI check helps. It is in `docs/coverage.md` and at the end of every HTML report.
 
-**How it is implemented** (`src/coverage-map.mjs`)
+**How it is implemented** (`src/coverage-map.ts`)
 
 - `criteria` holds each criterion's level, coverage (`full`, `partial`, `judgment`), and a sentence on how it is checked.
-- The rules per criterion are read from the rule tables (axe tags, `speech-rules.mjs`, the sequence and keyboard rules), so the map cannot drift from the code.
+- The rules per criterion are read from the rule tables (axe tags, `speech-rules.ts`, the sequence and keyboard rules), so the map cannot drift from the code.
 - AI checks (`aiChecks`) show their measured agreement from `ai-agreement.json`, and a check counts as automated only at the bar in `judgment-thresholds.json`.
-- `node src/coverage-map.mjs --output docs/coverage.md` writes the Markdown, and `test/coverage.test.mjs` fails if the committed file is out of date.
+- `node src/coverage-map.ts --output docs/coverage.md` writes the Markdown, and `test/coverage.test.ts` fails if the committed file is out of date.
 
 **Measured.** 6 criteria fully automated, 30 partly automated, 19 need judgment.
 
@@ -137,7 +137,7 @@ Back to the [feature index](README.md).
 
 **What it does.** Records a video of the page while each audit runs, with captions of what the screen reader said and a chapter per step, embedded in the report with "Watch at 0:12" buttons on each finding and step.
 
-**How it is implemented** (`src/video.mjs`)
+**How it is implemented** (`src/video.ts`)
 
 - `videoSettings()` reads `A11Y_VIDEO` (`off`, `failures`, `all`) or `--video`, `A11Y_VIDEO_SIZE` (`small` 640x360, `medium` 960x540, `large` 1280x720, or `WIDTHxHEIGHT` up to 1920x1080), `A11Y_VIDEO_FPS` (1 to 30), `A11Y_VIDEO_QUALITY` (10 to 100), and `A11Y_VIDEO_OVERLAYS` (`on`, `off`, `auto`). In CI these come from repository variables or the manual run inputs, defaulting to all runs at medium size.
 - `startVideo()` uses Playwright's `page.screencast.start()` to write a WebM file. Step titles can be drawn on the video as chapter overlays; `auto` turns them off with a real screen reader, so the reader never reads them out. With redaction, a full-page blur overlay with no text is shown.
@@ -164,16 +164,16 @@ Back to the [feature index](README.md).
 
 **What it does.** Lines an earlier run (the baseline) up with a later one and sorts every finding into new, fixed, or still open, so a team can see what a change broke or fixed without reading two whole reports. It is available on the command line (`npm run compare`), inside a rebuilt report (`npm run report -- --baseline ...`), and through the MCP server (`compare_runs`).
 
-**How it is implemented** (`src/compare.mjs`)
+**How it is implemented** (`src/compare.ts`)
 
 - `loadEntries()` reads an evidence JSON (one run or a list), a `suite.json` (following each run's `evidence` path), or a folder of them, such as `auto`'s output folder, and keeps the file each run came from so the report still finds its screenshots.
 - `journeyOf()` names a journey by its case, role, and reader. `compareRuns()` compares each journey only with itself; one that was `blocked` or a `runner-error` in either run is `not-comparable`, and one found in only one run is `only-baseline` or `only-current`.
 - `findingKey()` is the rule id, the checkpoint, and the element (selector and state), with runs of three or more digits ignored because generated ids change. A journey check, which has no rule, uses its step, key, and expected value instead.
 - `compareJourney()` groups findings by key and matches them by count: the first matches are still open (with the earlier result kept as `was` when it changed), extra ones in the later run are new, and extra ones in the baseline are fixed. Matching by count keeps restricted evidence, where every selector reads "Restricted evidence", from collapsing many findings into one.
-- New findings get `change: "new"`, which the HTML report already shows as a **New** badge, on discovery findings and on journey checks. `renderComparison()` in `src/reporting.mjs` adds a **Compared with the baseline** section on top: a table per journey and the lists of new, fixed, and still-open findings.
+- New findings get `change: "new"`, which the HTML report already shows as a **New** badge, on discovery findings and on journey checks. `renderComparison()` in `src/reporting.ts` adds a **Compared with the baseline** section on top: a table per journey and the lists of new, fixed, and still-open findings.
 - `writeComparison()` writes `compare.json` and `compare.html`. With `--fail-on-new`, the exit code is 1 when a new finding is a failure.
-- Each run records the screen reader's setup (`readerSetup`: the operating system, the VoiceOver or NVDA version, and a fingerprint of the settings that change speech). When the two runs of a journey differ, `setupChange()` in `src/screen-readers.mjs` says how, as `setupChanged` on the journey, in the summary sentence, and in the report's table, because a different version or verbosity can change what is said without any change to the page.
-- The MCP tool `compare_runs` (`src/mcp-server.mjs`) reads only inside the results and project folders, writes into a new run folder, and returns the counts, a one-line summary, each journey's counts, and the new and fixed findings.
+- Each run records the screen reader's setup (`readerSetup`: the operating system, the VoiceOver or NVDA version, and a fingerprint of the settings that change speech). When the two runs of a journey differ, `setupChange()` in `src/screen-readers.ts` says how, as `setupChanged` on the journey, in the summary sentence, and in the report's table, because a different version or verbosity can change what is said without any change to the page.
+- The MCP tool `compare_runs` (`src/mcp-server.ts`) reads only inside the results and project folders, writes into a new run folder, and returns the counts, a one-line summary, each journey's counts, and the new and fixed findings.
 
 **What it uses.** Plain JavaScript (`Map.groupBy`); no new package.
 
@@ -196,10 +196,10 @@ Back to the [feature index](README.md).
 
 **How it is implemented**
 
-- `src/guided.mjs` holds the questions by rule id (`guidedQuestions`), each with the answer that means a problem (`problemIf`) and an optional hint. `guidedQuestion()` gives a question to findings that are Needs review or Inconclusive, and to Best practice findings whose rule has one; other review items get "Is this a real problem for screen reader or keyboard users?". Failures get none.
-- `guidedBlock()` in `src/reporting.mjs` renders a `fieldset` with a `legend`, three radio buttons (Yes, No, Not sure), a labelled note field, and the saved answer, next to the finding's suggested fix. The side panel shows "N of M answered, K found a problem", and a polite live region confirms each save.
+- `src/guided.ts` holds the questions by rule id (`guidedQuestions`), each with the answer that means a problem (`problemIf`) and an optional hint. `guidedQuestion()` gives a question to findings that are Needs review or Inconclusive, and to Best practice findings whose rule has one; other review items get "Is this a real problem for screen reader or keyboard users?". Failures get none.
+- `guidedBlock()` in `src/reporting.ts` renders a `fieldset` with a `legend`, three radio buttons (Yes, No, Not sure), a labelled note field, and the saved answer, next to the finding's suggested fix. The side panel shows "N of M answered, K found a problem", and a polite live region confirms each save.
 - The report's script writes each answer onto its finding in the embedded evidence JSON (`guided`: question, `problemIf`, answer, note, `answeredAt`), so **Download JSON** and **Download HTML** carry it, and into `localStorage` under the runs' ids, so it survives a reload; a newer answer wins. `npm run report` on the downloaded JSON shows every answer already given.
-- `src/violations.mjs` adds an answered check to the Excel **Comments** column. The MCP server's `list_findings` returns each finding's question and answer, and run summaries include `guidedChecks` (asked, answered, problems).
+- `src/violations.ts` adds an answered check to the Excel **Comments** column. The MCP server's `list_findings` returns each finding's question and answer, and run summaries include `guidedChecks` (asked, answered, problems).
 - The answer never changes the scripted result: it is a person's judgment, kept beside it.
 
 **What it uses.** Plain HTML form controls and the report's existing inline script; no new package.

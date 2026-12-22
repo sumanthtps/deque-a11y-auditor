@@ -19,7 +19,9 @@ npx --yes github:sumanthtps/deque-a11y-auditor doctor
 npx --yes github:sumanthtps/deque-a11y-auditor discover --url https://example.com
 ```
 
-From a clone, after `npm ci` and `npx playwright install chromium`, use `node src/cli.mjs` the same way, or `npm link` once to get the `deque-a11y-auditor` and `a11y-auditor` commands.
+npm builds the tool from its TypeScript source while it installs, so the first run takes a little longer. With npm 12 or later, add `--allow-git=all` after `--yes`, because npm 12 installs a package from GitHub only when you allow it.
+
+From a clone, after `npm ci` and `npx playwright install chromium`, use `node src/cli.ts` the same way, or `npm link` once to get the `deque-a11y-auditor` and `a11y-auditor` commands. `npm ci` also builds `dist/`, which those commands run; after you change the source, `npm run build` updates it. `npm run typecheck` checks the types of the source and the tests.
 
 | Command | What it does |
 | --- | --- |
@@ -152,7 +154,7 @@ command = "npx"
 args = ["--yes", "github:sumanthtps/deque-a11y-auditor", "mcp"]
 ```
 
-Installing from GitHub on every start is slow. With a clone, point the assistant at `node` and the full path of `src/cli.mjs` with the argument `mcp` instead. Desktop apps often start servers from the root folder, so add `"env": { "A11Y_MCP_WORKSPACE": "/path/to/your/project" }` to the entry when you want `run_test_case` to read your case files.
+Installing from GitHub on every start is slow. With a clone, after `npm ci`, point the assistant at `node` and the full path of `dist/cli.js` with the argument `mcp` instead. Desktop apps often start servers from the root folder, so add `"env": { "A11Y_MCP_WORKSPACE": "/path/to/your/project" }` to the entry when you want `run_test_case` to read your case files.
 
 ### Settings
 
