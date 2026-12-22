@@ -10,9 +10,10 @@ import { captureStep } from "../src/capture.ts";
 import { readJson } from "../src/files.ts";
 import { decodePng } from "../src/png.ts";
 import { portOf } from "./helpers.ts";
+import type { Check, NavStep, Run } from "../src/types.ts";
 
 const fixture = await readFile(new URL("../fixtures/interact.html", import.meta.url));
-const received = [];
+const received: string[] = [];
 const server = createServer((request, response) => {
   if (request.url !== "/favicon.ico") received.push(`${request.method} ${request.url!.split("?")[0]}`);
   response.writeHead(200, { "Content-Type": "text/html" }).end(fixture);
@@ -21,14 +22,15 @@ await once(server.listen(0, "127.0.0.1"), "listening");
 const temporary = await mkdtemp(join(tmpdir(), "deque-interact-"));
 const base = `http://127.0.0.1:${portOf(server)}/`;
 
-async function discover(name, query: string, ...options) {
+async function discover(name: string, query: string, ...options: string[]) {
   const report = join(temporary, `${name}.json`);
   const child = spawn(process.execPath, ["src/discover.ts", "--url", base + query, "--report", report, ...options], { stdio: "inherit" });
-  const [code] = await once(child, "close");
-  return { code, run: code === 2 ? null : (await readJson(report))[0] };
+  const [code] = (await once(child, "close")) as [number];
+  return { code, run: code === 2 ? null : (await readJson<Run[]>(report))[0] };
 }
-const mine = ({ run }) => run.checks.filter(({ id }) => id.startsWith("sr-"));
-const rules = (result) => mine(result).map(({ id }) => id).sort();
+type Discovered = Awaited<ReturnType<typeof discover>>;
+const mine = ({ run }: Discovered) => run!.checks.filter(({ id }) => id.startsWith("sr-"));
+const rules = (result: Discovered) => mine(result).map(({ id }) => id).sort();
 
 try {
   const full = ["--interact", "--submit-empty-forms"];
@@ -42,9 +44,9 @@ try {
   assert.deepEqual(rules(bad), [...fixed, ...interactive].sort());
   assert.deepEqual(rules(still), fixed, "Nothing is activated without --interact");
   assert.deepEqual(mine(good).map(({ id, summary }) => `${id}: ${summary}`), [], "The corrected page must be silent");
-  assert.equal(mine(bad).find(({ id }) => id === "sr-opened-silently").count, 2);
-  assert.equal(mine(bad).find(({ id }) => id === "sr-dialog-focus").checkpoint, "2.4.3.a");
-  assert.ok(native.run.coverage.includes("submitted 1 empty forms"));
+  assert.equal(mine(bad).find(({ id }) => id === "sr-opened-silently")!.count, 2);
+  assert.equal(mine(bad).find(({ id }) => id === "sr-dialog-focus")!.checkpoint, "2.4.3.a");
+  assert.ok(native.run!.coverage!.includes("submitted 1 empty forms"));
   assert.equal(refused.code, 2);
   assert.equal(unpaired.code, 2);
   assert.deepEqual([...new Set(received)], ["GET /"], "No submission, navigation, or other write may reach the server");
@@ -54,9 +56,9 @@ try {
     const page = await browser.newPage();
     await page.setContent(`<title>Fields</title><style>body{margin:0}input{position:absolute;left:40px;top:40px;width:200px;height:30px;border:0;font:20px monospace;color:#000}
       button{position:absolute;left:200px;top:42px;width:30px;height:26px;border:0;background:#0a0}</style><input value="private words"><button></button>`);
-    const entry = { number: 1, result: "pass" };
-    await captureStep(page, entry, { locator: page.locator("input"), run: { runId: "mask" }, report: join(temporary, "mask.json") });
-    const { width, height, pixels } = decodePng(await readFile(join(temporary, entry.elementScreenshot)));
+    const entry = { number: 1, result: "pass" } as NavStep;
+    await captureStep(page, entry, { locator: page.locator("input"), run: { runId: "mask" } as Run, report: join(temporary, "mask.json") });
+    const { width, height, pixels } = decodePng(await readFile(join(temporary, entry.elementScreenshot!)));
     let dark = 0, icon = 0;
     for (let index = 0; index < width * height * 3; index += 3) {
       const [red, green, blue] = pixels.subarray(index, index + 3);

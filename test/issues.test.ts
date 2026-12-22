@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { issueList, issueTotals, markupPattern } from "../src/issues.ts";
-import type { Check } from "../src/types.ts";
+import type { Check, RuleInfo, RunEntry } from "../src/types.ts";
+import { asCheck, asRun } from "./helpers.ts";
 
-const rule = (help, severity = "Serious") => ({ help, severity });
-const check = (fields) => ({ step: 1, result: "fail", foundBy: "axe-core", rule: rule(fields.help ?? fields.id), ...fields });
-const run = (name, checks: Check[], extra = {}) => ({ run: { case: name, checks, navigation: [], ...extra }, source: "x.json" });
+const rule = (help: string, severity = "Serious") => ({ help, severity }) as RuleInfo;
+const check = (fields: Partial<Check> & { help?: string }) => asCheck({ step: 1, result: "fail", foundBy: "axe-core", rule: rule(fields.help ?? fields.id ?? ""), ...fields });
+const run = (name: string, checks: Check[], extra = {}): RunEntry => ({ run: asRun({ case: name, checks, navigation: [], ...extra }), source: "x.json" });
 
 test("markup that differs only in ids, numbers, and text is one pattern", () => {
   assert.equal(markupPattern('<button class="kebab" id="row-1" aria-label="Menu 1">⋮</button>'), markupPattern('<button class="kebab" id="row-12" aria-label="Menu 12">⋮</button>'));
@@ -68,7 +69,7 @@ test("restricted evidence is never merged by its placeholder text", () => {
 });
 
 test("two pages with the same selector for different pictures keep both places", () => {
-  const picture = (src) => check({ id: "image-alt", checkpoint: "1.1.1.b", selector: '["main > img"]', sourceCode: `<img src="${src}">` });
+  const picture = (src: string) => check({ id: "image-alt", checkpoint: "1.1.1.b", selector: '["main > img"]', sourceCode: `<img src="${src}">` });
   const [issue] = issueList([run("/a", [picture("a.png")]), run("/b", [picture("b.png")])]);
   assert.equal(issue.count, 2);
   assert.deepEqual(issue.places.map(({ pages }) => pages), [["/a"], ["/b"]]);
