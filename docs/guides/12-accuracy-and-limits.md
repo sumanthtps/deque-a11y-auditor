@@ -31,7 +31,7 @@ What is left:
 - **Chromium differences**: in Chromium, VoiceOver leaves out group names such as "Sandwich Condiments" and says "collapsed" on menu buttons, which it does not in Safari. The Safari and WebKit runs have none of these.
 - **Safari key handling, fixed**: Safari scored 95.0% in every run where its "Press Tab to highlight each item" setting took effect, and 98.9% in every run where it did not and Option+Tab was pressed instead (19 runs in December 2026). With the setting on, Tab skipped links inside an open disclosure menu, Shift+Tab from the first radio button moved to the next one, and VoiceOver left the first link out of a tab panel. The accuracy run now turns the setting off and presses Option+Tab, and scored 98.9% in all 6 full runs since.
 - **VoiceOver phrases spoken quickly**: VoiceOver's last phrase never showed a short phrase such as "Entering … table", even when read every 40 ms from one long-running AppleScript, so faster sampling was tried and left out.
-- **A missed key**: once in about 20 NVDA runs, a scenario heard nothing at all. A scenario, or a Tab step in a journey, that hears nothing now goes back to where it started and tries once more.
+- **A missed key**: once in about 20 NVDA runs, a scenario heard nothing at all. A scenario, or a Tab step in a journey, that hears nothing, or only VoiceOver's usage hint, now tries once more: a scenario on a fresh page, a journey step from where it started, and a journey's first Tab by moving focus off the control and back.
 
 ## Checks on what the reader said at each stop
 
