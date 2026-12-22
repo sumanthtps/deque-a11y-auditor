@@ -13,30 +13,40 @@ import type { Check, Run } from "./types.ts";
 import { messageOf } from "./files.ts";
 
 // What each reader conveyed for one check: name, role, state, or message, each true or false.
-export function conveyed(check: Check) {
+type Part = "name" | "role" | "state" | "value" | "message";
+
+// A difference between the readers at one step.
+export interface ReaderFinding {
+  step: Check["step"];
+  key: Check["key"];
+  parts: Part[];
+  summary: string;
+}
+
+export function conveyed(check: Check): Partial<Record<Part, boolean | null>> {
   const heard = check.announcements ?? [];
-  const has = (alternatives) => (alternatives?.length ? alternatives.some((phrase: string) => containsPhrase(heard, phrase)) : null);
+  const has = (alternatives: string[] | undefined) => (alternatives?.length ? alternatives.some((phrase: string) => containsPhrase(heard, phrase)) : null);
   if (check.id === "4.1.2.a") {
-    const expected = check.expected ?? {};
+    const expected = (check.expected ?? {}) as Partial<Record<"name" | "role" | "state" | "value", string[]>>;
     return { name: has(expected.name), role: has(expected.role), state: has(expected.state), value: has(expected.value) };
   }
-  if (check.id === "4.1.3.a") return { message: check.expected ? containsPhrase(heard, check.expected) : null };
+  if (check.id === "4.1.3.a") return { message: check.expected ? containsPhrase(heard, check.expected as string) : null };
   return {};
 }
 
-const label = { name: "the name", role: "the role", state: "the state", value: "the value", message: "the status message" };
+const label: Record<Part, string> = { name: "the name", role: "the role", state: "the state", value: "the value", message: "the status message" };
 
-export function compareRuns(a, b) {
-  const findings = [];
+export function compareRuns(a: Run, b: Run) {
+  const findings: ReaderFinding[] = [];
   const readerName = (run: Run) => (run.screenReader === "nvda" ? "NVDA" : run.screenReader === "voiceover" ? "VoiceOver" : run.screenReader ?? "reader");
   for (const check of a.checks ?? []) {
     if (!["4.1.2.a", "4.1.3.a"].includes(check.id) || !check.announcements?.length) continue;
     const other = (b.checks ?? []).find((item) => item.id === check.id && item.step === check.step);
     if (!other?.announcements?.length) continue;
     const [first, second] = [conveyed(check), conveyed(other)];
-    const differ = Object.keys(first).filter((part) => typeof first[part] === "boolean" && typeof second[part] === "boolean" && first[part] !== second[part]);
+    const differ = (Object.keys(first) as Part[]).filter((part) => typeof first[part] === "boolean" && typeof second[part] === "boolean" && first[part] !== second[part]);
     if (!differ.length) continue;
-    const said = (run: Run, item) => `${readerName(run)} said "${item.announcements.filter(Boolean).slice(0, 2).join(" / ")}"`;
+    const said = (run: Run, item: Check) => `${readerName(run)} said "${(item.announcements ?? []).filter(Boolean).slice(0, 2).join(" / ")}"`;
     const missing = differ.map((part) => `${first[part] ? readerName(b) : readerName(a)} did not convey ${label[part]}`).join("; ");
     findings.push({
       step: check.step, key: check.key, parts: differ,
@@ -46,7 +56,7 @@ export function compareRuns(a, b) {
   return findings;
 }
 
-export function crossReaderChecks(findings) {
+export function crossReaderChecks(findings: ReaderFinding[]): Check[] {
   return findings.map((finding) => ({
     id: "cross-reader-mismatch", result: "advisory", step: finding.step, key: finding.key, journeyStep: true, checkpoint: "4.1.2.a",
     summary: finding.summary, foundBy: "NVDA and VoiceOver comparison", issueType: "Best Practice",
@@ -54,11 +64,11 @@ export function crossReaderChecks(findings) {
   }));
 }
 
-async function loadRuns(file: string) {
+async function loadRuns(file: string): Promise<Run[]> {
   const value = JSON.parse(await readFile(file, "utf8"));
   if (!value.runs) return [value];
   // A suite summary: read each run it lists.
-  return Promise.all(value.runs.map(async (entry: string) => JSON.parse(await readFile(resolve(dirname(file), entry.evidence.replaceAll("\\", "/")), "utf8"))));
+  return Promise.all(value.runs.map(async (entry: { evidence: string }) => JSON.parse(await readFile(resolve(dirname(file), entry.evidence.replaceAll("\\", "/")), "utf8"))));
 }
 
 if (import.meta.main) {
@@ -66,11 +76,11 @@ if (import.meta.main) {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: { output: { type: "string", default: "results/compare" } } });
     if (positionals.length !== 2) throw new Error("Give two audit reports, or two suite.json files, of the same journeys: one from VoiceOver and one from NVDA.");
     const [left, right] = await Promise.all(positionals.map(loadRuns));
-    const pairs = left.map((a) => [a, right.find((b) => b.case === a.case && b.role === a.role)]).filter(([, b]) => b);
+    const pairs = left.map((a): [Run, Run | undefined] => [a, right.find((b) => b.case === a.case && b.role === a.role)]).filter((pair): pair is [Run, Run] => Boolean(pair[1]));
     const results = pairs.map(([a, b]) => ({ case: a.case, role: a.role, readers: [a.screenReader, b.screenReader], findings: compareRuns(a, b) }));
     await mkdir(values.output, { recursive: true });
     await writeFile(join(values.output, "compare.json"), JSON.stringify(results, null, 2));
-    const readerLabel = (name) => ({ nvda: "NVDA", voiceover: "VoiceOver", virtual: "the virtual reader" })[name] ?? name ?? "reader";
+    const readerLabel = (name: string | null | undefined) => ({ nvda: "NVDA", voiceover: "VoiceOver", virtual: "the virtual reader" } as Record<string, string>)[name ?? ""] ?? name ?? "reader";
     const [first, second] = results[0]?.readers ?? ["nvda", "voiceover"];
     const heading = `${readerLabel(first)} and ${readerLabel(second)} compared`;
     const markdown = [`## ${heading.charAt(0).toUpperCase()}${heading.slice(1)}`, "", ...(results.length ? results.map((result) => `### ${result.case} (${result.role})\n${result.findings.length ? result.findings.map((finding) => `- ${finding.summary}`).join("\n") : "Both readers conveyed the same name, role, state, and messages at every compared step."}`) : ["No journey was run on both readers."])].join("\n");

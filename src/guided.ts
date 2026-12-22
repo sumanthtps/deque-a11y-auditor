@@ -6,7 +6,13 @@ import type { Check, Run } from "./types.ts";
 // An answer is a person's judgment: it is recorded beside the scripted result and never changes it.
 
 // problemIf says which answer means the finding is a real problem.
-const ask = (question, problemIf, hint = null) => ({ question, problemIf, hint });
+export interface GuidedQuestion {
+  question: string;
+  problemIf: "yes" | "no";
+  hint: string | null;
+}
+
+const ask = (question: string, problemIf: "yes" | "no", hint: string | null = null): GuidedQuestion => ({ question, problemIf, hint });
 
 const captions = ask("Do the captions cover all the speech in the video, and match what is said?", "no",
   "Play the video with captions on, from start to end. Check names, numbers and who is speaking.");
@@ -30,7 +36,7 @@ const label = ask("Does the label say what to enter or choose?", "no");
 const sameName = ask("Do the controls that share this name do the same thing?", "no",
   "Controls with one name should do one thing; otherwise add context, such as the item they belong to.");
 
-export const guidedQuestions = {
+export const guidedQuestions: Record<string, GuidedQuestion> = {
   "sr-captions-incomplete": captions,
   "ai-alt-text": altText,
   "sr-alt-redundant": altText,
@@ -69,7 +75,7 @@ export const guidedQuestions = {
 const general = ask("Is this a real problem for screen reader or keyboard users?", "yes");
 
 // The question for a finding, or null when it needs none: only findings that a person must decide get one.
-export function guidedQuestion(check: Check) {
+export function guidedQuestion(check: Check): GuidedQuestion | null {
   if (!check?.rule || !["needs-review", "advisory", "inconclusive"].includes(check.result)) return null;
   const id = check.id ?? check.rule.id;
   return guidedQuestions[id] ?? (check.result === "advisory" ? null : general);
@@ -78,7 +84,7 @@ export function guidedQuestion(check: Check) {
 export const answers = ["yes", "no", "not-sure"];
 
 // A saved answer reads as a problem, no problem, or not decided.
-export function verdictOf(answer: string, problemIf) {
+export function verdictOf(answer: string, problemIf: string | undefined) {
   if (!answers.includes(answer) || answer === "not-sure") return "not-sure";
   return answer === problemIf ? "problem" : "no-problem";
 }
@@ -94,7 +100,7 @@ export function guidedSummary(runs: Run[]) {
       asked += 1;
       if (!check.guided?.answer) continue;
       answered += 1;
-      if (verdictOf(check.guided.answer, check.guided.problemIf ?? guidedQuestion(check).problemIf) === "problem") problems += 1;
+      if (verdictOf(check.guided.answer, check.guided.problemIf ?? guidedQuestion(check)!.problemIf) === "problem") problems += 1;
     }
   }
   return { asked, answered, problems };
