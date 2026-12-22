@@ -1,5 +1,6 @@
 // What the auditor's scripts add to the page's window while they run inside the browser.
 import type axeCore from "axe-core";
+import type { KeyboardStop, MissedStop, SeenStop } from "./keyboard.ts";
 
 declare global {
   // axe-core in the page, with the internal helpers the speech and reading-order scans use.
@@ -57,11 +58,12 @@ declare global {
     __speechRecorder: SpeechRecorder;
     // keyboard.ts: the Tab walk's helpers and the stops it has seen.
     __keyboard: {
-      stops: Element[];
-      look(element: Element): unknown;
-      textOf(element: Element): string;
-      stop(selector?: string): Promise<unknown>;
-      [helper: string]: unknown;
+      stops: HTMLElement[];
+      look(element: HTMLElement): string;
+      textOf(element: HTMLElement): string;
+      stop(selector: string): Promise<KeyboardStop | SeenStop | null>;
+      looks(): (string | null)[];
+      missed(selector: string, keep?: boolean): MissedStop[];
     };
     __guidepupVirtual: GuidepupVirtualBundle;
     __guidepupVirtualStarted?: boolean;
