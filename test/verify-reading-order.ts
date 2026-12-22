@@ -5,9 +5,12 @@ import { contentItems, findJumps } from "../src/order.ts";
 import { readPage, readingFindings, silentItems } from "../src/reading-order.ts";
 import { createReader, parseCursor } from "../src/screen-readers.ts";
 import { messageOf } from "../src/files.ts";
+import type { OrderItem } from "../src/order.ts";
+import type { Page } from "playwright";
+import type { Reader } from "../src/types.ts";
 
-const item = (text: string, left, top, width = 100, height = 20, more = {}) => ({ text, phrase: text, box: { left, top, right: left + width, bottom: top + height }, ...more });
-const jumps = (items) => findJumps(items).map(({ item: { text } }) => text);
+const item = (text: string, left: number, top: number, width = 100, height = 20, more: Partial<OrderItem> = {}): OrderItem => ({ text, phrase: text, box: { left, top, right: left + width, bottom: top + height }, ...more });
+const jumps = (items: OrderItem[]) => findJumps(items).map(({ item: { text } }) => text);
 assert.deepEqual(jumps([item("Moisturise", 800, 100), item("Exfoliate", 400, 100), item("Cleanse", 0, 100)]), ["Exfoliate", "Cleanse"]);
 assert.deepEqual(jumps([item("Step two", 0, 200), item("Step one", 0, 100)]), ["Step one"]);
 assert.deepEqual(jumps([item("Left top", 0, 100), item("Left bottom", 0, 400), item("Right top", 400, 100)]), [], "The next column is a normal move");
@@ -25,7 +28,7 @@ assert.equal(parseCursor("x\u001f\u001f\u001fMacintosh HD:Applications:Google Ch
 // Reading stops as soon as another app is in front.
 const stray = { clearSpokenPhraseLog() {}, async cursorNext() {}, async cursorItem() { return { text: "Private window", phrase: "", app: "Notes", box: null }; } };
 const blank = { evaluate: async () => {}, bringToFront: async () => {}, locator: () => ({ focus: async () => {} }) };
-await assert.rejects(readPage(blank, stray), (error) => /nothing it read was saved/.test(messageOf(error)) && !messageOf(error).includes("Private"));
+await assert.rejects(readPage(blank as unknown as Page, stray as unknown as Reader), (error) => /nothing it read was saved/.test(messageOf(error)) && !messageOf(error).includes("Private"));
 
 const silent = await chromium.launch();
 try {
@@ -34,18 +37,18 @@ try {
     <div aria-hidden="true"><button id="mute">Mute</button></div><button id="inbox">Inbox <span id="badge">3</span></button><button id="blank" style="width:30px;height:30px"></button>
     <button id="save"><svg width="20" height="20"></svg>Save</button><svg id="chart" width="60" height="40"></svg><p id="d">End</p><p id="e">After the last item</p>`);
   await page.evaluate(axe.source);
-  const find = (spoken, whole) => page.evaluate(([source, list, all]) => {
+  const find = (spoken: [string, string][], whole: boolean) => page.evaluate(([source, list, all]: [string, [string, string][], boolean]) => {
     window.__readElements = list.map(([id]) => document.getElementById(id));
     return new Function(`return (${source})`)()({ heard: list.map(([, text], index: number) => ({ index, text })), whole: all })
-      .map(({ kind, index, hidden }) => `${kind} ${window.__readElements[index].id}${hidden ? " hidden" : ""}`);
-  }, [silentItems.toString(), spoken, whole]);
-  const spoken = [["a", "Start"], ["b", "Read the"], ["policy", "policy link"], ["b", "before you begin"], ["inbox", "Inbox button"], ["blank", "button"], ["save", "Save button"], ["d", "End"]];
+      .map(({ kind, index, hidden }: { kind: string; index: number; hidden?: boolean }) => `${kind} ${window.__readElements[index]!.id}${hidden ? " hidden" : ""}`);
+  }, [silentItems.toString(), spoken, whole] as [string, [string, string][], boolean]);
+  const spoken: [string, string][] = [["a", "Start"], ["b", "Read the"], ["policy", "policy link"], ["b", "before you begin"], ["inbox", "Inbox button"], ["blank", "button"], ["save", "Save button"], ["d", "End"]];
   assert.deepEqual(await find(spoken, false), ["control mute hidden", "unnamed blank", "text c", "text badge", "image chart"], "Only what was seen and not spoken is reported");
   assert.deepEqual((await find(spoken, true)).at(-2), "text e", "After a complete read-through, the rest of the page counts too");
   assert.deepEqual(await find([...spoken.filter(([id]) => !["inbox", "blank"].includes(id)), ["c", "Missed warning"], ["mute", "Mute button"], ["inbox", "Inbox 3 button"], ["blank", "Close button"], ["chart", "Results chart image"]], false), [], "Everything was announced");
   await page.setContent('<title>Fields</title><p id="a">Start</p><div id="row">Name: <input id="name"></div><label>Email <input id="email"></label><input id="agree" type="checkbox"><p id="license">Made by <b id="us">us</b></p><p id="d">End</p>');
   await page.evaluate(axe.source);
-  const fields = [["a", "Start"], ["row", "Name:"], ["none", "edit text blank"], ["email", "Email edit text"], ["none", "unticked Tick box"], ["license", "Made by"], ["d", "End"]];
+  const fields: [string, string][] = [["a", "Start"], ["row", "Name:"], ["none", "edit text blank"], ["email", "Email edit text"], ["none", "unticked Tick box"], ["license", "Made by"], ["d", "End"]];
   assert.deepEqual(await find(fields, false), ["unnamed name", "unnamed agree", "text us"], "Fields without a position are matched by role and order");
 } finally {
   await silent.close();
