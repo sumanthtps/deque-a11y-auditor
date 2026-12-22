@@ -489,7 +489,8 @@ export async function runSafariScenario(safari, reader, address, scenario, timin
 async function verifySafariCapture(safari, reader, serverUrl) {
   const probe = new URL("__speech-probe.html", serverUrl).href;
   await safari.reopen(probe);
-  for (const modifier of [null, "Alt"]) {
+  // Option+Tab first: with "Press Tab to highlight each item" off it matches what people heard (see safari.mjs).
+  for (const modifier of ["Alt", null]) {
     safari.tabModifier = modifier;
     await safari.evaluate("document.getElementById('probe-start').focus(); 'ok'");
     await delay(400);
@@ -499,6 +500,7 @@ async function verifySafariCapture(safari, reader, serverUrl) {
     const reached = (await safari.evaluate("document.activeElement && document.activeElement.id")) === "probe-link";
     if (reached && heard.some((phrase) => /speech capture probe/i.test(phrase))) {
       console.log(`Safari moves to links with ${modifier ? "Option+Tab" : "Tab"}, and VoiceOver announced the probe.`);
+      if (!modifier) console.log("Warning: Safari kept \"Press Tab to highlight each item\" on, so plain Tab stands for Tab. Those runs agreed less with people (95% against 98.9%).");
       return;
     }
     console.log(`With ${modifier ? "Option+Tab" : "Tab"}, focus ${reached ? "reached" : "did not reach"} the link and VoiceOver said ${JSON.stringify(heard)}.`);
@@ -578,6 +580,13 @@ async function main() {
       const row = { directory: scenario.directory, testId: scenario.testId, title: scenario.title, key: scenario.key, human: scenario.human, captured: [], recall: null, assertions: [] };
       try {
         row.captured = await runOne(new URL(scenario.page, server.url).href, scenario);
+        // Every scenario moves focus, so silence means the reader missed the key, not that it said nothing.
+        // A fresh page and one more try keeps a missed key from counting as missed speech.
+        if (!row.captured.length) {
+          console.log(`${index + 1}/${queue.length} heard nothing, trying once more.`);
+          row.retried = true;
+          row.captured = await runOne(new URL(scenario.page, server.url).href, scenario);
+        }
       } catch (error) {
         row.error = error.message.split("\n")[0].slice(0, 200);
       }
@@ -604,7 +613,7 @@ async function main() {
         await safari.start();
         browserName = `Safari ${safari.version}`;
         await verifySafariCapture(safari, reader, server.url);
-        // VoiceOver in Safari speaks a group or table name as a separate, later phrase, so it waits longer for quiet.
+        // VoiceOver speaks a group or table name as a separate, later phrase, so it waits longer for quiet.
         const safariTiming = { ...timing, quietMs: Math.max(timing.quietMs, 1800), maxMs: Math.max(timing.maxMs, 8000) };
         await runAll((address, scenario) => runSafariScenario(safari, reader, address, scenario, safariTiming));
       } finally {
@@ -620,7 +629,9 @@ async function main() {
         await verifyCapture(browser, reader, { speechMs: 6000 });
         const context = await browser.newContext({ locale: "en-US" });
         const page = await context.newPage();
-        await runAll((address, scenario) => runScenario(page, reader, address, scenario, timing));
+        // VoiceOver speaks a group, table or landmark name as a separate, later phrase, in Chromium as in Safari.
+        const readerTiming = at === "voiceover" ? { ...timing, quietMs: Math.max(timing.quietMs, 1800), maxMs: Math.max(timing.maxMs, 8000) } : timing;
+        await runAll((address, scenario) => runScenario(page, reader, address, scenario, readerTiming));
         await context.close();
       } finally {
         await session.close().catch((error) => console.error(error.message));

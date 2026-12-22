@@ -11,14 +11,17 @@ const osascript = async (script, timeout = 15000) => (await exec("/usr/bin/osasc
 // AppleScript string literals accept the same escapes as JSON for quotes and backslashes.
 const literal = (value) => JSON.stringify(String(value).replace(/[\r\n]+/g, " "));
 
-// Lets AppleScript run JavaScript in Safari, and lets Tab reach links and buttons, as in ARIA-AT.
-// Safari must be closed while its settings change.
+// Lets AppleScript run JavaScript in Safari. "Press Tab to highlight each item" is turned off, so plain
+// Tab reaches only form controls and Option+Tab reaches every item, links included. In December 2026 the
+// accuracy runs where plain Tab reached links (the setting on) scored 95.0% on ARIA-AT every time, and
+// the runs that used Option+Tab scored 98.9% every time: with the setting on, Tab skipped links inside
+// open menus and left radio groups by the wrong item. Safari must be closed while its settings change.
 export async function prepareSafari() {
   await osascript('tell application "Safari" to quit').catch(() => {});
   await delay(1500);
   const settings = [
-    ["AllowJavaScriptFromAppleEvents", "true"], ["IncludeDevelopMenu", "true"], ["WebKitTabToLinksPreferenceKey", "true"],
-    ["com.apple.Safari.ContentPageGroupIdentifier.WebKit2TabsToLinks", "true"], ["AutoOpenSafeDownloads", "false"],
+    ["AllowJavaScriptFromAppleEvents", "true"], ["IncludeDevelopMenu", "true"], ["WebKitTabToLinksPreferenceKey", "false"],
+    ["com.apple.Safari.ContentPageGroupIdentifier.WebKit2TabsToLinks", "false"], ["AutoOpenSafeDownloads", "false"],
   ];
   for (const [key, value] of settings) {
     await exec("/usr/bin/defaults", ["write", "com.apple.Safari", key, "-bool", value], { timeout: 5000 });
@@ -29,8 +32,8 @@ const keyCodes = { Tab: 48, Space: 49, Enter: 36, Escape: 53, ArrowLeft: 123, Ar
 
 export function safariBrowser() {
   let version = "";
-  // Safari moves to links with Tab only when "Press Tab to highlight each item" is on. Otherwise
-  // Option+Tab does that, so a probe decides which keys stand for Tab.
+  // Safari moves to links with Option+Tab while "Press Tab to highlight each item" is off, and with
+  // plain Tab while it is on. A probe decides which keys stand for Tab.
   let tabModifier = null;
   const run = (code) => osascript(`tell application "Safari" to do JavaScript ${literal(code)} in front document`);
   return {
