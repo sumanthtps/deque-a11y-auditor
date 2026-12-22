@@ -4,27 +4,39 @@
 // so it is repeatable. The findings are for a person to review; they never change a checkpoint verdict.
 import { findJumps } from "./order.ts";
 import type { BrowserContext, Page } from "playwright";
-import type { NavStep, Step, StepContext } from "./types.ts";
+import type { Check, NavStep, StepContext } from "./types.ts";
+
+// A step in a journey that the sequence checks flag for review.
+export interface SequenceFinding {
+  kind: keyof typeof sequenceRules;
+  step: NavStep["number"];
+  key: NavStep["key"];
+  summary: string;
+  html?: string;
+  from?: NavStep["number"];
+}
 
 const understanding = (slug: string) => `https://www.w3.org/WAI/WCAG22/Understanding/${slug}`;
 
-const squash = (value) => String(value ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+const squash = (value: unknown) => String(value ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
 // Runs in the page. Describes the focused element and what it sits inside.
-export function readContext() {
-  let element = document.activeElement;
-  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+export function readContext(): StepContext {
+  // Read as a form control, since labels are read where they exist.
+  let element = document.activeElement as HTMLInputElement | null;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement as HTMLInputElement;
   if (!element || element === document.body || element === document.documentElement) {
     const modalOpen = [...document.querySelectorAll<HTMLElement>("dialog[open], [role=dialog][aria-modal=true], [role=alertdialog][aria-modal=true]")]
       .some((node) => (node.matches(":modal") || node.getAttribute("aria-modal") === "true") && node.getClientRects().length);
     return { url: location.href.split("#")[0], focused: false, modalOpen };
   }
-  const text = (node) => (node?.innerText ?? node?.textContent ?? "").replace(/\s+/g, " ").trim();
-  const byIds = (ids: string[]) => (ids ?? "").split(/\s+/).filter(Boolean).map((id: string) => text(element.getRootNode().getElementById?.(id) ?? document.getElementById(id))).join(" ").trim();
-  const nameOf = (node) => node && (node.getAttribute("aria-label") || byIds(node.getAttribute("aria-labelledby")) || "");
+  const focused = element;
+  const text = (node: Element | null | undefined) => ((node as HTMLElement | null | undefined)?.innerText ?? node?.textContent ?? "").replace(/\s+/g, " ").trim();
+  const byIds = (ids: string | null) => (ids ?? "").split(/\s+/).filter(Boolean).map((id: string) => text((focused.getRootNode() as Document | ShadowRoot).getElementById?.(id) ?? document.getElementById(id))).join(" ").trim();
+  const nameOf = (node: Element | null | undefined) => node && (node.getAttribute("aria-label") || byIds(node.getAttribute("aria-labelledby")) || "");
   const rect = element.getBoundingClientRect();
   let pinned = false;
-  for (let node = element; node && node !== document.documentElement; node = node.parentElement) {
+  for (let node: HTMLElement | null = element; node && node !== document.documentElement; node = node.parentElement) {
     const position = getComputedStyle(node).position;
     if (position === "fixed" || position === "sticky") {
       pinned = true;
@@ -50,7 +62,7 @@ export function readContext() {
   let columnHeader = "";
   if (cell) {
     const table = cell.closest<HTMLElement>("table, [role=grid], [role=table]");
-    const index = [...cell.parentElement.children].indexOf(cell);
+    const index = [...cell.parentElement?.children ?? []].indexOf(cell);
     const header = table?.querySelector<HTMLElement>("thead tr, [role=row]")?.children[index];
     if (header && header !== cell) columnHeader = text(header).slice(0, 120);
   }
@@ -72,7 +84,7 @@ export function readContext() {
     modalOpen: openModals.length > 0,
     insideModal: openModals.some((node) => node.contains(element)),
     group: groupName ? { name: groupName.slice(0, 120) } : null,
-    list: list && siblings.includes(item) ? { position: siblings.indexOf(item) + 1, count: siblings.length } : null,
+    list: list && item && siblings.includes(item) ? { position: siblings.indexOf(item) + 1, count: siblings.length } : null,
     column: columnHeader || null,
   };
 }
@@ -92,19 +104,19 @@ const label = (context: StepContext | null | undefined) => context?.accessibleNa
 
 // steps: [{ number, key, context, heard: [phrases] }] in order. Returns findings for review.
 export function sequenceFindings(steps: NavStep[]) {
-  const findings = [];
-  const add = (kind: string, step: NavStep, summary: string, extra = {}) => findings.push({ kind, step: step.number, key: step.key, summary, html: step.context?.html, ...extra });
+  const findings: SequenceFinding[] = [];
+  const add = (kind: SequenceFinding["kind"], step: NavStep, summary: string, extra: Partial<SequenceFinding> = {}) => findings.push({ kind, step: step.number, key: step.key, summary, html: step.context?.html, ...extra });
 
   // Direction: within one page and dialog, each Tab should move forward in reading order; Shift+Tab backward.
-  const runs = [];
+  const runs: { key: string; steps: NavStep[] }[] = [];
   steps.forEach((step: NavStep, index: number) => {
     const tabbing = step.key === "Tab" || step.key === "Shift+Tab";
     const previous = runs.at(-1);
     // A run is unbroken Tab presses (or Shift+Tab presses) on one page: any other key in between ends it.
     const fits = previous && tabbing && previous.key === step.key && previous.steps.at(-1) === steps[index - 1]
-      && segmentKey(previous.steps.at(-1).context) === segmentKey(step.context) && previous.steps.at(-1).role === step.role;
+      && segmentKey(previous.steps.at(-1)!.context) === segmentKey(step.context) && previous.steps.at(-1)!.role === step.role;
     if (fits) previous.steps.push(step);
-    else if (tabbing && step.context?.focused) runs.push({ key: step.key, steps: [step] });
+    else if (tabbing && step.context?.focused) runs.push({ key: step.key!, steps: [step] });
   });
   // The step before a run is where focus started.
   for (const run of runs) {
@@ -112,11 +124,11 @@ export function sequenceFindings(steps: NavStep[]) {
     const before = steps[index - 1];
     // Pressing Enter or Space can move where the next Tab starts (a skip link, Back to top), so only a
     // Tab, Shift+Tab, or arrow key step counts as the place focus started from.
-    const trusted = before && /^(?:Shift\+)?Tab$|^Arrow/.test(before.key);
+    const trusted = before && /^(?:Shift\+)?Tab$|^Arrow/.test(before.key ?? "");
     if (trusted && before.role === run.steps[0].role && before.context?.focused && segmentKey(before.context) === segmentKey(run.steps[0].context)) run.steps.unshift(before);
     const ordered = run.key === "Shift+Tab" ? [...run.steps].reverse() : run.steps;
     const items = ordered.filter((step: NavStep) => step.context?.focused && !step.context.hidden).map((step: NavStep) => ({
-      text: label(step.context) || "x", phrase: label(step.context), box: step.context.box, pinned: step.context.pinned, rtl: step.context.rtl, step,
+      text: label(step.context) || "x", phrase: label(step.context), box: step.context!.box, pinned: step.context!.pinned, rtl: step.context!.rtl, step,
     }));
     for (const { previous, item, above } of findJumps(items)) {
       const [from, to] = run.key === "Shift+Tab" ? [item, previous] : [previous, item];
@@ -138,11 +150,11 @@ export function sequenceFindings(steps: NavStep[]) {
     }
     if (!step.heard?.length) return;
     const heard = squash(step.heard.join(" "));
-    const entered = (name, before) => name && squash(name) !== squash(before ?? "");
-    if (entered(context.group?.name, previous?.group?.name) && !heard.includes(squash(context.group.name))) {
+    const entered = (name: string | null | undefined, before: string | null | undefined): name is string => Boolean(name) && squash(name) !== squash(before ?? "");
+    if (context.group && entered(context.group.name, previous?.group?.name) && !heard.includes(squash(context.group.name))) {
       add("group-not-announced", step, `Focus entered the group "${context.group.name}", but the group name was not heard.`);
     }
-    if (entered(context.dialog?.name, previous?.dialog?.name) && !heard.includes(squash(context.dialog.name))) {
+    if (context.dialog && entered(context.dialog.name, previous?.dialog?.name) && !heard.includes(squash(context.dialog.name))) {
       add("dialog-not-announced", step, `Focus entered the dialog "${context.dialog.name}", but its name was not heard.`);
     }
     if (context.list && !previous?.list && !heard.includes(String(context.list.count))) {
@@ -167,12 +179,12 @@ export const sequenceRules = {
 };
 
 // Report entries for the findings. They carry a rule so the HTML and Excel reports list them.
-export function sequenceChecks(findings, foundBy = "Sequence check") {
+export function sequenceChecks(findings: SequenceFinding[], foundBy = "Sequence check"): Check[] {
   return findings.map((finding) => {
     const rule = sequenceRules[finding.kind];
     return {
       id: `sequence-${finding.kind}`, result: "needs-review", step: finding.step, key: finding.key, journeyStep: true,
-      checkpoint: rule.checkpoint, summary: finding.summary, foundBy, issueType: "Needs Review", ...(finding.html && { sourceCode: finding.html }),
+      checkpoint: rule.checkpoint, summary: finding.summary, foundBy, issueType: "Needs Review", ...(finding.html ? { sourceCode: finding.html } : {}),
       rule: { id: `sequence-${finding.kind}`, description: finding.summary, help: rule.help, url: rule.url, tags: [rule.wcag, "sequence"], severity: "Moderate" },
     };
   });
