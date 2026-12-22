@@ -1,6 +1,7 @@
 // What the auditor's scripts add to the page's window while they run inside the browser.
 import type axeCore from "axe-core";
 import type { KeyboardStop, MissedStop, SeenStop } from "./keyboard.ts";
+import type { ExplorerState } from "./explorer.ts";
 
 declare global {
   // axe-core in the page, with the internal helpers the speech and reading-order scans use.
@@ -78,7 +79,7 @@ declare global {
     __explorerIds?: WeakMap<Element, number>;
     __explorerNext?: number;
     __explorerElements?: Map<number, HTMLElement>;
-    __explorerSnapshot(): unknown;
+    __explorerSnapshot(): ExplorerState;
     // Test helpers (test/verify-reading-order.ts).
     __readElements: (HTMLElement | null)[];
   }
