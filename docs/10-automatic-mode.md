@@ -41,6 +41,8 @@ With the settings above, that one command:
 | Sign in as the candidate | `--role candidate`, with the interview link as the page, and `HR_CANDIDATE_NAME` and `HR_CANDIDATE_EMAIL` set |
 | Skip the screen reader | `--no-screen-reader` |
 | Read more pages with the screen reader (5 by default) | `--read-pages 10`, or `--read-pages all` |
+| Listen at more or fewer Tab stops on each page the screen reader reads (60 by default) | `--tab-stops 120`, or `--tab-stops 0` to skip the Tab pass |
+| Press more or fewer toggles with the screen reader listening (12 by default) | `--press-toggles 20`, or `--press-toggles 0` to skip them |
 | Test fewer or more pages (20 by default) | `--max-pages 5` |
 | Press nothing | `--look-only` |
 | Write the report somewhere else | `--output results/interviewer` |
@@ -55,7 +57,11 @@ Without `--landing-ready`, a signed-in page counts as signed in unless loading i
 3. Scans each page and presses Tab through it.
 4. Presses every control it can find: buttons, links that open something on the page, tabs, switches, comboboxes, disclosure buttons, and the clickable `div` and `span` elements that web apps use, which have a click handler or a pointer cursor and no role. Then it presses the controls inside each menu, dialog, or panel that opened, such as Copy link in a row's menu. It scans what each press revealed, and checks dialogs (role, focus, Escape, focus return), toggles (does the state change, not only the look), content that opens in place (`aria-expanded`), and messages (is it announced, does it stay long enough). The report names the control that was pressed.
 5. Presses controls that look alike once: the same button on each of 12 rows is pressed on the first row only. Icon buttons with no words are told apart by their title, label, test id, and icon, and one whose classes, id, or icon sound unsafe (a trash can, a sign-out arrow) is never pressed. Up to 60 controls are pressed on each page, and up to 8 inside each thing they opened.
-6. Lets VoiceOver or NVDA read the first pages found, the start page first.
+6. Lets VoiceOver or NVDA read the first pages found, the start page first. On each of those pages the screen reader then does three more things, one at a time, on a freshly opened page:
+   - **Listens at each Tab stop**, up to `--tab-stops` (60). At a Tab stop a reader speaks in focus mode, where states and group names are said. Each stop's speech is compared with the name, role, and states the browser exposes: a visible label or name it did not say, a state it did not say, a role or state said twice (`Submit button, button`), or a file name or code in the speech (`IMG_2041.jpg`).
+   - **Presses the controls the scan found silent** (up to 10) and listens. If the reader announced the message, the new state, or that something opened, the scan's finding is dropped. If it said nothing about it, the finding becomes Must fix, with what the reader said.
+   - **Presses toggles** (disclosure buttons, toggle buttons, switches, check boxes, and tabs), up to `--press-toggles` (12), and checks that the reader said the new state, such as expanded or pressed. Each control is pressed once and the page is opened again before the next one. This step is skipped with `--look-only`.
+   The report's notes say how many scan findings were dropped or confirmed, and which screen reader version and settings ran.
 7. Compares the pages with each other. It flags a link to one address, or a control with one id, that is named differently on two pages, and one title used by pages whose main headings differ. Both are for a person to confirm.
 
 Pages that open only through buttons are not found. Give their address in a separate run.
@@ -75,7 +81,7 @@ Findings are merged into issues in three ways. One element found by several chec
 
 ## What it never does
 
-It does not follow links such as Log out or Delete, and it does not press controls whose names suggest a lasting change, such as Delete, Remove, Submit, Send, Save, Sign out, Pay, Start, or End. While it presses controls, it blocks navigation, every request other than GET, HEAD, and OPTIONS, and messages over web sockets. Content that an app loads with POST is therefore missing after a click. Forms are submitted empty only with `--submit-empty-forms`.
+It does not follow links such as Log out or Delete, and it does not press controls whose names suggest a lasting change, such as Delete, Remove, Submit, Send, Save, Sign out, Pay, Start, or End. While it presses controls, it blocks navigation, every request other than GET, HEAD, and OPTIONS, and messages over web sockets. The screen reader's presses block navigation and the same requests too. Content that an app loads with POST is therefore missing after a click. Forms are submitted empty only with `--submit-empty-forms`.
 
 ## Approve the behavior once
 

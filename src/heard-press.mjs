@@ -74,6 +74,8 @@ export async function pressAndListen(page, reader, targets, { open }) {
     }
     const before = await control.evaluate(stateOf).catch(() => null);
     const role = target.role ?? await control.evaluate((element) => element.getAttribute("role") || (element.type === "checkbox" ? "checkbox" : element.localName)).catch(() => null);
+    // Opening a page can leave the keyboard in the browser's own toolbar, where a key press would go.
+    await page.bringToFront();
     await control.focus({ timeout: 2000 }).catch(() => {});
     // Let the reader finish saying where focus landed, so that speech is not taken for the press's result.
     await listen(reader, { ms: 2500, quietMs: 700 });

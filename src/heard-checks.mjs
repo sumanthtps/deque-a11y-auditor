@@ -57,9 +57,11 @@ export function expectedStates(role, states = {}) {
   return list;
 }
 
+// Guidepup's virtual reader says "not expanded" where VoiceOver and NVDA say "collapsed".
+const alsoSaid = { collapsed: ["not expanded"] };
 const stateHeard = (speech, state) => {
   const { say, unless = [] } = stateWords[state];
-  return anyPhrase(speech, say) && !anyPhrase(speech, unless);
+  return anyPhrase(speech, [...say, ...(alsoSaid[state] ?? [])]) && !anyPhrase(speech, unless);
 };
 
 // File names, class names, and other developer text that reached the speech.
