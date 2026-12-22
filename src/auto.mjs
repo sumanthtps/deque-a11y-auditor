@@ -8,6 +8,7 @@ import { findPages } from "./crawl.mjs";
 import { exploreOptions, judgmentModels, pageSite, requireTestSite, scanState } from "./discover.mjs";
 import { addSiteFindings, siteFindings } from "./site-checks.mjs";
 import { evidenceMode, redactEvidence } from "./evidence.mjs";
+import { envLines } from "./env.mjs";
 export { evidenceMode };
 import { readJson, targetUrl, writeJson } from "./files.mjs";
 import { roles, sessionForRole } from "./sign-in.mjs";
@@ -103,6 +104,7 @@ export function defaultRole(values, env = process.env, url = null) {
   if (values.role) return values.role;
   if (values["storage-state"]) return null;
   if (url && env.BASE_URL && new URL(env.BASE_URL).host !== url.host) return null;
+  if (env.A11Y_ROLE === "signed-out") return null;
   if (env.A11Y_ROLE) return env.A11Y_ROLE;
   return env.HR_INTERVIEWER_EMAIL && env.HR_INTERVIEWER_PASSWORD ? "interviewer" : null;
 }
@@ -115,10 +117,32 @@ export function chosenReader(values, platform = process.platform) {
   return { darwin: "VoiceOver", win32: "NVDA" }[platform] ?? null;
 }
 
+// Every setting of auto can live in .env, so the command can be just npm run auto. What the command line
+// says wins. A11Y_PAGE is the page to start from, A11Y_ROLE is interviewer, candidate, or signed-out,
+// A11Y_SCREEN_READER and A11Y_PRESS_CONTROLS are on or off, and A11Y_MAX_PAGES, A11Y_READ_PAGES, and
+// A11Y_OUTPUT set those options.
+export function applyEnvOptions(values, env = process.env) {
+  values.url ??= env.A11Y_PAGE || undefined;
+  values.output ??= env.A11Y_OUTPUT || "results/auto";
+  values["max-pages"] ??= env.A11Y_MAX_PAGES || "20";
+  values["read-pages"] ??= env.A11Y_READ_PAGES || "5";
+  if (values["screen-reader"] === undefined && env.A11Y_SCREEN_READER) {
+    if (!["on", "off"].includes(env.A11Y_SCREEN_READER)) throw new Error("A11Y_SCREEN_READER must be on or off.");
+    if (env.A11Y_SCREEN_READER === "off") values["screen-reader"] = false;
+  }
+  if (values["look-only"] === undefined && env.A11Y_PRESS_CONTROLS) {
+    if (!["on", "off"].includes(env.A11Y_PRESS_CONTROLS)) throw new Error("A11Y_PRESS_CONTROLS must be on or off.");
+    if (env.A11Y_PRESS_CONTROLS === "off") values["look-only"] = true;
+  }
+  if (env.A11Y_ROLE && !["interviewer", "candidate", "signed-out"].includes(env.A11Y_ROLE)) throw new Error("A11Y_ROLE must be interviewer, candidate, or signed-out.");
+  if (env.A11Y_ROLE === "signed-out" && !values.role && !values["storage-state"] && !values["sign-in"]) values["signed-out"] = true;
+  return values;
+}
+
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, allowNegative: true, options: {
-    url: { type: "string" }, output: { type: "string", default: "results/auto" }, approve: { type: "boolean" },
-    "max-pages": { type: "string", default: "20" }, "per-section": { type: "string", default: "3" }, "read-pages": { type: "string", default: "5" },
+    url: { type: "string" }, output: { type: "string" }, approve: { type: "boolean" },
+    "max-pages": { type: "string" }, "per-section": { type: "string", default: "3" }, "read-pages": { type: "string" },
     "look-only": { type: "boolean" }, "submit-empty-forms": { type: "boolean" }, voiceover: { type: "boolean" }, nvda: { type: "boolean" }, "screen-reader": { type: "boolean" }, items: { type: "string", default: "200" },
     role: { type: "string" }, "signed-out": { type: "boolean" }, "storage-state": { type: "string" }, "sign-in": { type: "boolean" }, "landing-ready": { type: "string" }, "test-site": { type: "string" },
     "private-evidence": { type: "boolean" }, "masked-evidence": { type: "boolean" }, "keep-cookies": { type: "boolean" }, "deny-permissions": { type: "boolean" },
@@ -127,6 +151,7 @@ async function main() {
   } });
   if (positionals.length > 1) throw new Error(`Give one page to start from, not ${positionals.length}: ${positionals.join(" ")}`);
   values.url ??= positionals[0];
+  applyEnvOptions(values);
   const waivers = await loadWaivers(values.waivers ?? "a11y-waivers.json");
   const explore = exploreOptions(values);
   const aiJudgment = values["ai-judgment"] ? await judgmentModels() : null;
@@ -139,8 +164,11 @@ async function main() {
     console.log(`Approved the behavior of ${Object.keys(observed.pages).length} pages recorded on ${observed.at}. Later runs report what differs.`);
     return;
   }
+  for (const line of envLines()) console.log(line);
+  const { HR_INTERVIEWER_EMAIL: email, HR_INTERVIEWER_PASSWORD: password } = process.env;
+  if (Boolean(email) !== Boolean(password) && !values.role && !values["signed-out"]) console.log(`${email ? "HR_INTERVIEWER_PASSWORD" : "HR_INTERVIEWER_EMAIL"} is not set, so auto does not sign in as the interviewer.`);
   if (!values.url && process.env.BASE_URL) values.url = process.env.BASE_URL;
-  if (!values.url) throw new Error("Give the page to start from (npm run auto -- /some/page), or set BASE_URL in .env, or pass --approve to accept the behavior that was last recorded.");
+  if (!values.url) throw new Error("Set A11Y_PAGE (or BASE_URL) in .env to say where to start, or give the page on the command line (npm run auto -- /some/page), or pass --approve to accept the behavior that was last recorded.");
   const readerName = chosenReader(values);
   const listen = Boolean(readerName);
   const url = targetUrl(values.url);
@@ -161,7 +189,7 @@ async function main() {
   if (interact) requireTestSite(signsIn, values["test-site"], url.href);
   if (!values["storage-state"] && values.role) {
     if (!roles.includes(values.role)) throw new Error(`--role must be ${roles.join(" or ")} to sign in by itself, or pass --storage-state with a saved session.`);
-    console.log(`Signing in as the ${values.role} (from ${values.role === "interviewer" ? "HR_INTERVIEWER_EMAIL and HR_INTERVIEWER_PASSWORD" : "HR_CANDIDATE_NAME and HR_CANDIDATE_EMAIL"}). Add --signed-out to scan as a visitor.`);
+    console.log(`Signing in as the ${values.role} (from ${values.role === "interviewer" ? "HR_INTERVIEWER_EMAIL and HR_INTERVIEWER_PASSWORD" : "HR_CANDIDATE_NAME and HR_CANDIDATE_EMAIL"}). A11Y_ROLE=signed-out in .env scans as a visitor.`);
     values["storage-state"] = await sessionForRole(values.role, { url: url.href });
   }
   const session = values["storage-state"];
@@ -171,7 +199,8 @@ async function main() {
   // Restricted runs keep only a fingerprint of names and addresses, which is enough to notice a change.
   const kept = (text) => (restricted ? createHash("sha256").update(text).digest("hex").slice(0, 12) : text);
   const common = { session, ready: values["landing-ready"], role, restricted, keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"] };
-  if (listen) console.log(`${readerName} will read ${readPages === 1 ? "the first page" : `up to ${readPages} pages`} after the scan. Add --no-screen-reader to skip it.`);
+  console.log(`Starting at ${url.href}, ${session ? `signed in as the ${role}` : "signed out"}, ${interact ? "pressing controls" : "pressing nothing"}, report in ${values.output}.`);
+  if (listen) console.log(`${readerName} will read ${readPages === 1 ? "the first page" : `up to ${readPages} pages`} after the scan. A11Y_SCREEN_READER=off in .env skips it.`);
 
   const browser = await chromium.launch({ args: values["deny-permissions"] ? [] : mediaArguments("chromium") });
   let found;

@@ -200,10 +200,11 @@ nav button:disabled{opacity:.45;cursor:default}
     <div class="two">
       <div style="display:grid;gap:16px">
         <h2 id="h6b">One command presses everything and lists each issue once</h2>
-        <pre>cp .env.example .env   # once: site, test account
-npm run auto -- /work/interviews</pre>
+        <pre>cp .env.example .env   # once: site, start page, test account
+npm run auto</pre>
         <ul class="lead">
-          <li><b>Signs in</b> as the interviewer from <code>.env</code>, and VoiceOver or NVDA reads the pages</li>
+          <li><b>Reads every setting</b> from <code>.env</code>, and says at the start which ones it found, which are missing and which your shell overrides</li>
+          <li><b>Signs in</b> as the interviewer, and VoiceOver or NVDA reads the pages</li>
           <li><b>Presses</b> clickable divs, tabs, switches and dropdowns, then the controls inside each menu and dialog they open</li>
           <li><b>Never presses</b> Delete, Send or Sign out, and blocks every request that could change data</li>
         </ul>

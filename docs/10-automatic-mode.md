@@ -4,7 +4,7 @@ One command finds the pages of a site, tests each one, presses what can be press
 
 ## Set it up once
 
-Copy `.env.example` to `.env` in the folder you run the auditor from, and fill it in:
+Copy `.env.example` to `.env` in the repository folder, and fill it in:
 
 ```sh
 cp .env.example .env
@@ -12,41 +12,48 @@ cp .env.example .env
 
 ```sh
 BASE_URL=https://staging.example.com
+A11Y_PAGE=/work/interviews
 HR_INTERVIEWER_EMAIL=interviewer@example.com
-HR_INTERVIEWER_PASSWORD=...
+HR_INTERVIEWER_PASSWORD="put#it in quotes if it has a # or spaces"
 A11Y_TEST_SITE=staging.example.com
 A11Y_EVIDENCE=masked
 ```
 
-Every command reads `.env` by itself. A value set in your shell wins over the file. `.env` is in `.gitignore`: never commit it. `npx deque-a11y-auditor doctor` says which `.env` file it read.
+Every command reads `.env` by itself. A value set in your shell wins over the file. `.env` is in `.gitignore`: never commit it.
 
 ## Run it
 
 ```sh
-npm run auto -- /work/interviews
+npm run auto
 ```
 
-The page can be a path from `BASE_URL`, or a full `https://` address. With no page, `BASE_URL` itself is the start. Open `results/auto/index.html`. Use it only on a site that you are allowed to test.
+Open `results/auto/index.html`. Use it only on a site that you are allowed to test.
+
+At its start, auto prints the names (never the values) of the settings it read from `.env`, any that your shell also sets and so override the file, and any value that an unquoted `#` cut short. Then it says where it starts, whether it signs in, and where the report goes. `npx deque-a11y-auditor doctor` prints the same check about `.env`.
 
 With the settings above, that one command:
 
+- starts at `A11Y_PAGE`, a path from `BASE_URL` or a full `https://` address. Without it, `BASE_URL` itself is the start.
 - signs in as the interviewer, because `HR_INTERVIEWER_EMAIL` and `HR_INTERVIEWER_PASSWORD` are set and the page is on the `BASE_URL` site. The session is saved in `.auth/interviewer.json` and reused while it works.
 - presses controls on the signed-in pages, because `A11Y_TEST_SITE` names the site as a test site.
 - lets VoiceOver read the pages on a Mac, or NVDA on Windows. Leave the computer alone during this part. On Linux there is no screen reader.
 - keeps readable evidence, because `A11Y_EVIDENCE=masked`. Typed text, emails, and tokens are still hidden.
 
-| To change | Add |
-| --- | --- |
-| Scan as a visitor, without signing in | `--signed-out` |
-| Sign in as the candidate | `--role candidate`, with the interview link as the page, and `HR_CANDIDATE_NAME` and `HR_CANDIDATE_EMAIL` set |
-| Skip the screen reader | `--no-screen-reader` |
-| Read more pages with the screen reader (5 by default) | `--read-pages 10`, or `--read-pages all` |
-| Test fewer or more pages (20 by default) | `--max-pages 5` |
-| Press nothing | `--look-only` |
-| Write the report somewhere else | `--output results/interviewer` |
-| Wait for an element that only signed-in users see | `--landing-ready '#dashboard'`, or `A11Y_LANDING_READY` in `.env` |
+Every other choice is a line in `.env` too. An option on the command line, such as `npm run auto -- /other/page --max-pages 5`, wins over the file for that run.
 
-Without `--landing-ready`, a signed-in page counts as signed in unless loading it sent the scan on to a page with a password field. The interviewer is signed in by itself only for a page on the `BASE_URL` site.
+| To change | In `.env` | Or on the command line |
+| --- | --- | --- |
+| The page to start from | `A11Y_PAGE=/work/interviews` | the page itself, or `--url` |
+| Scan as a visitor, without signing in | `A11Y_ROLE=signed-out` | `--signed-out` |
+| Sign in as the candidate | `A11Y_ROLE=candidate`, the interview link as `A11Y_PAGE`, and `HR_CANDIDATE_NAME` and `HR_CANDIDATE_EMAIL` | `--role candidate` |
+| Skip the screen reader | `A11Y_SCREEN_READER=off` | `--no-screen-reader` |
+| Read more pages with the screen reader (5 by default) | `A11Y_READ_PAGES=10`, or `all` | `--read-pages 10` |
+| Test fewer or more pages (20 by default) | `A11Y_MAX_PAGES=5` | `--max-pages 5` |
+| Press nothing | `A11Y_PRESS_CONTROLS=off` | `--look-only` |
+| Write the report somewhere else | `A11Y_OUTPUT=results/interviewer` | `--output results/interviewer` |
+| Wait for an element that only signed-in users see | `A11Y_LANDING_READY="#dashboard"` | `--landing-ready '#dashboard'` |
+
+Without a ready selector, a signed-in page counts as signed in unless loading it sent the scan on to a page with a password field. The interviewer is signed in by itself only for a page on the `BASE_URL` site.
 
 ## What it does
 

@@ -122,10 +122,17 @@ try {
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, ".env"), [
       `BASE_URL=http://${host}/hackerrank-practice/`, "HR_LOGIN_URL=login.html", "HR_INTERVIEWER_EMAIL=practice.interviewer@example.com",
-      "HR_INTERVIEWER_PASSWORD=practice-password-not-real", `HR_INTERVIEWER_SESSION=${join(folder, "interviewer.json")}`, `A11Y_TEST_SITE=${host}`, "A11Y_EVIDENCE=masked", ""].join("\n"));
-    const child = spawn(process.execPath, [new URL("../src/auto.mjs", import.meta.url).pathname, "interviews.html", "--output", join(temporary, "app"), "--max-pages", "1", "--keep-cookies", "--no-screen-reader"],
-      { cwd: folder, stdio: "inherit", env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:HR_|A11Y_|BASE_URL)/.test(name))) });
+      "HR_INTERVIEWER_PASSWORD=practice-password-not-real", `HR_INTERVIEWER_SESSION=${join(folder, "interviewer.json")}`, `A11Y_TEST_SITE=${host}`, "A11Y_EVIDENCE=masked",
+      "A11Y_PAGE=interviews.html", `A11Y_OUTPUT=${join(temporary, "app")}`, "A11Y_MAX_PAGES=1", "A11Y_SCREEN_READER=off", ""].join("\n"));
+    // Every setting is in .env, so the command has no page and no options but one the file does not cover.
+    const child = spawn(process.execPath, [new URL("../src/auto.mjs", import.meta.url).pathname, "--keep-cookies"],
+      { cwd: folder, stdio: ["ignore", "pipe", "inherit"], env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:HR_|A11Y_|BASE_URL)/.test(name))) });
+    let said = "";
+    child.stdout.on("data", (chunk) => { said += chunk; process.stdout.write(chunk); });
     const [code] = await once(child, "close");
+    assert.match(said, /Settings from .*\.env: .*A11Y_PAGE.*HR_INTERVIEWER_PASSWORD/, "auto says which settings it read from .env");
+    assert.match(said, /Starting at http:\/\/[^ ]+\/hackerrank-practice\/interviews\.html, signed in as the interviewer/);
+    assert.ok(!said.includes("practice-password-not-real") && !said.includes("practice.interviewer@example.com"), "No value from .env is printed");
     assert.equal(code, 1, "The practice app has failures");
     const result = await readJson(join(temporary, "app", "page-1.json"));
     const has = (id, test = () => true) => result.checks.some((check) => check.id === id && test(check));
