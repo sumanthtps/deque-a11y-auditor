@@ -162,6 +162,9 @@ function appendCheck(report, step, index, type, result, evidence = {}) {
   report.checks.push({ id: checkpoints[type].id, step: index + 1, key: stepName(step), result, selector, ...evidence });
 }
 
+// VoiceOver's usage hints ("You are currently on a button. To click…") say nothing about the control.
+export const onlyHints = (phrases) => !phrases?.length || phrases.every((phrase) => /^\s*You are currently (?:on|in)\b/i.test(phrase));
+
 async function measureSpeech(reader, matcher, ms, quietMs = defaultTiming.quietMs, ready = null) {
   return observe(() => reader.spokenPhraseLog(), matcher, ms, { quietMs, ready });
 }
@@ -239,18 +242,31 @@ async function runStep(page, reader, step, index, report, timing, journey) {
         ? await checkSemantics(page, step.focus, contract) : null;
       const measured = await speechPromise;
       let { speech, error } = measured ?? {};
-      // Every Tab moves focus, so silence means the reader missed the key, not that it said nothing. The
-      // step goes back to where it started and presses the key once more.
-      let speechRetried = false;
-      if (reader && !error && expectedFocusReached && !speech?.actual?.length && priorTarget && /^(Shift\+)?Tab$/.test(step.key)) {
-        speechRetried = true;
-        await locate(page, priorTarget).focus({ timeout: timing.focusMs }).catch(() => {});
-        if (await stableFocus(page, priorTarget, timing)) {
+      // Every Tab moves focus, so silence, or only VoiceOver's usage hint, means the reader's announcement
+      // was missed, not that the page gave none. The step goes back to where it started and presses the key
+      // once more. A journey's first Tab has no earlier focus to go back to, so focus leaves the control and
+      // comes back to it instead, which makes the reader announce it again.
+      let speechRetried = null;
+      if (reader && !error && expectedFocusReached && !speech?.matches && onlyHints(speech?.actual) && /^(Shift\+)?Tab$/.test(step.key)) {
+        const measureAgain = () => measureSpeech(reader, (phrases) => matchesControlSpeech(phrases, step.control), timing.speechMs, timing.quietMs)
+          .then((value) => ({ speech: value }), (reason) => ({ error: reason }));
+        if (priorTarget) {
+          await locate(page, priorTarget).focus({ timeout: timing.focusMs }).catch(() => {});
+          if (await stableFocus(page, priorTarget, timing)) {
+            speechRetried = "key";
+            await delay(timing.settleMs);
+            await reader.clearSpokenPhraseLog();
+            await reader.press(page, step.key, true);
+            ({ speech, error } = await measureAgain());
+            await stableFocus(page, step.focus, timing);
+          }
+        } else {
+          speechRetried = "focus";
+          await page.evaluate(() => document.activeElement?.blur()).catch(() => {});
           await delay(timing.settleMs);
           await reader.clearSpokenPhraseLog();
-          await reader.press(page, step.key, true);
-          ({ speech, error } = await measureSpeech(reader, (phrases) => matchesControlSpeech(phrases, step.control), timing.speechMs, timing.quietMs)
-            .then((value) => ({ speech: value }), (reason) => ({ error: reason })));
+          await locate(page, step.focus).focus({ timeout: timing.focusMs }).catch(() => {});
+          ({ speech, error } = await measureAgain());
           await stableFocus(page, step.focus, timing);
         }
       }

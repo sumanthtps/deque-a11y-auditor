@@ -60,3 +60,12 @@ test("optionTab sends Tab and Shift+Tab with Option, and leaves other keys alone
   assert.equal(optionTab("Enter"), "Enter");
   assert.equal(optionTab("ArrowDown"), "ArrowDown");
 });
+
+test("onlyHints treats silence and VoiceOver's usage hint alone as no announcement", async () => {
+  const { onlyHints } = await import("../src/audit.mjs");
+  assert.equal(onlyHints([]), true);
+  assert.equal(onlyHints(undefined), true);
+  assert.equal(onlyHints(["You are currently on a button. To click this button, press Control-Option-Space."]), true);
+  assert.equal(onlyHints(["Refresh results, button", "You are currently on a button."]), false);
+  assert.equal(onlyHints(["Refresh results, button"]), false);
+});
