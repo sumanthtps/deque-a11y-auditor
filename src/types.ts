@@ -233,7 +233,7 @@ export interface NavStep {
   name?: string;
   element?: string | null;
   box?: Box | null;
-  mapBox?: unknown;
+  mapBox?: Box;
   player?: unknown;
   vision?: unknown;
   [extra: string]: unknown;
@@ -286,9 +286,17 @@ export interface ReviewNote {
 
 // The vision check's state in a run (vision.ts): asked for, skipped and why, or what it found.
 export interface VisionState {
-  enabled: boolean;
+  enabled?: boolean;
   error?: string;
   skipped?: string;
+  model?: string;
+  steps?: number;
+  requests?: number;
+  failedRequests?: number;
+  batch?: number;
+  orderAgreesWithPositions?: number;
+  orderDisagreesWithPositions?: number;
+  durationMs?: number;
   [extra: string]: unknown;
 }
 

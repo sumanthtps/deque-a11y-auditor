@@ -16,7 +16,9 @@ import { crop, decodePng, encodePng } from "./png.ts";
 import { readScreenshot } from "./screenshot.ts";
 import { writeHtmlReport } from "./reporting.ts";
 import { writeViolations } from "./violations.ts";
-import type { Check, NavStep, Run, Step } from "./types.ts";
+import type { AiSetup } from "./ai-models.ts";
+import type { Image } from "./png.ts";
+import type { Check, FocusMapSegment, NavStep, Run } from "./types.ts";
 import { messageOf } from "./files.ts";
 
 // Most vision models shrink images to about this size, so views are cut to fit it and stay sharp.
@@ -43,14 +45,14 @@ const stepSchema = z.strictObject({
 });
 export const visionSchema = z.strictObject({ steps: z.array(stepSchema) });
 
-const rules = {
+const rules: Record<string, { checkpoint: string; help: string; slug: string }> = {
   label: { checkpoint: "2.5.3.a", help: "Include the visible label text in the accessible name.", slug: "label-in-name" },
   unannounced: { checkpoint: "4.1.2.a", help: "Expose visible text and controls to screen readers.", slug: "name-role-value" },
   order: { checkpoint: "2.4.3.a", help: "Focus should move through the page in reading order.", slug: "focus-order" },
   grouping: { checkpoint: "1.3.1.d", help: "Name visible groups of controls so their names are announced.", slug: "info-and-relationships" },
 };
 
-function visionCheck(kind: string, step: NavStep, summary: string, label: string) {
+function visionCheck(kind: string, step: NavStep, summary: string, label: string): Check {
   const rule = rules[kind];
   return {
     id: `ai-vision-${kind}`, result: "advisory", step: step.number, key: step.key, journeyStep: true, checkpoint: rule.checkpoint,
@@ -59,16 +61,16 @@ function visionCheck(kind: string, step: NavStep, summary: string, label: string
   };
 }
 
-const heardAt = (report: Run, number) => report.checks.filter((check: Check) => check.step === number && !check.rule).flatMap((check: Check) => check.announcements ?? []).filter(Boolean);
+const heardAt = (report: Run, number: NavStep["number"]) => report.checks.filter((check: Check) => check.step === number && !check.rule).flatMap((check: Check) => check.announcements ?? []).filter(Boolean);
 
 // Cuts one view per step: the step with its previous and next neighbours, from the focus order map.
 // A step without a map gets its own viewport screenshot.
-export async function stepViews(report: Run, reportPath, folder: string) {
-  const maps = new Map();
-  const views = [];
+export async function stepViews(report: Run, reportPath: string, folder: string) {
+  const maps = new Map<NavStep["number"], { image: Image; segment: FocusMapSegment }>();
+  const views: { step: NavStep; file: string }[] = [];
   await mkdir(folder, { recursive: true });
   for (const segment of report.focusMap ?? []) {
-    let image = null;
+    let image: Image;
     try {
       image = decodePng(await readScreenshot(reportPath, segment.image));
     } catch {
@@ -79,12 +81,12 @@ export async function stepViews(report: Run, reportPath, folder: string) {
   for (const step of report.navigation ?? []) {
     if (!step.context?.focused) continue;
     const found = maps.get(step.number);
-    let view = null;
+    let view: Image | null = null;
     if (found) {
       const { image, segment } = found;
       const at = segment.steps.indexOf(step.number);
       const near = [segment.steps[at - 1], step.number, segment.steps[at + 1]]
-        .map((number) => report.navigation.find((entry: string) => entry.number === number)?.mapBox).filter(Boolean);
+        .map((number) => report.navigation.find((entry) => entry.number === number)?.mapBox).filter(Boolean);
       let box = viewAround(image, near);
       // Neighbours far apart would shrink the view too much, so fall back to the step alone.
       if (box && Math.max(box.width, box.height) > maxSide * 1.6) box = viewAround(image, [step.mapBox]);
@@ -106,7 +108,8 @@ export async function stepViews(report: Run, reportPath, folder: string) {
 }
 
 function describe(report: Run, step: NavStep) {
-  const context = step.context;
+  // Only steps with a focused element get a view, so the context is set.
+  const context = step.context!;
   const positions = report.checks.filter((check: Check) => check.step === step.number && check.id === "sequence-direction").map((check: Check) => check.summary);
   return {
     step: step.number,
@@ -119,16 +122,16 @@ function describe(report: Run, step: NavStep) {
 }
 
 // Adds advisory ai-vision checks to the report and a summary under report.vision.
-export async function runVision(report: Run, reportPath, ai, { batch = 4, log = console.log } = {}) {
+export async function runVision(report: Run, reportPath: string, ai: AiSetup, { batch = 4, log = console.log } = {}) {
   const started = Date.now();
   const folder = join(dirname(resolve(reportPath)), `${basename(reportPath, ".json")}-screenshots`, report.runId ?? "run", "vision");
   const views = await stepViews(report, reportPath, folder);
-  const batches = [];
+  const batches: (typeof views)[] = [];
   for (let index = 0; index < views.length; index += batch) batches.push(views.slice(index, index + batch));
   let failed = 0;
   let requests = 0;
   let last = 0;
-  const ask = async (group) => {
+  const ask = async (group: typeof views) => {
     if (ai.minIntervalMs) {
       const wait = last + ai.minIntervalMs - Date.now();
       last = Math.max(Date.now(), last + ai.minIntervalMs);
@@ -148,7 +151,7 @@ export async function runVision(report: Run, reportPath, ai, { batch = 4, log = 
       if (group.length === 1) return [];
       // Small local models often cannot answer for several images at once, but can for one, so the
       // steps of a failed batch are asked again one at a time.
-      const single = [];
+      const single: z.infer<typeof stepSchema>[] = [];
       for (const view of group) {
         try {
           single.push(...await ask([view]));
@@ -164,7 +167,7 @@ export async function runVision(report: Run, reportPath, ai, { batch = 4, log = 
   let agree = 0;
   let disagree = 0;
   for (const answer of answers.flat()) {
-    const step = report.navigation.find((entry: string) => entry.number === answer.step);
+    const step = report.navigation.find((entry) => entry.number === answer.step);
     if (!step) continue;
     step.vision = answer;
     const flagged = report.checks.some((check: Check) => check.step === step.number && check.id === "sequence-direction");
@@ -186,7 +189,7 @@ export async function runVision(report: Run, reportPath, ai, { batch = 4, log = 
     model: ai.label, steps: views.length, requests, failedRequests: failed, batch,
     orderAgreesWithPositions: agree, orderDisagreesWithPositions: disagree, durationMs: Date.now() - started,
   };
-  log(`Vision check: ${views.length} steps in ${requests} requests, ${failed} failed, ${Math.round(report.vision.durationMs / 1000)} s.`);
+  log(`Vision check: ${views.length} steps in ${requests} requests, ${failed} failed, ${Math.round(report.vision.durationMs! / 1000)} s.`);
   return report.vision;
 }
 
