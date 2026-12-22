@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { serveFolder } from "../src/aria-at.ts";
+import { textOf } from "./helpers.ts";
 
 const native = process.argv.includes("--native");
 const root = await mkdtemp(join(process.cwd(), ".mcp-test-"));
@@ -32,14 +33,31 @@ const transport = new StdioClientTransport({
   stderr: "inherit",
 });
 const leaks = (text: string) => Object.entries(secrets).filter(([, value]) => text.includes(value)).map(([name]) => name);
-const answers = [];
+// The fields these checks read, across the tools' answers.
+interface ToolAnswer {
+  exitCode: number;
+  log: string;
+  evidence: string;
+  folder: string;
+  report: string;
+  meaning: string;
+  checkpoint: string;
+  counts: Record<string, number>;
+  topFindings: { id: string }[];
+  findings: { id: string; selector: string; fix?: { after?: string } }[];
+  pages: { result: string }[];
+  interviewer: { ready: boolean };
+  candidate: { ready: boolean };
+  runs: unknown[];
+}
+const answers: string[] = [];
 const client = new Client({ name: "verify-mcp", version: "1.0.0" });
-const call = async (name, args: string[]) => {
+const call = async (name: string, args: Record<string, unknown>) => {
   const result = await client.callTool({ name, arguments: args }, undefined, { timeout: 900_000 });
-  const body = result.content[0].text;
+  const body = textOf(result);
   answers.push(body);
   assert.notEqual(result.isError, true, `${name} failed: ${body}`);
-  return JSON.parse(body);
+  return JSON.parse(body) as ToolAnswer;
 };
 
 try {
@@ -52,7 +70,7 @@ try {
   assert.ok(page.counts.fail >= 1);
   assert.ok(page.topFindings.some(({ id }) => id === "button-name"), "the unnamed button is among the top findings");
   const listed = await call("list_findings", { report: page.evidence, results: ["fail"] });
-  const button = listed.findings.find(({ id }) => id === "button-name");
+  const button = listed.findings.find(({ id }) => id === "button-name")!;
   assert.match(button.selector, /unnamed-action/);
   assert.ok(button.fix?.after, "the finding comes with a suggested fix");
   const why = await call("explain_rule", { rule: "button-name" });
@@ -67,7 +85,7 @@ try {
   assert.notEqual(virtual.exitCode, 2, `the virtual reader run finishes: ${virtual.log}`);
 
   if (native) {
-    const reader = { darwin: "voiceover", win32: "nvda" }[process.platform];
+    const reader = ({ darwin: "voiceover", win32: "nvda" } as Partial<Record<NodeJS.Platform, string>>)[process.platform];
     assert.ok(reader, "--native needs macOS or Windows");
     const heard = await call("run_test_case", { case_file: "cases/candidates.json", reader, url: new URL("candidates.html", server.url).href });
     assert.notEqual(heard.exitCode, 2, `the ${reader} run finishes: ${heard.log}`);
@@ -99,7 +117,7 @@ try {
 
   // No credential in any answer, or in any file the runs saved.
   assert.deepEqual(leaks(answers.join("\n")), [], "no answer holds a credential");
-  const files = async (folder: string) => (await Promise.all((await readdir(folder, { withFileTypes: true })).map((entry) => (entry.isDirectory() ? files(join(folder, entry.name)) : [join(folder, entry.name)])))).flat();
+  const files = async (folder: string): Promise<string[]> => (await Promise.all((await readdir(folder, { withFileTypes: true })).map((entry) => (entry.isDirectory() ? files(join(folder, entry.name)) : [join(folder, entry.name)])))).flat();
   for (const file of await files(root)) {
     if (/\.(json|html|txt|md)$/i.test(file)) assert.deepEqual(leaks(await readFile(file, "utf8")), [], `${file} holds no credential`);
   }

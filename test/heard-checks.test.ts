@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { developerWords, expectedStates, heardFindings, messageHeard, pressFinding, timesSaid } from "../src/heard-checks.ts";
-import type { Reader, Step } from "../src/types.ts";
+import type { HeardStep } from "../src/heard-checks.ts";
+import type { PressResult } from "../src/heard-press.ts";
 
-const rules = (step: Step, reader: Reader) => heardFindings(step, { reader }).map(({ rule }) => rule);
+// A step without a role is one where the browser gave none.
+const rules = (step: Partial<HeardStep>, reader?: string) => heardFindings({ role: null, ...step }, { reader }).map(({ rule }) => rule);
+// A press result holds only the fields a test reads.
+const asPress = (value: object) => value as PressResult;
 
 test("times a phrase is said counts whole words only", () => {
   assert.equal(timesSaid("Submit button, button", "button"), 2);
@@ -68,8 +72,8 @@ test("a press must be followed by its new state", () => {
   const step = { role: "button", before: { expanded: false }, after: { expanded: true }, label: '"Filters"' };
   assert.equal(pressFinding({ ...step, speech: "expanded" }), null);
   assert.equal(pressFinding({ ...step, speech: "Filters button expanded" }), null);
-  assert.match(pressFinding({ ...step, speech: "Filters button" }).summary, /made it expanded, but The screen reader said "Filters button"/);
-  assert.match(pressFinding({ ...step, speech: "" }, { reader: "NVDA" }).summary, /NVDA said nothing/);
+  assert.match(pressFinding({ ...step, speech: "Filters button" })!.summary, /made it expanded, but The screen reader said "Filters button"/);
+  assert.match(pressFinding({ ...step, speech: "" }, { reader: "NVDA" })!.summary, /NVDA said nothing/);
   assert.equal(pressFinding({ role: "button", before: { expanded: false }, after: { expanded: false }, speech: "", label: "x" }), null, "Nothing changed");
   assert.equal(pressFinding({ role: "button", before: { pressed: true }, after: { pressed: false }, speech: "Mute toggle button not pressed", label: "x" }), null);
   assert.equal(pressFinding({ role: "checkbox", before: { checked: false }, after: { checked: true }, speech: "checked", label: "x" }), null);
@@ -88,10 +92,10 @@ test("a file name read in a reader's own spelling is developer text, not a missi
 
 test("silence after a press counts only when the reader was heard speaking at the control", async () => {
   const { confirmFinding, stateFindings } = await import("../src/heard-press.ts");
-  const pressed = { outcome: "pressed", message: "Link copied", shown: true, speech: "" };
+  const pressed = asPress({ outcome: "pressed", message: "Link copied", shown: true, speech: "" });
   assert.equal(confirmFinding("sr-message-silent", pressed), null, "No speech at all: the reader may not be speaking");
-  assert.equal(confirmFinding("sr-message-silent", { ...pressed, focusSpeech: "Copy link button" }), "silent");
-  const toggle = { outcome: "pressed", selector: "#more", label: '"Show more"', role: "button", before: { expanded: false }, after: { expanded: true }, speech: "" };
+  assert.equal(confirmFinding("sr-message-silent", asPress({ ...pressed, focusSpeech: "Copy link button" })), "silent");
+  const toggle = asPress({ outcome: "pressed", selector: "#more", label: '"Show more"', role: "button", before: { expanded: false }, after: { expanded: true }, speech: "" });
   assert.deepEqual(stateFindings([toggle]), []);
-  assert.deepEqual(stateFindings([{ ...toggle, focusSpeech: "Show more collapsed button" }]).map(({ rule }) => rule), ["sr-change-not-heard"]);
+  assert.deepEqual(stateFindings([asPress({ ...toggle, focusSpeech: "Show more collapsed button" })]).map(({ rule }) => rule), ["sr-change-not-heard"]);
 });

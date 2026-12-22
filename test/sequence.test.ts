@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sequenceChecks, sequenceFindings } from "../src/sequence.ts";
 import { badge, downscale, drawFocusMap, viewAround } from "../src/focus-map.ts";
-import type { NavStep, Step } from "../src/types.ts";
+import type { NavStep, StepContext } from "../src/types.ts";
+import { asRun } from "./helpers.ts";
 
-const at = (left, top, extra = {}) => ({
+const at = (left: number, top: number, extra: Partial<StepContext> & { name?: string; label?: string } = {}) => ({
   url: "https://example.test/", focused: true, tag: "button", accessibleName: extra.name ?? `B${left}-${top}`, visibleLabel: extra.label ?? extra.name ?? `B${left}-${top}`,
   box: { left, top, right: left + 80, bottom: top + 30 }, pinned: false, rtl: false, hidden: false, dialog: null, modalOpen: false, insideModal: false,
   group: null, list: null, column: null, ...extra,
@@ -70,7 +71,7 @@ test("entering a group, dialog, list, or column checks that its name was heard",
   const [check] = sequenceChecks(findings);
   assert.equal(check.result, "needs-review", "sequence findings never fail a run");
   assert.equal(check.checkpoint, "1.3.1.d");
-  assert.ok(check.rule.url.startsWith("https://www.w3.org/WAI/WCAG22/Understanding/"));
+  assert.ok(check.rule!.url!.startsWith("https://www.w3.org/WAI/WCAG22/Understanding/"));
 });
 
 test("the focus map numbers each step, and views stay inside the image", () => {
@@ -82,14 +83,14 @@ test("the focus map numbers each step, and views stay inside the image", () => {
   const drawn = badge(image, 395, 295, 7);
   assert.ok(drawn.x + drawn.width <= 400 && drawn.y + drawn.height <= 300, "a badge at the edge stays inside");
   const view = viewAround(image, [{ left: 350, top: 250, right: 390, bottom: 290 }], { minWidth: 200, minHeight: 100 });
-  assert.ok(view.x >= 0 && view.x + view.width <= 400 && view.y + view.height <= 300);
+  assert.ok(view && view.x >= 0 && view.x + view.width <= 400 && view.y + view.height <= 300);
   const small = downscale({ width: 2048, height: 1024, pixels: Buffer.alloc(2048 * 1024 * 3, 128) }, 1024);
   assert.deepEqual([small.width, small.height, small.pixels[0]], [1024, 512, 128]);
 });
 
 test("a baseline flags a step that now focuses something else or moved far, and nothing when the order holds", async () => {
   const { baselineDrift, focusSignature } = await import("../src/baseline.ts");
-  const report = (steps: NavStep[]) => ({ case: "c", navigation: steps.map(([number, after, name, top]) => ({ number, key: "Tab", after, context: { focused: true, accessibleName: name, box: { left: 0, top } } })) });
+  const report = (steps: [number, string, string, number][]) => asRun({ case: "c", navigation: steps.map(([number, after, name, top]) => ({ number, key: "Tab", after, context: { focused: true, accessibleName: name, box: { left: 0, top } } })) });
   const saved = focusSignature(report([[1, "button#a", "Save", 0], [2, "button#b", "Send", 50], [3, "a#c", "Help", 100]]));
   assert.deepEqual(baselineDrift(saved, focusSignature(report([[1, "button#a", "Save", 10], [2, "button#b", "Send", 55], [3, "a#c", "Help", 100]]))), []);
   const drift = baselineDrift(saved, focusSignature(report([[1, "button#a", "Save", 0], [2, "a#c", "Help", 50], [3, "a#c", "Help", 600]])));
