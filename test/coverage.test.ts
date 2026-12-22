@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aiChecks, coverageMap, coverageMarkdown, criteria } from "../src/coverage-map.ts";
 import { speechRules } from "../src/speech-rules.ts";
-import { judgmentFindings, judgmentKinds } from "../src/ai-judgment.ts";
+import { judgmentFindings, judgmentKinds, type JudgmentResult } from "../src/ai-judgment.ts";
 import { agreementByKind, automationStatus, pageVerdict } from "../src/judgment-agreement.ts";
 
 test("the coverage map lists all 55 WCAG 2.2 A and AA criteria once, and every rule's criterion is on it", () => {
@@ -26,7 +26,7 @@ test("an AI check counts as automated only at the measured bar, and its status s
   const cases = [
     ...Array.from({ length: 19 }, () => ({ kind: "heading", expected: "failed", verdict: "failed" })), { kind: "heading", expected: "passed", verdict: null },
     ...Array.from({ length: 8 }, (_, index) => ({ kind: "label", expected: "passed", verdict: index < 6 ? "passed" : "failed" })),
-  ];
+  ] as Parameters<typeof agreementByKind>[0];
   const agreement = agreementByKind(cases);
   assert.equal(agreement.heading.agreement, 0.95);
   assert.equal(agreement.heading.unsure, 1);
@@ -34,12 +34,12 @@ test("an AI check counts as automated only at the measured bar, and its status s
   const status = automationStatus(agreement, 0.95);
   assert.deepEqual(status, { heading: "automated", label: "ai-assisted" });
   const map = coverageMap({ agreement, automatedAt: 0.95 });
-  assert.deepEqual(map.find((entry) => entry.id === "2.4.6").ai.map(({ kind, status: shown }) => [kind, shown]), [["heading", "automated"], ["label", "AI-assisted, needs review"]]);
+  assert.deepEqual(map.find((entry) => entry.id === "2.4.6")!.ai.map(({ kind, status: shown }) => [kind, shown]), [["heading", "automated"], ["label", "AI-assisted, needs review"]]);
   assert.match(coverageMarkdown(map), /ai-heading-descriptive: 95% of 20 cases, automated/);
 });
 
 test("a page fails when the model is sure an item fails, and no answer is no verdict", () => {
-  const item = (kind: string, descriptive, confidence = 0.9) => ({ item: { kind, name: "x", target: "#x" }, verdict: descriptive === undefined ? null : { descriptive, confidence, problem: "", evidence: "" } });
+  const item = (kind: string, descriptive?: boolean, confidence = 0.9) => ({ item: { kind, name: "x", target: "#x" }, verdict: descriptive === undefined ? null : { descriptive, confidence, problem: "", evidence: "" } }) as JudgmentResult;
   assert.equal(pageVerdict([item("link", true), item("link", false)], "link"), "failed");
   assert.equal(pageVerdict([item("link", true), item("link", false, 0.3)], "link"), "passed");
   assert.equal(pageVerdict([item("link", true), item("link")], "link"), null);

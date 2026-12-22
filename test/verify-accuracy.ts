@@ -11,7 +11,7 @@ import type { Check, Reader, Step } from "../src/types.ts";
 import { portOf } from "./helpers.ts";
 
 const html = (body: string) => `<!doctype html><html lang="en"><title>Accuracy fixture</title>${body}</html>`;
-const routes = {
+const routes: Record<string, string> = {
   "/focus": html(`<button autofocus id="first">Start</button><button id="transient">Transient</button>
     <button id="danger">Unintended activation</button><p id="effect" hidden>Activated</p>
     <script>
@@ -30,22 +30,27 @@ const routes = {
     function openControl(){return document.querySelector('#open')} function closeControl(){return document.querySelector('#close')}</script>`),
 };
 const server = createServer((request, response) => {
-  if (!Object.hasOwn(routes, request.url)) response.writeHead(404).end();
-  else response.writeHead(200, { "Content-Type": "text/html" }).end(routes[request.url]);
+  const path = request.url ?? "";
+  if (!Object.hasOwn(routes, path)) response.writeHead(404).end();
+  else response.writeHead(200, { "Content-Type": "text/html" }).end(routes[path]);
 });
-await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
 const temporary = await mkdtemp(join(tmpdir(), "deque-accuracy-"));
 const browser = await chromium.launch();
 const address = `http://127.0.0.1:${portOf(server)}`;
 
-function simulatedReader({ brokenAfterProbe = false } = {}) {
-  let speech = [];
+// A reader that only logs what the test says it heard.
+function simulatedReader({ brokenAfterProbe = false } = {}): Reader {
+  let speech: string[] = [];
   let probes = 0;
   return {
+    name: "simulated",
     driver: "simulated test source",
+    async start() {},
+    async stop() {},
     captureKind: "simulated events",
-    clearSpokenPhraseLog() { speech = []; },
-    spokenPhraseLog() { return speech; },
+    async clearSpokenPhraseLog() { speech = []; },
+    async spokenPhraseLog() { return speech; },
     async press(page: Page, key: string) {
       await page.keyboard.press(key);
       if (await page.title() === "Speech check") {
@@ -57,14 +62,14 @@ function simulatedReader({ brokenAfterProbe = false } = {}) {
   };
 }
 
-async function run(name, route, steps: Step[], reader: Reader) {
+async function run(name: string, route: string, steps: Step[], reader: Reader | null = null) {
   const plan = { name, steps };
   const saved = await writeJson(join(temporary, `${name}.json`), plan);
   const settings = {
     case: saved, url: address + route, report: join(temporary, `${name}-out.json`),
     "browser-only": !reader, "focus-ms": "600", "settle-ms": "180", "speech-ms": "650", "status-ms": "650",
   };
-  return (await runAudit(settings, { open: async () => ({ browser, reader }) })).report;
+  return (await runAudit(settings, { open: async () => ({ browser, reader }), close: async () => {} })).report;
 }
 
 try {
@@ -102,7 +107,7 @@ try {
     { key: "Tab", focus: "#email", error: { field: "#email", message: "#error", text: "Enter a work email." } },
   ]);
   for (const id of ["2.1.1.a", "2.4.7.a", "2.1.2.a", "3.3.1.b"]) {
-    assert.equal(widget.checkpoints.find((check: Check) => check.id === id).result, "pass");
+    assert.equal(widget.checkpoints!.find((check) => check.id === id)!.result, "pass");
   }
   console.log("Verified stable focus, guarded actions, nested focus, repeat announcements, reader interruption, and scoped keyboard checks.");
 } finally {
