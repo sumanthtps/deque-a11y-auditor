@@ -463,8 +463,8 @@ export async function runScenario(page, reader, address, scenario, timing = {}) 
   if (await setup.count()) await setup.click({ timeout: 5000 });
   await delay(timing.settleMs ?? 600);
   await reader.clearSpokenPhraseLog();
-  // WebKit on macOS moves to links only with Option+Tab, like Safari with "Press Tab to highlight each item" off.
-  await reader.press(page, timing.optionTab ? `Alt+${scenario.key}` : scenario.key, true);
+  // In WebKit on macOS the audit session sends Option+Tab for Tab (see optionTab in audit.mjs).
+  await reader.press(page, scenario.key, true);
   return listen(reader, timing);
 }
 
@@ -627,19 +627,10 @@ async function main() {
       try {
         const { browser, reader } = await session.open();
         browserName = `${values.browser === "webkit" ? "Playwright WebKit" : "Chromium"} ${browser.version()}`;
-        if (values.browser === "webkit" && process.platform === "darwin") {
-          // Playwright's WebKit runs as its own app, which macOS may leave behind other windows. VoiceOver
-          // speaks only for the app in front.
-          const { execFile } = await import("node:child_process");
-          await new Promise((done) => execFile("/usr/bin/osascript", ["-e", 'tell application "System Events" to set frontmost of (first process whose name contains "Playwright") to true'], { timeout: 10000 }, (error, stdout, stderr) => { console.log(`Brought Playwright WebKit to the front: ${error ? `no (${String(stderr || error.message).trim().slice(0, 160)})` : "yes"}.`); done(); }));
-          const apps = await new Promise((done) => execFile("/usr/bin/osascript", ["-e", 'tell application "System Events" to get name of every process whose background only is false'], { timeout: 10000 }, (error, stdout) => done(error ? "" : stdout.trim())));
-          console.log(`Apps with windows: ${apps}.`);
-        }
         await verifyCapture(browser, reader, { speechMs: 6000 });
         const context = await browser.newContext({ locale: "en-US" });
         const page = await context.newPage();
-        const runTiming = values.browser === "webkit" && process.platform === "darwin" ? { ...timing, optionTab: true } : timing;
-        await runAll((address, scenario) => runScenario(page, reader, address, scenario, runTiming));
+        await runAll((address, scenario) => runScenario(page, reader, address, scenario, timing));
         await context.close();
       } finally {
         await session.close().catch((error) => console.error(error.message));

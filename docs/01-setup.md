@@ -22,6 +22,10 @@ These steps are for macOS Ventura (13) and later, where the settings app is call
 
 Use a visible, unlocked desktop session with English VoiceOver. VoiceOver talks while the audit runs.
 
+VoiceOver audits run in Playwright's WebKit, so install it too with `npx playwright install webkit`. WebKit shares Safari's engine, and VoiceOver says the same in both. On the W3C ARIA-AT results, VoiceOver agreed with people on 98.9% of checks in WebKit and in Safari, and 96.8% in Chromium. In WebKit, links are reached with Option+Tab, as in Safari with "Press Tab to highlight each item" off, so the auditor sends Option+Tab for every Tab. To audit in Chromium instead, pass `--browser chromium`. The `--mac-driver guidepup` driver keeps Chromium.
+
+The first time, macOS may also ask whether your terminal may control "System Events", which brings the WebKit window to the front. Click **Allow**. If it is refused, the run goes on and prints a warning; the speech probe then fails if VoiceOver cannot hear the window.
+
 ### When macOS needs Accessibility permission
 
 The default driver does not need it: it reads VoiceOver's speech through AppleScript, and Playwright sends the keys to the browser. Two things do need it, because they press keys as a person would:

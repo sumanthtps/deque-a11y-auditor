@@ -1,6 +1,23 @@
 {
-  "about": "CI fails a full ARIA-AT accuracy run that scores below these. NVDA and VoiceOver in Chrome are set at the best measured scores (December 2026), less about one assertion. VoiceOver in Safari varies more between runs (95.0% to 98.9% agreement on the same 281 assertions in December 2026), so its floor sits below the lowest run. Raise them when the scores improve.",
-  "nvda": { "captureRate": 0.98, "meanRecall": 0.99, "ruleAgreementOnCapture": 0.996 },
-  "voiceover": { "captureRate": 0.98, "meanRecall": 0.935, "ruleAgreementOnCapture": 0.96 },
-  "voiceover-safari": { "captureRate": 0.95, "meanRecall": 0.9, "ruleAgreementOnCapture": 0.94 }
+  "about": "CI fails a full ARIA-AT accuracy run that scores below these. NVDA and VoiceOver in Chrome are set at the best measured scores (December 2026), less about one assertion. VoiceOver in Safari and in Playwright's WebKit scored 98.9% on every run once Safari pressed Option+Tab (December 22, 2026), so they are set just below that.",
+  "nvda": {
+    "captureRate": 0.98,
+    "meanRecall": 0.99,
+    "ruleAgreementOnCapture": 0.996
+  },
+  "voiceover": {
+    "captureRate": 0.98,
+    "meanRecall": 0.935,
+    "ruleAgreementOnCapture": 0.96
+  },
+  "voiceover-safari": {
+    "captureRate": 0.98,
+    "meanRecall": 0.965,
+    "ruleAgreementOnCapture": 0.985
+  },
+  "voiceover-webkit": {
+    "captureRate": 0.98,
+    "meanRecall": 0.965,
+    "ruleAgreementOnCapture": 0.985
+  }
 }

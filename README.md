@@ -33,11 +33,13 @@ If you clicked **Don't Allow**, open **System Settings > Privacy & Security > Au
 
 The audit itself needs no Accessibility permission: the default driver only reads VoiceOver through AppleScript, and the keys go to the browser through Playwright. Accessibility is needed only for [Safari runs and `--mac-driver guidepup`](docs/01-setup.md#when-macos-needs-accessibility-permission).
 
+VoiceOver audits run in Playwright's WebKit, which shares Safari's engine, so VoiceOver says what it says in Safari. macOS may also ask whether your terminal may control "System Events", which brings the WebKit window to the front; click **Allow**.
+
 Then run:
 
 ```sh
 npm ci
-npx playwright install chromium
+npx playwright install chromium webkit
 npm run audit
 ```
 
@@ -243,7 +245,7 @@ A11Y_VIDEO=failures A11Y_VIDEO_SIZE=small npm run suite   # only runs that did n
 So that nobody has to test these features by hand, CI fails when any of these slips:
 
 - **The practice site.** `npm run selftest` scans `fixtures/practice`, where each page has a planted bug (a missing label, a focus trap, a silent toast, a broken skip link, links called "Read more", an order that flips at 320 pixels, and more). Every bug must be caught, the clean pages must stay clean, and where a page names a fix the right suggested fix must come with the finding ("Right fix suggested for N of M"), on Linux, macOS, and Windows.
-- **ARIA-AT accuracy.** A full accuracy run must stay at or above `accuracy-thresholds.json`: the best measured scores for NVDA and VoiceOver in Chrome, and a lower floor for VoiceOver in Safari, whose agreement varied from 95.0% to 98.9% between runs on the same 281 assertions.
+- **ARIA-AT accuracy.** A full accuracy run must stay at or above `accuracy-thresholds.json`: the best measured scores for NVDA and VoiceOver in Chrome, and just below 98.9% for VoiceOver in Safari and in WebKit, which scored that on every run once Safari pressed Option+Tab.
 - **The AI reviewers.** Five seeded diffs with known bugs (`test/review-calibration`) must be caught by the judges at the rate in `A11Y_REVIEW_MIN_CATCH`.
 - **Unit tests and fixture runs** on every push, with real VoiceOver and NVDA on the sample journey.
 

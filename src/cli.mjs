@@ -66,6 +66,14 @@ export async function doctor({ platform = process.platform, node = process.versi
     const found = Boolean(path) && existsSync(path);
     lines.push(`${found ? "ok" : "missing"}: Chromium for Playwright${found ? "" : " (run: npx playwright install chromium)"}`);
     if (!found) ok = false;
+    // VoiceOver runs use WebKit, so a Mac needs it too.
+    if (platform === "darwin") {
+      const { webkit } = await import("playwright");
+      const webkitPath = webkit.executablePath();
+      const webkitFound = Boolean(webkitPath) && existsSync(webkitPath);
+      lines.push(`${webkitFound ? "ok" : "missing"}: WebKit for Playwright, used with VoiceOver${webkitFound ? "" : " (run: npx playwright install webkit)"}`);
+      if (!webkitFound) ok = false;
+    }
   } catch (error) {
     lines.push(`missing: Playwright (${error.message})`);
     ok = false;

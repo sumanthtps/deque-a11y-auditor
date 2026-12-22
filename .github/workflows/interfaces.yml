@@ -72,7 +72,8 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
-      - run: npx playwright install chromium
+      # VoiceOver runs use WebKit, whose speech matches Safari's; NVDA runs use Chromium.
+      - run: npx playwright install chromium ${{ runner.os == 'macOS' && 'webkit' || '' }}
       - name: Set up the screen reader
         run: for try in 1 2 3; do npx guidepup setup --ci && exit 0; echo "guidepup setup failed (try $try), retrying"; sleep 20; done; exit 1
       - if: runner.os == 'Windows'

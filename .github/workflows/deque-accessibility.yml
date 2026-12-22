@@ -134,7 +134,8 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
-      - run: npx playwright install chromium
+      # VoiceOver runs use WebKit, whose speech matches Safari's; NVDA runs use Chromium.
+      - run: npx playwright install chromium ${{ runner.os == 'macOS' && 'webkit' || '' }}
       - name: Set up the screen reader
         # The macOS runner sometimes refuses the first try at its system settings, so try three times.
         shell: bash

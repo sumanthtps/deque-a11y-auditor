@@ -1,8 +1,9 @@
 import "./env.mjs";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { parseArgs } from "node:util";
+import { parseArgs, promisify } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { auditResult, checkpoints, containsPhrase, defaultCoverage, matchesControlSpeech, planSchema, summarize } from "./checkpoints.mjs";
 import { readJson, supportedUrl, targetUrl, writeJson } from "./files.mjs";
@@ -29,6 +30,7 @@ const fixture = new URL("../fixtures/candidates.html", import.meta.url);
 const defaultCase = new URL("../cases/candidates.json", import.meta.url);
 const defaultTiming = { focusMs: 2200, settleMs: 280, speechMs: 6000, statusMs: 9000, readyMs: 15000, quietMs: 1500 };
 const drivers = { chromium, firefox, webkit };
+const exec = promisify(execFile);
 const guardedKeys = new Set(["Enter", "Space", "Escape", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"]);
 const codes = { pass: 0, "browser-only": 0, fail: 1, incomplete: 2, "runner-error": 2 };
 
@@ -236,7 +238,22 @@ async function runStep(page, reader, step, index, report, timing, journey) {
           && (!step.control.value || contract.value !== undefined)
         ? await checkSemantics(page, step.focus, contract) : null;
       const measured = await speechPromise;
-      const { speech, error } = measured ?? {};
+      let { speech, error } = measured ?? {};
+      // Every Tab moves focus, so silence means the reader missed the key, not that it said nothing. The
+      // step goes back to where it started and presses the key once more.
+      let speechRetried = false;
+      if (reader && !error && expectedFocusReached && !speech?.actual?.length && priorTarget && /^(Shift\+)?Tab$/.test(step.key)) {
+        speechRetried = true;
+        await locate(page, priorTarget).focus({ timeout: timing.focusMs }).catch(() => {});
+        if (await stableFocus(page, priorTarget, timing)) {
+          await delay(timing.settleMs);
+          await reader.clearSpokenPhraseLog();
+          await reader.press(page, step.key, true);
+          ({ speech, error } = await measureSpeech(reader, (phrases) => matchesControlSpeech(phrases, step.control), timing.speechMs, timing.quietMs)
+            .then((value) => ({ speech: value }), (reason) => ({ error: reason })));
+          await stableFocus(page, step.focus, timing);
+        }
+      }
       const finalFocus = expectedFocusReached && await hasTargetFocus(page, step.focus);
       if (!finalFocus) {
         const focus = report.checks.find((check) => check.id === checkpoints.focus.id && check.step === index + 1);
@@ -252,7 +269,7 @@ async function runStep(page, reader, step, index, report, timing, journey) {
         : semantic === null || !speech?.matches ? "inconclusive" : "pass";
       record("control", match, {
         expected: step.control, computedSemanticsMatch: semantic, accessibleSnapshot: ax,
-        announcements: finalFocus ? speech?.actual ?? [] : [], captureDiagnostics: reader?.captureDiagnostics?.(),
+        announcements: finalFocus ? speech?.actual ?? [] : [], captureDiagnostics: reader?.captureDiagnostics?.(), ...(speechRetried && { speechRetried }),
         reason: !finalFocus ? "Focus did not remain on the target."
           : error ? "Speech capture errored."
           : semantic === false ? "Computed semantics did not match the explicit contract."
@@ -445,16 +462,61 @@ async function runRoles(windows, browser, reader, plan, report, reportPath, timi
   }
 }
 
-export function createAuditSession({ browserOnly = false, macDriver = "applescript", browserName = "chromium", readerKind = "native" } = {}) {
+// VoiceOver runs use Playwright's WebKit, which shares Safari's engine: on W3C ARIA-AT's human results,
+// VoiceOver agreed with people on 98.9% of checks in WebKit and in Safari, and on 96.8% in Chromium,
+// where Chrome adds "collapsed" to menu buttons and leaves out group names. Other runs use Chromium, and
+// so does the Guidepup driver, whose own key presses would not carry Option+Tab (see optionTab).
+export function defaultBrowser({ platform = process.platform, browserOnly = false, readerKind = "native", macDriver = "applescript" } = {}) {
+  return platform === "darwin" && !browserOnly && readerKind === "native" && macDriver === "applescript" ? "webkit" : "chromium";
+}
+
+// WebKit on macOS moves to links only with Option+Tab, as Safari does with "Press Tab to highlight
+// each item" off. Plain Tab would skip every link, so Tab and Shift+Tab are sent with Option.
+export const optionTab = (key) => (/^(Shift\+)?Tab$/.test(key) ? `Alt+${key}` : key);
+
+function sendOptionTab(page) {
+  const press = page.keyboard.press.bind(page.keyboard);
+  page.keyboard.press = (key, options) => press(optionTab(key), options);
+}
+
+// Makes every page of this WebKit browser press Option+Tab for Tab.
+function optionTabPages(browser) {
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (...args) => {
+    const context = await newContext(...args);
+    context.on("page", sendOptionTab);
+    return context;
+  };
+  const newPage = browser.newPage.bind(browser);
+  browser.newPage = async (...args) => {
+    const page = await newPage(...args);
+    sendOptionTab(page);
+    return page;
+  };
+}
+
+// Playwright's WebKit runs as its own app, which macOS can leave behind other windows, and VoiceOver
+// speaks only for the app in front.
+async function bringWebKitToFront() {
+  await exec("/usr/bin/osascript", ["-e", 'tell application "System Events" to set frontmost of (first process whose name contains "Playwright") to true'], { timeout: 10000 })
+    .catch((error) => console.warn(`Could not bring Playwright WebKit to the front: ${errorMessage(error)}`));
+}
+
+export function createAuditSession({ browserOnly = false, macDriver = "applescript", browserName = null, readerKind = "native" } = {}) {
   let browser;
   let reader;
   let opening;
+  const name = browserName ?? defaultBrowser({ browserOnly, readerKind, macDriver });
+  const optionTabs = name === "webkit" && process.platform === "darwin" && !browserOnly && readerKind === "native";
   async function start() {
     // The virtual reader predicts speech in the page, so it needs no desktop and runs on Linux too.
     if (!browserOnly) reader = readerKind === "virtual" ? virtualReader() : await createReader(process.platform, macDriver);
-    if (!Object.hasOwn(drivers, browserName)) throw new Error("Use chromium, firefox, or webkit for --browser.");
-    browser = await drivers[browserName].launch({ headless: browserOnly || readerKind === "virtual", args: mediaArguments(browserName) });
+    if (!Object.hasOwn(drivers, name)) throw new Error("Use chromium, firefox, or webkit for --browser.");
+    browser = await drivers[name].launch({ headless: browserOnly || readerKind === "virtual", args: mediaArguments(name) });
+    // The AppleScript driver presses keys through the page, so the pages carry Option+Tab for it.
+    if (optionTabs) optionTabPages(browser);
     await reader?.start();
+    if (optionTabs) await bringWebKitToFront();
     return { browser, reader };
   }
   return {
@@ -482,7 +544,7 @@ export async function runAudit(values, sharedSession) {
   // The interviewer signs in before the run, and the run then uses that saved session.
   if (values["sign-in"] && values.role === "interviewer") values = { ...values, "storage-state": await sessionForRole("interviewer") };
   const macDriver = values["mac-driver"] ?? "applescript";
-  const browserName = values.browser ?? "chromium";
+  const browserName = values.browser ?? defaultBrowser({ browserOnly: values["browser-only"] ?? false, readerKind: values.reader ?? "native", macDriver });
   const timing = readTiming(values);
   if (plan.draft && !values["allow-draft"]) throw new Error("Review the AI draft against the QA case and use --allow-draft only to preview it.");
   if (!["applescript", "guidepup"].includes(macDriver)) {

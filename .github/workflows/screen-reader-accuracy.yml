@@ -41,8 +41,8 @@ jobs:
           - os: macos-26
             reader: voiceover
             browser: safari
-          # Playwright's WebKit is not Safari, but shares its engine: if VoiceOver agrees with people as well
-          # here as in Safari, journeys can run in WebKit to match what Safari users hear.
+          # VoiceOver audits run in Playwright's WebKit, which shares Safari's engine. This checks that
+          # VoiceOver still agrees with people there as well as in Safari.
           - os: macos-26
             reader: voiceover
             browser: webkit

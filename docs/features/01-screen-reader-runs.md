@@ -80,29 +80,29 @@ These are two separate mechanisms that answer different questions.
 - `loadPlans()` reads the ARIA-AT test plans from a checkout of `w3c/aria-at`, pinned in CI to `ARIA_AT_REF` so numbers stay comparable. `parseCsv()` reads the command and assertion CSVs, and `effectivePriorities()` applies ARIA-AT's per-command priority exceptions (must, should, may, excluded).
 - `fetchReports()` gets the human results from the ARIA-AT GraphQL API (`https://aria-at.w3.org/api/graphql`), and `humanResults()` indexes the recorded output and each assertion's verdict by scenario.
 - `serveFolder()` serves the test pages locally. `runScenario()` opens a page, clicks its setup button, clears the speech log, presses Tab or Shift+Tab through the real reader, and `listen()` collects speech until it has been quiet for a second (at most 6 seconds).
-- Safari runs go through `runSafariScenario()` and `src/safari.mjs`: Safari is opened and scripted with AppleScript, and keys are sent through System Events, because Playwright's WebKit is not Safari and `safaridriver` stops its session when a real key is pressed. `prepareSafari()` turns on "Allow JavaScript from Apple Events" and Tab-to-links first.
+- Safari runs go through `runSafariScenario()` and `src/safari.mjs`: Safari is opened and scripted with AppleScript, and keys are sent through System Events, because Playwright's WebKit is not Safari and `safaridriver` stops its session when a real key is pressed. `prepareSafari()` turns on "Allow JavaScript from Apple Events" and turns off "Press Tab to highlight each item" first, and the run presses Option+Tab for Tab: with the setting on, Tab skipped links in open menus and agreement fell from 98.9% to 95.0%. A scenario that hears nothing is tried once more on a fresh page.
 - Scoring: `recall()` is the share of human words also captured (VoiceOver hints such as "You are currently on…" are removed by `withoutHints()`), and `judgeAssertion()` decides each assertion with phrase rules (role words, state words, name text). It is applied to the human output and to the capture separately, so a bad judge and a bad capture can be told apart. `summarizeAccuracy()` and `markdownReport()` write the table; `belowThresholds()` fails the run below `accuracy-thresholds.json`.
 - `--rejudge` re-scores a saved capture with the AI judge (`judgeWithAi()`), without a screen reader. CI does this in the `ai-judge` job with Ollama.
-- CI: `.github/workflows/screen-reader-accuracy.yml` runs on pull requests that change `src/**` or the packages, every Monday, and on demand, on `macos-15` (VoiceOver, Chromium), `macos-26` (VoiceOver, Safari, matching ARIA-AT's own recordings), `windows-2025` (NVDA, Chromium), and Linux for the virtual reader.
+- CI: `.github/workflows/screen-reader-accuracy.yml` runs on pull requests that change `src/**` or the packages, every Monday, and on demand, on `macos-15` (VoiceOver, Chromium), `macos-26` (VoiceOver, Safari, matching ARIA-AT's own recordings, and VoiceOver, Playwright WebKit, the browser VoiceOver audits use), `windows-2025` (NVDA, Chromium), and Linux for the virtual reader.
 
 **Measured** (Dec 20, 2026, accuracy run on pull request #12, must and should assertions only)
 
-| Measure | NVDA, Chrome (91 scenarios) | VoiceOver, Chromium (83) | VoiceOver, Safari on macOS 26 (83) |
-| --- | --- | --- | --- |
-| Human words also captured | 100% | 94.5% | 97.3% |
-| Phrase checks agree with the person, on the human output | 100% of 315 | 98.6% of 281 | 98.6% of 281 |
-| Phrase checks agree with the person, on the capture | 100% of 315 | 96.8% of 281 | 98.9% of 281 |
-| Free AI judge agrees with the person, where the phrase checks also judged | 98.7% of 308 | 93.6% of 251 | 93.5% of 277 |
-| Free AI judge agrees with the person, every assertion it judged | 96.7% of 334 | 89.1% of 265 | 88.8% of 294 |
+| Measure | NVDA, Chrome (91 scenarios) | VoiceOver, Chromium (83) | VoiceOver, Safari on macOS 26 (83) | VoiceOver, WebKit on macOS 26 (83, Dec 22) |
+| --- | --- | --- | --- | --- |
+| Human words also captured | 100% | 94.5% | 97.3% | 97.3% |
+| Phrase checks agree with the person, on the human output | 100% of 315 | 98.6% of 281 | 98.6% of 281 | 98.6% of 281 |
+| Phrase checks agree with the person, on the capture | 100% of 315 | 96.8% of 281 | 98.9% of 281 | 98.9% of 281 |
+| Free AI judge agrees with the person, where the phrase checks also judged | 98.7% of 308 | 93.6% of 251 | 93.5% of 277 | not measured |
+| Free AI judge agrees with the person, every assertion it judged | 96.7% of 334 | 89.1% of 265 | 88.8% of 294 | not measured |
 
-The AI judge is Ollama `qwen2.5:7b`, and its figures move a few points between runs. VoiceOver in Safari varied from 95.0% to 98.9% between runs on the same 281 assertions, so its CI floor is set lower.
+The AI judge is Ollama `qwen2.5:7b`, and its figures move a few points between runs. VoiceOver in Safari used to vary from 95.0% to 98.9% between runs on the same 281 assertions, depending on whether Safari's "Press Tab to highlight each item" setting took effect. With Option+Tab it scored 98.9% in every run, and so did WebKit, so VoiceOver audits now run in WebKit.
 
 **Limitations**
 
 - Only Tab and Shift+Tab scenarios. Browse-mode, arrow-key, and VoiceOver cursor commands are not compared.
 - Mode-switch and "can edit text" assertions are not judged by the phrase rules.
 - Three VoiceOver assertions have human verdicts that contradict the human's own recorded output, which caps the possible agreement.
-- In Chromium, VoiceOver omits some group names and says "collapsed" on menu buttons where Safari does not, so the Chromium score partly measures the browser.
+- In Chromium, VoiceOver omits some group names and says "collapsed" on menu buttons where Safari does not, so the Chromium score partly measures the browser. VoiceOver audits use WebKit for this reason; `--browser chromium` still runs them in Chromium.
 - Depends on ARIA-AT's live API for human results; an API change breaks the run.
 
 **Possible improvements**

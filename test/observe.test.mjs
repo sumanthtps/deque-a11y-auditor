@@ -41,3 +41,22 @@ test("a status step keeps listening until its message is on the page, so a late 
   assert.equal(never.settledEarly, true);
   assert.ok(second.now() >= 4500 && second.now() < 5000, `waited 2 s after the message appeared, stopped at ${second.now()} ms`);
 });
+
+test("VoiceOver audits default to WebKit on macOS, and every other run to Chromium", async () => {
+  const { defaultBrowser } = await import("../src/audit.mjs");
+  assert.equal(defaultBrowser({ platform: "darwin" }), "webkit");
+  assert.equal(defaultBrowser({ platform: "darwin", browserOnly: true }), "chromium");
+  assert.equal(defaultBrowser({ platform: "darwin", readerKind: "virtual" }), "chromium");
+  assert.equal(defaultBrowser({ platform: "darwin", macDriver: "guidepup" }), "chromium");
+  assert.equal(defaultBrowser({ platform: "win32" }), "chromium");
+  assert.equal(defaultBrowser({ platform: "linux" }), "chromium");
+});
+
+test("optionTab sends Tab and Shift+Tab with Option, and leaves other keys alone", async () => {
+  const { optionTab } = await import("../src/audit.mjs");
+  assert.equal(optionTab("Tab"), "Alt+Tab");
+  assert.equal(optionTab("Shift+Tab"), "Alt+Shift+Tab");
+  assert.equal(optionTab("Alt+Tab"), "Alt+Tab");
+  assert.equal(optionTab("Enter"), "Enter");
+  assert.equal(optionTab("ArrowDown"), "ArrowDown");
+});
