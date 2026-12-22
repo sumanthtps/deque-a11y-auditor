@@ -16,13 +16,35 @@ import { resolveAi } from "./ai-models.ts";
 import { judge, judgmentItems } from "./ai-judgment.ts";
 import { serveAct } from "./act-gate.ts";
 import { serveFolder } from "./aria-at.ts";
-import type { Page } from "playwright";
+import type { AiSetup } from "./ai-models.ts";
+import type { JudgmentKind, JudgmentResult } from "./ai-judgment.ts";
+
+type Verdict = "passed" | "failed" | null;
+
+// One page measured: where it came from, what experts say, and what the AI said.
+interface JudgedCase {
+  source: string;
+  name: string;
+  kind: JudgmentKind;
+  expected: string;
+  url: string;
+  verdict?: Verdict;
+}
+
+export interface KindScore {
+  cases: number;
+  agreed: number;
+  unsure: number;
+  missed: number;
+  falseAlarms: number;
+  agreement: number;
+}
 import { messageOf } from "./files.ts";
 
 // The ACT rules that ask the same question as each check.
-export const actJudgment = { qt1vmo: "image", "5effbb": "link", b49b2e: "heading", cc0f0a: "label" };
+export const actJudgment: Record<string, JudgmentKind> = { qt1vmo: "image", "5effbb": "link", b49b2e: "heading", cc0f0a: "label" };
 
-export function pageVerdict(results, kind: string, minConfidence = 0.6) {
+export function pageVerdict(results: JudgmentResult[], kind: string, minConfidence = 0.6): Verdict {
   const mine = results.filter(({ item }) => item.kind === kind);
   if (!mine.length) return null;
   // A page fails when any item confidently fails; it is unknown only when nothing fails and some are unsure.
@@ -30,10 +52,10 @@ export function pageVerdict(results, kind: string, minConfidence = 0.6) {
   return mine.some(({ verdict }) => !verdict || verdict.descriptive === null) ? null : "passed";
 }
 
-export function agreementByKind(cases) {
-  const kinds = {};
+export function agreementByKind(cases: Pick<JudgedCase, "kind" | "expected" | "verdict">[]) {
+  const kinds: Record<string, KindScore> = {};
   for (const entry of cases) {
-    const score = kinds[entry.kind] ??= { cases: 0, agreed: 0, unsure: 0, missed: 0, falseAlarms: 0 };
+    const score = kinds[entry.kind] ??= { cases: 0, agreed: 0, unsure: 0, missed: 0, falseAlarms: 0, agreement: 0 };
     score.cases++;
     if (entry.verdict === entry.expected) score.agreed++;
     else if (entry.verdict === null) score.unsure++;
@@ -45,7 +67,7 @@ export function agreementByKind(cases) {
 }
 
 // A kind counts as automated only while its measured agreement stays at or above the bar.
-export function automationStatus(agreement, threshold) {
+export function automationStatus(agreement: Record<string, KindScore>, threshold: number) {
   return Object.fromEntries(Object.entries(agreement).map(([kind, score]) => [kind, score.agreement >= threshold && score.cases >= 8 ? "automated" : "ai-assisted"]));
 }
 
@@ -63,26 +85,26 @@ async function main() {
   const output = resolve(values.output);
   await mkdir(output, { recursive: true });
 
-  const pages = [];
+  const pages: JudgedCase[] = [];
   const own = fileURLToPath(new URL("../fixtures/judgment/", import.meta.url));
-  const manifest = JSON.parse(await readFile(join(own, "manifest.json"), "utf8"));
+  const manifest: { pages: { page: string; kind: JudgmentKind; expected: string }[] } = JSON.parse(await readFile(join(own, "manifest.json"), "utf8"));
   const ownServer = await serveFolder(own);
-  for (const entry of manifest.pages.filter((page: Page) => vision || page.kind !== "image")) pages.push({ source: "practice", name: entry.page, kind: entry.kind, expected: entry.expected, url: new URL(entry.page, ownServer.url).href });
-  let actServer = null;
+  for (const entry of manifest.pages.filter((page) => vision || page.kind !== "image")) pages.push({ source: "practice", name: entry.page, kind: entry.kind, expected: entry.expected, url: new URL(entry.page, ownServer.url).href });
+  let actServer: Awaited<ReturnType<typeof serveAct>> | null = null;
   if (values.act) {
     actServer = await serveAct(values.act);
-    const { testcases } = JSON.parse(await readFile(join(values.act, "testcases.json"), "utf8"));
+    const { testcases }: { testcases: { ruleId: string; testcaseTitle: string; expected: string; relativePath: string; approved?: boolean }[] } = JSON.parse(await readFile(join(values.act, "testcases.json"), "utf8"));
     for (const testcase of testcases.filter((item) => actJudgment[item.ruleId] && (vision || actJudgment[item.ruleId] !== "image") && item.expected !== "inapplicable" && item.approved !== false)) {
       pages.push({ source: `ACT ${testcase.ruleId}`, name: testcase.testcaseTitle, kind: actJudgment[testcase.ruleId], expected: testcase.expected, url: new URL(testcase.relativePath, actServer.url).href });
     }
   }
 
   const browser = await chromium.launch();
-  const cases = [];
+  const cases: JudgedCase[] = [];
   try {
     for (const [index, entry] of pages.entries()) {
       const page = await browser.newPage();
-      let verdict = null;
+      let verdict: Verdict = null;
       let note = "";
       try {
         await page.goto(entry.url, { waitUntil: "load", timeout: 20000 });
@@ -90,7 +112,8 @@ async function main() {
         if (!items.length) note = "no item found";
         else {
           const ai = entry.kind === "image" ? vision : text;
-          const { results } = await judge(items, ai, { page, folder: join(output, "images", String(index)) });
+          // Without a vision model, image pages were left out above, so ai is set here.
+          const { results } = await judge(items, ai as AiSetup, { page, folder: join(output, "images", String(index)) });
           verdict = pageVerdict(results, entry.kind, thresholds.minConfidence);
           note = results.map(({ item, verdict: answer, error }) => `"${item.name}": ${error ? `error ${error}` : answer ? `${answer.descriptive} (${answer.confidence}) ${answer.problem}` : "no answer"}`).join("; ").slice(0, 300);
         }
