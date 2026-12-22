@@ -547,7 +547,7 @@ async function main() {
   if (!values["aria-at"]) throw new Error("Pass --aria-at with the path of a w3c/aria-at checkout.");
   const at = values.at ?? { darwin: "voiceover", win32: "nvda" }[process.platform];
   if (!Object.hasOwn(atIds, at)) throw new Error("Pass --at nvda or --at voiceover.");
-  if (!["chromium", "safari"].includes(values.browser)) throw new Error("--browser must be chromium or safari.");
+  if (!["chromium", "safari", "webkit"].includes(values.browser)) throw new Error("--browser must be chromium, safari or webkit.");
   if (values.browser === "safari" && (process.platform !== "darwin" || at !== "voiceover")) throw new Error("--browser safari needs VoiceOver on macOS.");
   const wanted = values.plans?.split(",").map((plan) => plan.trim()).filter(Boolean);
   const limit = values.limit ? Number(values.limit) : Infinity;
@@ -623,10 +623,10 @@ async function main() {
       }
     } else {
       const { createAuditSession, verifyCapture } = await import("./audit.mjs");
-      const session = createAuditSession({ browserOnly: false, readerKind: values.reader ?? "native" });
+      const session = createAuditSession({ browserOnly: false, browserName: values.browser, readerKind: values.reader ?? "native" });
       try {
         const { browser, reader } = await session.open();
-        browserName = `Chromium ${browser.version()}`;
+        browserName = `${values.browser === "webkit" ? "Playwright WebKit" : "Chromium"} ${browser.version()}`;
         await verifyCapture(browser, reader, { speechMs: 6000 });
         console.log(`Speech capture: ${reader.captureDiagnostics?.().mode ?? reader.captureKind}.`);
         const context = await browser.newContext({ locale: "en-US" });
@@ -645,7 +645,7 @@ async function main() {
 
   if (ai.model) await judgeWithAi(rows, ai, at, Number(values["ai-batch"]));
   const meta = { reports: new Set(queue.map(({ human: item }) => item.reportId)).size, source: ariaAtEndpoint, browser: `Run with ${browserName}; ARIA-AT ${at === "nvda" ? "NVDA results use Chrome" : "VoiceOver results mostly use Safari"}` };
-  const label = values.reader === "virtual" ? `${at}-virtual` : values.browser === "safari" ? `${at}-safari` : at;
+  const label = values.reader === "virtual" ? `${at}-virtual` : values.browser === "chromium" ? at : `${at}-${values.browser}`;
   const summary = await finish({ at, label, rows, meta, browserName, output: values.output });
   process.exitCode = summary.captured === 0 ? 2 : 0;
   // A full run must not score below the agreed thresholds; a run limited to some plans is not compared.

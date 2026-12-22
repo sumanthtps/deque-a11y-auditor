@@ -41,6 +41,11 @@ jobs:
           - os: macos-26
             reader: voiceover
             browser: safari
+          # Playwright's WebKit is not Safari, but shares its engine: if VoiceOver agrees with people as well
+          # here as in Safari, journeys can run in WebKit to match what Safari users hear.
+          - os: macos-26
+            reader: voiceover
+            browser: webkit
           - os: windows-2025
             reader: nvda
             browser: chromium
@@ -69,8 +74,8 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
-      - if: matrix.browser == 'chromium'
-        run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
+      - if: matrix.browser != 'safari'
+        run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} ${{ matrix.browser }}
       - if: runner.os != 'Linux'
         # The macOS runner sometimes refuses the first try at its system settings, so try three times.
         shell: bash
