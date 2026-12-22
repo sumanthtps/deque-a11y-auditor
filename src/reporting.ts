@@ -10,36 +10,73 @@ import { coverageMap, loadAgreement } from "./coverage-map.ts";
 import { guidedQuestion, guidedSummary, verdictOf } from "./guided.ts";
 import { setupLine } from "./screen-readers.ts";
 import type { Page } from "playwright";
-import type { Check, NavStep, Run, Step } from "./types.ts";
+import type { Check, NavStep, Run, RunEntry, SuggestedFix } from "./types.ts";
+import type { Comparison, FindingSummary } from "./compare.ts";
+import type { HistoryEntry } from "./history.ts";
+import type { Cue } from "./video.ts";
+import type { QuickNavLists } from "./quick-nav.ts";
 
-const escape = (value) => String(value ?? "—").replace(/[&<>"']/g, (char) => ({
+// Which run and which check a guided question belongs to, for the answers the page saves.
+type Where = (check: Check) => { run: number; index: number | undefined };
+type Steps = Map<number, NavStep>;
+
+// One page in the overview at the top of an auto report.
+export interface OverviewPage {
+  name: string;
+  title?: string | null;
+  result?: string;
+  failed: number;
+  review: number;
+  added?: number | null;
+  gone?: number | null;
+  behavior?: string[];
+}
+
+export interface Overview {
+  pages: OverviewPage[];
+  untested: { url: string; reason: string }[];
+  notes: string[];
+  compared: boolean;
+}
+
+export interface ReportOptions {
+  workbook?: string | null;
+  overview?: Overview | null;
+  history?: HistoryEntry[];
+  redact?: boolean;
+  comparison?: Comparison | null;
+}
+
+type RenderedRun = Awaited<ReturnType<typeof renderRun>>;
+
+const escape = (value: unknown) => String(value ?? "—").replace(/[&<>"']/g, (char) => (<Record<string, string>>{
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[char]);
-const json = (value) => escape(JSON.stringify(value, null, 2));
+const json = (value: unknown) => escape(JSON.stringify(value, null, 2));
 
-const resultNames = {
+const resultNames: Record<string, string> = {
   fail: "Failed", "runner-error": "Runner error", "needs-review": "Needs review", advisory: "Best practice", blocked: "Blocked",
   inconclusive: "Inconclusive", pass: "Passed", observed: "Recorded", "manual-required": "Test by hand", "not-tested": "Not tested",
   "scan-complete": "No failures found", "browser-only": "Browser only", incomplete: "Incomplete", waived: "Waived",
 };
 const ranks = ["fail", "runner-error", "needs-review", "blocked", "inconclusive", "advisory", "waived", "pass", "observed"];
 const severities = ["Critical", "Serious", "Moderate", "Minor"];
-const rank = (list, value) => (list.indexOf(value) + 1) || list.length + 1;
-const resultName = (result) => escape(resultNames[result] ?? result?.replaceAll("-", " ") ?? "Unknown");
-const badge = (result) => `<span class="badge ${escape(result)}">${resultName(result)}</span>`;
-const list = (items, tag = "ol") => `<${tag}>${items.map((item) => `<li>${escape(item)}</li>`).join("")}</${tag}>`;
+const rank = (list: string[], value: string | null | undefined) => (list.indexOf(value ?? "") + 1) || list.length + 1;
+const resultName = (result: string | undefined) => escape(resultNames[result ?? ""] ?? result?.replaceAll("-", " ") ?? "Unknown");
+const badge = (result: string | undefined) => `<span class="badge ${escape(result)}">${resultName(result)}</span>`;
+const list = (items: unknown[], tag = "ol") => `<${tag}>${items.map((item) => `<li>${escape(item)}</li>`).join("")}</${tag}>`;
 
 // A button that plays the run's video from the moment a step started.
-const watch = (step: NavStep) => step?.player && Number.isFinite(step.videoAt)
+const watch = (step: NavStep | undefined) => step?.player && typeof step.videoAt === "number" && Number.isFinite(step.videoAt)
   ? ` <button type="button" class="seek" data-player="${escape(step.player)}" data-at="${(step.videoAt / 1000).toFixed(2)}">Watch at ${shortClock(step.videoAt)}<span class="sr-only">, step ${escape(step.number)}</span></button>` : "";
 
-async function embed(source: string, path, alt) {
+async function embed(source: string, path: string, alt: string) {
   const bytes = await readScreenshot(source, path);
   return `<img decoding="async" alt="${escape(alt)}" src="data:image/png;base64,${bytes.toString("base64")}">`;
 }
 
-async function elementFigure(step: NavStep, source: string) {
-  const result = { pass: "passed", fail: "failed", observed: "recorded" }[step?.result] ?? step?.result?.replaceAll("-", " ");
+async function elementFigure(step: NavStep | undefined, source: string) {
+  const result = ({ pass: "passed", fail: "failed", observed: "recorded" } as Record<string, string>)[step?.result ?? ""] ?? step?.result?.replaceAll("-", " ");
   if (!step?.elementScreenshot) {
     const reason = step?.elementError ?? step?.screenshotError;
     return `<p class="no-image">${escape(reason ?? "No element image for this step.")}</p>`;
@@ -54,7 +91,7 @@ async function elementFigure(step: NavStep, source: string) {
   }
 }
 
-async function viewport(step: NavStep, source: string) {
+async function viewport(step: NavStep | undefined, source: string) {
   if (!step?.screenshot) return "";
   try {
     return `<figure class="viewport">${await embed(source, step.screenshot, `Browser viewport after step ${step.number}`)}<figcaption>Whole viewport at step ${escape(step.number)}</figcaption></figure>`;
@@ -64,20 +101,21 @@ async function viewport(step: NavStep, source: string) {
 }
 
 // Selectors are stored as JSON arrays. Show them the way a person would type them.
-function selectors(value) {
-  let parsed;
+function selectors(value: string | null | undefined): string[] {
+  if (!value) return [];
+  let parsed: unknown;
   try {
     parsed = JSON.parse(value);
   } catch {
     return value ? [value] : [];
   }
-  return Array.isArray(parsed) ? parsed.map((entry) => (Array.isArray(entry) ? entry.join(" >>> ") : String(entry))) : [String(parsed)];
+  return Array.isArray(parsed) ? parsed.map((entry: unknown) => (Array.isArray(entry) ? entry.join(" >>> ") : String(entry))) : [String(parsed)];
 }
 
 const axeAdvice = (check: Check) => String(check.summary ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
 
 let fixCount = 0;
-function fixBlock(fix, about = "") {
+function fixBlock(fix: SuggestedFix | null | undefined, about = "") {
   // Restricted evidence hides the code, so there is nothing to show or copy.
   if (!fix?.after || fix.after === "Restricted evidence") return "";
   const id = `fix-${++fixCount}`;
@@ -90,17 +128,17 @@ function fixBlock(fix, about = "") {
     <p class="where"><span>Change to</span> <button type="button" class="copy" data-copy="${id}" data-about="${escape(about)}">Copy the fix<span class="sr-only">${escape(forWhat)}</span></button></p><pre id="${id}" tabindex="0" role="region" aria-label="Suggested code${escape(forWhat)}">${escape(fix.after)}</pre></div>`;
 }
 
-const answerWords = { yes: "Yes", no: "No", "not-sure": "Not sure" };
-const verdictWords = { problem: "a problem to fix", "no-problem": "no problem", "not-sure": "not decided" };
+const answerWords: Record<string, string> = { yes: "Yes", no: "No", "not-sure": "Not sure" };
+const verdictWords: Record<string, string> = { problem: "a problem to fix", "no-problem": "no problem", "not-sure": "not decided" };
 
 // A guided check: a yes or no question for a finding that a person must decide, saved on the finding.
-function guidedBlock(check: Check, where) {
+function guidedBlock(check: Check, where: ReturnType<Where> | undefined) {
   const ask = guidedQuestion(check);
   if (!ask || !where) return "";
   const { run, index } = where;
   const name = `guided-${run}-${index}`;
   const saved = check.guided?.answer ? check.guided : null;
-  const said = saved ? `Answered ${answerWords[saved.answer] ?? saved.answer}${saved.answeredAt ? ` on ${saved.answeredAt.slice(0, 10)}` : ""}: ${verdictWords[verdictOf(saved.answer, saved.problemIf ?? ask.problemIf)]}.` : "Not answered yet.";
+  const said = saved?.answer ? `Answered ${answerWords[saved.answer] ?? saved.answer}${saved.answeredAt ? ` on ${saved.answeredAt.slice(0, 10)}` : ""}: ${verdictWords[verdictOf(saved.answer, saved.problemIf ?? ask.problemIf) ?? ""]}.` : "Not answered yet.";
   return `<fieldset class="guided" data-run="${run}" data-check="${index}" data-problem-if="${escape(ask.problemIf)}" data-question="${escape(ask.question)}">
     <legend>Guided check: ${escape(ask.question)}</legend>
     ${ask.hint ? `<p class="quiet">${escape(ask.hint)}</p>` : ""}
@@ -110,7 +148,7 @@ function guidedBlock(check: Check, where) {
   </fieldset>`;
 }
 
-async function renderInstance(check: Check, step: NavStep, source: string, shared, where) {
+async function renderInstance(check: Check, step: NavStep | undefined, source: string, shared: string[] | null, where: Where) {
   const targets = selectors(check.selector);
   const axe = check.foundBy === "axe-core";
   const [lead, ...details] = shared ? [] : axe ? axeAdvice(check) : [check.summary];
@@ -125,42 +163,57 @@ async function renderInstance(check: Check, step: NavStep, source: string, share
       ${check.frame ? `<p class="where"><span>Embedded frame</span> <code>${escape(check.frame)}</code></p>` : ""}
       ${check.waived ? `<p class="where"><span>Waived</span> ${escape(check.waived.reason)}${check.waived.owner ? ` (${escape(check.waived.owner)})` : ""}${check.waived.expires ? `, until ${escape(check.waived.expires)}` : ""}. It was ${escape(String(check.waived.was).replaceAll("-", " "))}.</p>` : ""}
       ${check.expiredWaiver ? `<p class="where"><span>Waiver ended</span> ${escape(check.expiredWaiver.reason)}, ended ${escape(check.expiredWaiver.expires)}.</p>` : ""}
-      ${check.component ? `<p class="where"><span>Part of</span> ${escape(check.component)}${check.pages?.length > 1 ? `, shared by ${check.pages.length} pages: fix it once` : ""}</p>` : ""}
+      ${check.component ? `<p class="where"><span>Part of</span> ${escape(check.component)}${(check.pages?.length ?? 0) > 1 ? `, shared by ${check.pages?.length} pages: fix it once` : ""}</p>` : ""}
       ${fixBlock(check.suggestedFix, [check.id, targets[0]].filter(Boolean).join(" on "))}
       ${guidedBlock(check, where?.(check))}
-      ${check.computed?.role ? `<p class="where"><span>Exposed as</span> <code>${escape(check.computed.name || "no name")}, ${escape(check.computed.role)}</code> (computed by the browser, not captured speech)</p>` : ""}
+      ${computedOf(check)?.role ? `<p class="where"><span>Exposed as</span> <code>${escape(computedOf(check)?.name || "no name")}, ${escape(computedOf(check)?.role)}</code> (computed by the browser, not captured speech)</p>` : ""}
       ${check.sourceCode || step?.screenshot ? `<details><summary>Source${step?.screenshot ? " and whole page" : ""}, step ${escape(check.step)}</summary>${check.sourceCode ? `<pre tabindex="0" role="region" aria-label="Source at step ${escape(check.step)}">${escape(check.sourceCode)}</pre>` : ""}${await viewport(step, source)}</details>` : ""}
     </div>
   </li>`;
 }
 
-async function renderRule(checks: Check[], steps: NavStep[], source: string, where) {
+// The name and role the browser computed for the element, when a check recorded them.
+const computedOf = (check: Check) => check.computed as { name?: string; role?: string } | null | undefined;
+
+async function renderRule(checks: Check[], steps: Steps, source: string, where: Where) {
   const [first] = checks;
-  const { rule } = first;
+  const rule = first.rule ?? { id: first.id };
   // Advice that is identical for every element is shown once.
   const shared = first.foundBy === "axe-core" && checks.every((check: Check) => check.summary === first.summary) ? axeAdvice(first) : null;
-  const items = await Promise.all(checks.map((check: Check) => renderInstance(check, steps.get(check.step), source, shared, where)));
-  const link = /^https?:/.test(rule.url ?? "") ? `<a href="${escape(rule.url)}">About this requirement<span class="sr-only">: ${escape(rule.help)}</span></a>` : "";
+  const items = await Promise.all(checks.map((check: Check) => renderInstance(check, steps.get(Number(check.step)), source, shared, where)));
+  const ruleUrl = typeof rule.url === "string" ? rule.url : "";
+  const link = /^https?:/.test(ruleUrl) ? `<a href="${escape(ruleUrl)}">About this requirement<span class="sr-only">: ${escape(rule.help)}</span></a>` : "";
   return `<article class="rule">
     <header><h4>${escape(rule.help)}</h4>
       <p class="tags">${rule.severity ? `<span class="severity ${escape(rule.severity)}">${escape(rule.severity)}</span>` : ""}<span>${checks.length} ${checks.length === 1 ? "place" : "places"}</span><code>${escape(first.id)}</code>${link}</p></header>
-    ${first.fix ? `<div class="guidance"><div><h5>How to fix</h5>${list(first.fix)}</div><div><h5>Check with a screen reader</h5>${list(first.verify ?? [], "ul")}</div></div>` : ""}
+    ${first.fix ? `<div class="guidance"><div><h5>How to fix</h5>${list(asList(first.fix))}</div><div><h5>Check with a screen reader</h5>${list(asList(first.verify), "ul")}</div></div>` : ""}
     ${shared?.length ? `<div class="guidance"><div><h5>${escape(shared[0])}</h5>${list(shared.slice(1), "ul")}</div></div>` : ""}
     <ol class="instances">${items.slice(0, 3).join("")}</ol>
     ${items.length > 3 ? `<details class="more"><summary>Show ${items.length - 3} more of the same</summary><ol class="instances" start="4">${items.slice(3).join("")}</ol></details>` : ""}
   </article>`;
 }
 
-function bucket(items, key: string) {
-  const groups = new Map();
+// Fix and verify steps are a list in each rule, or one sentence in older evidence.
+const asList = (value: unknown): unknown[] => (Array.isArray(value) ? value : value == null ? [] : [value]);
+
+function bucket<T, K>(items: T[], key: (item: T) => K): [K, T[]][] {
+  const groups = new Map<K, T[]>();
   for (const item of items) groups.set(key(item), [...groups.get(key(item)) ?? [], item]);
   return [...groups];
 }
 const worst = (checks: Check[]) => Math.min(...checks.map((check: Check) => rank(ranks, check.result) * 10 + rank(severities, check.rule?.severity)));
 
-async function renderFindings(findings, steps: NavStep[], source: string, prefix, where) {
+// One entry of a run's table of contents.
+interface ContentsItem {
+  anchor: string;
+  title: string;
+  count: number;
+  result?: string;
+}
+
+async function renderFindings(findings: Check[], steps: Steps, source: string, prefix: string, where: Where) {
   const groups = bucket(findings, (check: Check) => check.checkpoint ?? "other").sort(([, a], [, b]) => worst(a) - worst(b));
-  const contents = [];
+  const contents: ContentsItem[] = [];
   const sections = await Promise.all(groups.map(async ([id, checks], index) => {
     const title = id === "other" ? "Other accessibility rules" : `${id} ${speechCheckpoints[id]?.title ?? ""}`;
     const anchor = `${prefix}-group-${index + 1}`;
@@ -173,14 +226,14 @@ async function renderFindings(findings, steps: NavStep[], source: string, prefix
   return { contents, html: sections.join("\n") };
 }
 
-function plain(value) {
+function plain(value: unknown): string {
   if (value == null || value === "") return "None";
   if (Array.isArray(value)) return value.length ? value.map(plain).join(" / ") : "None";
   if (typeof value === "object") return Object.entries(value).map(([key, entry]) => `${key}: ${plain(entry)}`).join("; ");
   return String(value);
 }
 
-function renderCheck(check: Check, titles) {
+function renderCheck(check: Check, titles: Map<string, string>) {
   const { id, result, step: _step, key: _key, ...details } = check;
   const rows = [
     ["Expected", details.expected], ["Found", details.actual], ["Heard", details.announcements?.length ? details.announcements : undefined],
@@ -191,8 +244,8 @@ function renderCheck(check: Check, titles) {
     <details><summary>Raw evidence<span class="sr-only"> for ${escape(id)}, step ${escape(check.step)}</span></summary><pre tabindex="0" role="region" aria-label="Raw evidence for ${escape(id)}, step ${escape(check.step)}">${json(details)}</pre></details></div>`;
 }
 
-async function renderStep(step: NavStep, checks: Check[], source: string, titles) {
-  const open = ["fail", "runner-error"].includes(step.result);
+async function renderStep(step: NavStep, checks: Check[], source: string, titles: Map<string, string>) {
+  const open = step.result === "fail" || step.result === "runner-error";
   return `<li class="step ${escape(step.result)}" data-result="${escape(step.result)}">
     ${await elementFigure(step, source)}
     <div class="facts">
@@ -204,16 +257,16 @@ async function renderStep(step: NavStep, checks: Check[], source: string, titles
   </li>`;
 }
 
-async function renderStop(step: NavStep, check: Check, source: string) {
+async function renderStop(step: NavStep, check: Check | undefined, source: string) {
   return `<li class="stop observed" data-result="observed">${await elementFigure(step, source)}<p><strong>${escape(step.key)}</strong> <code>${escape(step.after ?? "")}</code></p>
     ${check?.accessibleSnapshot ? `<p class="quiet">${escape(check.accessibleSnapshot.split("\n")[0].replace(/^- /, ""))}</p>` : ""}</li>`;
 }
 
 // The summary at the top of each run: each tested checkpoint's result, and the findings by result and severity.
-function scoreCards(run: Run, findings, label = "Summary") {
+function scoreCards(run: Run, findings: Check[], label = "Summary") {
   const tested = (run.checkpoints ?? []).filter(({ result }) => !["not-tested", "manual-required"].includes(result));
-  const byResult = ["fail", "needs-review", "advisory"].map((result) => [result, findings.filter((check: Check) => check.result === result).length]).filter(([, count]) => count);
-  const bySeverity = ["Critical", "Serious", "Moderate", "Minor"].map((level) => [level, findings.filter((check: Check) => check.rule?.severity === level).length]).filter(([, count]) => count);
+  const byResult = ["fail", "needs-review", "advisory"].map((result): [string, number] => [result, findings.filter((check: Check) => check.result === result).length]).filter(([, count]) => count);
+  const bySeverity = ["Critical", "Serious", "Moderate", "Minor"].map((level): [string, number] => [level, findings.filter((check: Check) => check.rule?.severity === level).length]).filter(([, count]) => count);
   if (!tested.length && !byResult.length) return "";
   const passed = tested.filter(({ result }) => result === "pass").length;
   return `<section class="scores" aria-label="${escape(label)}"><div class="score-main"><p class="big">${passed} of ${tested.length}</p><p>tested checkpoints passed</p></div>
@@ -223,16 +276,16 @@ function scoreCards(run: Run, findings, label = "Summary") {
 
 // The run's video, with captions of what the reader said and a chapter for each step. The video file
 // stays beside the report; captions are embedded, so they work wherever the video plays.
-function videoSection(run: Run, source: string, prefix, outputDir) {
+function videoSection(run: Run, source: string, prefix: string, outputDir: string) {
   const video = run.video;
   if (!video?.file) return "";
   const near = (file: string) => relative(outputDir, resolve(dirname(source), file)).split(sep).join("/");
   const file = near(video.file);
-  const vtt = (cues) => `data:text/vtt;base64,${Buffer.from(webVtt(cues)).toString("base64")}`;
-  const seek = (at) => `<button type="button" class="seek" data-player="${prefix}-player" data-at="${(at / 1000).toFixed(2)}">${shortClock(at)}</button>`;
+  const vtt = (cues: Cue[]) => `data:text/vtt;base64,${Buffer.from(webVtt(cues)).toString("base64")}`;
+  const seek = (at: number) => `<button type="button" class="seek" data-player="${prefix}-player" data-at="${(at / 1000).toFixed(2)}">${shortClock(at)}</button>`;
   // A journey pairs each step with what was heard; a scan lists its phases with what was found in each.
-  const moments = video.byStep === false
-    ? [...(video.chapters ?? []).map((cue) => ({ ...cue, chapter: true })), ...(video.captions ?? [])].sort((a, b) => a.start - b.start || Number(b.chapter ?? false) - Number(a.chapter ?? false))
+  const moments: (Cue & { chapter?: boolean; caption?: string })[] = video.byStep === false
+    ? [...(video.chapters ?? []).map((cue): Cue & { chapter?: boolean } => ({ ...cue, chapter: true })), ...(video.captions ?? [])].sort((a, b) => a.start - b.start || Number(b.chapter ?? false) - Number(a.chapter ?? false))
     : (video.chapters ?? []).map((cue, number) => ({ ...cue, caption: video.captions?.[number]?.text }));
   const items = moments.slice(0, 400).map((cue) => `<li${cue.chapter ? ' class="phase"' : ""}>${seek(cue.start)} <span>${cue.chapter ? `<strong>${escape(cue.text)}</strong>` : escape(cue.text)}</span>${cue.caption ? `<span class="quiet"> ${escape(cue.caption)}</span>` : ""}</li>`).join("");
   const megabytes = (video.bytes / 1048576).toFixed(1);
@@ -247,12 +300,12 @@ function videoSection(run: Run, source: string, prefix, outputDir) {
     ${items ? `<details open><summary>What happens in the video (${moments.length})</summary><ol class="transcript">${items}</ol></details>` : ""}</section>`;
 }
 
-async function renderRun({ run, source }, index: number, history = [], outputDir = ".") {
+async function renderRun({ run, source }: RunEntry, index: number, history: HistoryEntry[] = [], outputDir = ".") {
   const prefix = `run-${index + 1}`;
   const player = run.video?.file ? `${prefix}-player` : null;
   const navigation = (run.navigation ?? []).map((step: NavStep) => (player && Number.isFinite(step.videoAt) ? { ...step, player } : step));
   const checks = run.checks ?? [];
-  const steps = new Map(navigation.map((step: NavStep) => [step.number, step]));
+  const steps: Steps = new Map(navigation.map((step: NavStep) => [step.number, step]));
   const titles = new Map((run.checkpoints ?? []).map(({ id, title }) => [id, title]));
   // Discovery findings carry their rule. Journey checks belong to a step.
   const findings = checks.filter((check: Check) => check.rule);
@@ -262,10 +315,10 @@ async function renderRun({ run, source }, index: number, history = [], outputDir
   const stops = others.filter((step: NavStep) => step.result === "observed");
   const journey = others.filter((step: NavStep) => step.result !== "observed");
   const checksAt = (step: NavStep) => checks.filter((check: Check) => check.step === step.number && !check.rule);
-  const pending = checks.filter((check: Check) => !check.rule && !steps.has(check.step));
+  const pending = checks.filter((check: Check) => !check.rule && !steps.has(Number(check.step)));
   const trend = trendChart(historyFor(history, run));
-  const lists = run.quickNav && typeof run.quickNav === "object" ? run.quickNav : null;
-  const listTable = (caption, rows, headers) => rows.length ? `<details><summary>${escape(caption)} (${rows.length})</summary><table><caption>${escape(caption)}</caption><thead><tr>${headers.map((name) => `<th scope="col">${escape(name)}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 200).map((row) => `<tr>${row.map((cell) => `<td>${escape(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table></details>` : `<p>${escape(caption)}: none.</p>`;
+  const lists = run.quickNav && typeof run.quickNav === "object" ? run.quickNav as QuickNavLists : null;
+  const listTable = (caption: string, rows: unknown[][], headers: string[]) => rows.length ? `<details><summary>${escape(caption)} (${rows.length})</summary><table><caption>${escape(caption)}</caption><thead><tr>${headers.map((name) => `<th scope="col">${escape(name)}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, 200).map((row) => `<tr>${row.map((cell) => `<td>${escape(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table></details>` : `<p>${escape(caption)}: none.</p>`;
   const quickNav = lists ? `<section class="group" id="${prefix}-lists"><h3 tabindex="-1">Screen reader lists</h3><p class="quiet">What VoiceOver's rotor and NVDA's elements list show for this page, out of context.</p>
     ${listTable("Headings", lists.headings.map((item) => [`Level ${item.level}`, item.text || "(empty)"]), ["Level", "Text"])}
     ${listTable("Links", lists.links.map((item) => [item.text || "(no name)", item.href ?? ""]), ["Name", "Goes to"])}
@@ -281,7 +334,7 @@ async function renderRun({ run, source }, index: number, history = [], outputDir
       return "";
     }
   }))).join("");
-  const positions = new Map(checks.map((check: Check, position) => [check, position]));
+  const positions = new Map(checks.map((check: Check, position): [Check, number] => [check, position]));
   const { contents, html } = await renderFindings(findings, steps, source, prefix, (check: Check) => ({ run: index, index: positions.get(check) }));
   if (trend) contents.unshift({ anchor: `${prefix}-trend`, title: "Trend", count: historyFor(history, run).length });
   const journeyHtml = (await Promise.all(journey.map((step: NavStep) => renderStep(step, checksAt(step), source, titles)))).join("");
@@ -289,12 +342,13 @@ async function renderRun({ run, source }, index: number, history = [], outputDir
   const coverage = run.checkpoints ?? [];
   const manual = coverage.filter(({ result }) => ["manual-required", "not-tested"].includes(result)).length;
   const videoHtml = videoSection(run, source, prefix, outputDir);
-  if (videoHtml) contents.push({ anchor: `${prefix}-video`, title: "Video of the run", count: run.video.chapters?.length ?? 0 });
+  if (videoHtml) contents.push({ anchor: `${prefix}-video`, title: "Video of the run", count: run.video?.chapters?.length ?? 0 });
   if (journey.length) contents.push({ anchor: `${prefix}-journey`, title: "Keyboard journey", count: journey.length });
   if (stops.length) contents.push({ anchor: `${prefix}-stops`, title: "Keyboard path", count: stops.length });
   if (maps.length) contents.push({ anchor: `${prefix}-map`, title: "Focus order map", count: maps.length });
   if (lists) contents.push({ anchor: `${prefix}-lists`, title: "Screen reader lists", count: lists.headings.length + lists.links.length + lists.fields.length + lists.landmarks.length });
-  if (run.heard?.length) contents.push({ anchor: `${prefix}-heard`, title: `Order read by ${run.screenReader === "nvda" ? "NVDA" : "VoiceOver"}`, count: run.heard.length });
+  const heard = Array.isArray(run.heard) ? run.heard as { text: string; jump?: boolean }[] : [];
+  if (heard.length) contents.push({ anchor: `${prefix}-heard`, title: `Order read by ${run.screenReader === "nvda" ? "NVDA" : "VoiceOver"}`, count: heard.length });
   contents.push({ anchor: `${prefix}-coverage`, title: "Checkpoint coverage", count: coverage.length });
   // Runs of one journey share a title, so the landmark name carries the run number too.
   const body = `<section class="run" id="${prefix}" aria-label="${escape(run.case)}, run ${index + 1}">
@@ -311,14 +365,14 @@ async function renderRun({ run, source }, index: number, history = [], outputDir
     ${journey.length ? `<section class="group" id="${prefix}-journey"><h3 tabindex="-1">Keyboard journey</h3><ol class="journey">${journeyHtml}</ol></section>` : ""}
     ${stops.length ? `<section class="group" id="${prefix}-stops"><h3 tabindex="-1">Keyboard path</h3><p class="quiet">Each Tab stop in order. These are recorded, not judged.</p><ol class="stops">${stopsHtml}</ol></section>` : ""}
     ${mapsHtml ? `<section class="group" id="${prefix}-map"><h3 tabindex="-1">Focus order map</h3><p class="quiet">The whole page with every focused element framed and numbered. A new map starts when the page or an open dialog changes.${run.vision?.model ? ` The vision check (${escape(run.vision.model)}) looked at ${escape(run.vision.steps)} steps; its findings are advisory.` : run.vision?.skipped ? ` The vision check was skipped: ${escape(run.vision.skipped)}` : ""}</p>${mapsHtml}</section>` : ""}
-    ${run.heard?.length ? `<section class="group" id="${prefix}-heard"><h3 tabindex="-1">Order read by ${run.screenReader === "nvda" ? "NVDA" : "VoiceOver"}</h3><p class="quiet">Every item in the order it was spoken. Items marked Jump sit above or before the previous item on the page.</p><ol class="heard">${run.heard.map(({ text, jump }) => `<li>${jump ? `${badge("needs-review").replace(">Needs review<", ">Jump<")} ` : ""}${escape(text)}</li>`).join("")}</ol></section>` : ""}
+    ${heard.length ? `<section class="group" id="${prefix}-heard"><h3 tabindex="-1">Order read by ${run.screenReader === "nvda" ? "NVDA" : "VoiceOver"}</h3><p class="quiet">Every item in the order it was spoken. Items marked Jump sit above or before the previous item on the page.</p><ol class="heard">${heard.map(({ text, jump }) => `<li>${jump ? `${badge("needs-review").replace(">Needs review<", ">Jump<")} ` : ""}${escape(text)}</li>`).join("")}</ol></section>` : ""}
     ${!findings.length && !navigation.length ? "<p>No steps were recorded.</p>" : ""}
     ${pending.length ? `<section class="group"><h3>Checks that did not run</h3>${pending.map((check: Check) => renderCheck(check, titles)).join("")}</section>` : ""}
     <section class="group" id="${prefix}-coverage"><h3 tabindex="-1">Checkpoint coverage</h3>
       ${manual ? `<p><strong>${manual} of ${coverage.length}</strong> checkpoints have no result yet. That is not a pass. They still need a person.</p>` : ""}
       ${run.coverage ? `<p>${escape(run.coverage)}</p>` : ""}
       ${coverage.length ? `<details><summary>All checkpoints (${coverage.length})</summary><table><caption>Checkpoint results</caption><thead><tr><th scope="col">Checkpoint</th><th scope="col">Result</th><th scope="col">Checks</th></tr></thead><tbody>${coverage.map(({ id, title, result, checks: total }) => `<tr><th scope="row">${escape(id)} ${escape(title)}</th><td>${badge(result)}</td><td>${escape(total)}</td></tr>`).join("")}</tbody></table></details>` : ""}
-      ${run.review?.length ? `<details><summary>Other items to review (${run.review.length})</summary><ul>${run.review.map(({ id, help, count, targets }) => `<li><strong>${escape(id)}</strong> ${escape(help)} (${escape(count)})${targets?.length ? `<pre tabindex="0" role="region" aria-label="Details for ${escape(id)}">${json(targets)}</pre>` : ""}</li>`).join("")}</ul></details>` : ""}
+      ${run.review?.length ? `<details><summary>Other items to review (${run.review.length})</summary><ul>${run.review.map(({ id, help, count, targets }) => `<li><strong>${escape(id)}</strong> ${escape(help)} (${escape(count)})${Array.isArray(targets) && targets.length ? `<pre tabindex="0" role="region" aria-label="Details for ${escape(id)}">${json(targets)}</pre>` : ""}</li>`).join("")}</ul></details>` : ""}
     </section>
   </section>`;
   return { body, contents, prefix, results: [...findings.map(({ result }) => result), ...others.map(({ result }) => result)] };
@@ -514,31 +568,31 @@ document.querySelector('#export-print').addEventListener('click', () => {
 });
 `;
 
-function renderOverview({ pages, untested, notes, compared }, runs: Run[]) {
-  const anchor = (name) => runs[pages.findIndex((page: Page) => page.name === name)]?.prefix;
-  const section = (title: string, items, intro = "") => (items.length ? `<h3>${title}</h3>${intro}${list(items, "ul")}` : "");
+function renderOverview({ pages, untested, notes, compared }: Overview, runs: RenderedRun[]) {
+  const anchor = (name: string) => runs[pages.findIndex((page) => page.name === name)]?.prefix;
+  const section = (title: string, items: string[], intro = "") => (items.length ? `<h3>${title}</h3>${intro}${list(items, "ul")}` : "");
   const behavior = pages.flatMap(({ name, behavior: changes = [] }) => changes.map((change) => `${name}: ${change}`));
   return `<section class="run" aria-labelledby="overview-title"><header class="run-head"><h2 id="overview-title">Overview</h2>
     <p class="meta">${pages.length} pages tested. ${untested.length} pages found but not tested.</p></header>
     <table><caption>Pages tested</caption><thead><tr><th scope="col">Page</th><th scope="col">Result</th><th scope="col">Failed</th><th scope="col">To review</th>${compared ? '<th scope="col">New</th><th scope="col">No longer found</th>' : ""}</tr></thead>
-    <tbody>${pages.map((page: Page) => `<tr><th scope="row"><a href="#${anchor(page.name)}">${escape(page.name)}</a>${page.title ? ` <span class="quiet">${escape(page.title)}</span>` : ""}</th><td>${badge(page.result)}</td><td>${page.failed}</td><td>${page.review}</td>${compared ? `<td>${page.added ?? "—"}</td><td>${page.gone ?? "—"}</td>` : ""}</tr>`).join("")}</tbody></table>
+    <tbody>${pages.map((page) => `<tr><th scope="row"><a href="#${anchor(page.name)}">${escape(page.name)}</a>${page.title ? ` <span class="quiet">${escape(page.title)}</span>` : ""}</th><td>${badge(page.result)}</td><td>${page.failed}</td><td>${page.review}</td>${compared ? `<td>${page.added ?? "—"}</td><td>${page.gone ?? "—"}</td>` : ""}</tr>`).join("")}</tbody></table>
     ${section("Changes since you approved the behavior", behavior, "<p>Check each one. If it is intended, approve the new behavior.</p>")}
     ${section("Notes", notes)}
     ${untested.length ? `<details><summary>Pages not tested (${untested.length})</summary>${list(untested.map(({ url, reason }) => `${url}: ${reason}`), "ul")}</details>` : ""}
   </section>`;
 }
 
-const guidedWords = ({ asked, answered, problems }) => `${answered} of ${asked} answered, ${problems} found a problem.`;
+const guidedWords = ({ asked, answered, problems }: { asked: number; answered: number; problems: number }) => `${answered} of ${asked} answered, ${problems} found a problem.`;
 
-const statusWords = {
+const statusWords: Record<string, string> = {
   compared: "Compared", "not-comparable": "Not compared: a run did not finish", "only-baseline": "Only in the baseline", "only-current": "Only in this run",
 };
 
 // The comparison with an earlier run: counts for each journey, and the lists of what is new and what was fixed.
-function renderComparison(comparison) {
+function renderComparison(comparison: Comparison) {
   const { counts, journeys } = comparison;
-  const findingList = (items) => `<ul>${items.slice(0, 300).map((item) => `<li>${badge(item.result)} <strong>${escape(item.id)}</strong> ${escape(item.summary ?? "")}${item.selector && item.selector !== "Restricted evidence" ? ` <code>${escape(selectors(item.selector).join(" "))}</code>` : ""}${item.page ? ` <span class="quiet">${escape(item.page)}</span>` : ""}${item.was ? ` <span class="quiet">(was ${escape(resultNames[item.was] ?? item.was)})</span>` : ""}</li>`).join("")}</ul>${items.length > 300 ? `<p class="quiet">And ${items.length - 300} more, in compare.json.</p>` : ""}`;
-  const all = (name) => journeys.flatMap((journey) => journey[name]);
+  const findingList = (items: FindingSummary[]) => `<ul>${items.slice(0, 300).map((item) => `<li>${badge(item.result)} <strong>${escape(item.id)}</strong> ${escape(item.summary ?? "")}${item.selector && item.selector !== "Restricted evidence" ? ` <code>${escape(selectors(item.selector).join(" "))}</code>` : ""}${item.page ? ` <span class="quiet">${escape(item.page)}</span>` : ""}${item.was ? ` <span class="quiet">(was ${escape(resultNames[item.was] ?? item.was)})</span>` : ""}</li>`).join("")}</ul>${items.length > 300 ? `<p class="quiet">And ${items.length - 300} more, in compare.json.</p>` : ""}`;
+  const all = (name: "new" | "fixed" | "open") => journeys.flatMap((journey) => journey[name]);
   return `<section class="run" id="comparison" aria-labelledby="comparison-title"><header class="run-head"><h2 id="comparison-title" tabindex="-1">Compared with the baseline</h2>
     <p class="meta">${counts.new} new, ${counts.fixed} fixed and ${counts.open} still open, across ${counts.compared} ${counts.compared === 1 ? "journey" : "journeys"} found in both runs. New findings carry a New badge below.</p></header>
     <table><caption>Findings compared with the baseline</caption><thead><tr><th scope="col">Page or journey</th><th scope="col">Reader</th><th scope="col">New</th><th scope="col">Fixed</th><th scope="col">Still open</th><th scope="col">Comparison</th></tr></thead>
@@ -550,7 +604,7 @@ function renderComparison(comparison) {
   </section>`;
 }
 
-export async function writeHtmlReport(output: string, entries, title = "Accessibility audit", { workbook, overview, history = [], redact = false, comparison = null } = {}) {
+export async function writeHtmlReport(output: string, entries: RunEntry[], title = "Accessibility audit", { workbook, overview, history = [], redact = false, comparison = null }: ReportOptions = {}) {
   // A run audited with --redact-screenshots stays redacted in every report built from it later.
   redact = Boolean(redact) || entries.some(({ run }) => run?.screenshotsRedacted);
   setRedaction(redact);
@@ -564,24 +618,24 @@ export async function writeHtmlReport(output: string, entries, title = "Accessib
 // What the auditor can and cannot decide, for every WCAG 2.2 A and AA criterion.
 async function coverageSection() {
   const map = coverageMap(await loadAgreement());
-  const names = { full: "Fully automated", partial: "Partly automated", judgment: "Needs judgment" };
-  const count = (coverage) => map.filter((entry) => entry.coverage === coverage).length;
+  const names: Record<string, string> = { full: "Fully automated", partial: "Partly automated", judgment: "Needs judgment" };
+  const count = (coverage: string) => map.filter((entry) => entry.coverage === coverage).length;
   return `<section class="run" id="coverage-map" aria-labelledby="coverage-map-title"><header class="run-head"><h2 id="coverage-map-title" tabindex="-1">What this audit covers</h2>
     <p class="meta">Of the ${map.length} WCAG 2.2 A and AA criteria, ${count("full")} are fully automated, ${count("partial")} partly automated, and ${count("judgment")} need a person's judgment. A criterion with no finding here is not a pass unless it is fully automated.</p></header>
     <details><summary>All ${map.length} criteria</summary><table><caption>Coverage of WCAG 2.2 A and AA</caption><thead><tr><th scope="col">Criterion</th><th scope="col">Coverage</th><th scope="col">How</th><th scope="col">AI check</th></tr></thead>
-    <tbody>${map.map((entry) => `<tr><th scope="row">${escape(entry.id)} ${escape(entry.title)} (${escape(entry.level)})</th><td>${escape(names[entry.coverage])}</td><td>${escape(entry.how)}</td><td>${entry.ai.map((check: Check) => escape(`${check.rule}: ${check.agreement === null ? "not measured yet" : `${Math.round(check.agreement * 100)}% agreement`}, ${check.status}`)).join("<br>") || "none"}</td></tr>`).join("")}</tbody></table></details></section>`;
+    <tbody>${map.map((entry) => `<tr><th scope="row">${escape(entry.id)} ${escape(entry.title)} (${escape(entry.level)})</th><td>${escape(names[entry.coverage])}</td><td>${escape(entry.how)}</td><td>${entry.ai.map((check) => escape(`${check.rule}: ${check.agreement === null ? "not measured yet" : `${Math.round(check.agreement * 100)}% agreement`}, ${check.status}`)).join("<br>") || "none"}</td></tr>`).join("")}</tbody></table></details></section>`;
 }
 
-async function writeReport(output: string, entries, title: string, { workbook, overview, history, redact, comparison }) {
-  const runs = await Promise.all(entries.map((entry: string, index: number) => renderRun(entry, index, history, dirname(resolve(output)))));
+async function writeReport(output: string, entries: RunEntry[], title: string, { workbook, overview, history, redact, comparison }: ReportOptions) {
+  const runs = await Promise.all(entries.map((entry, index: number) => renderRun(entry, index, history, dirname(resolve(output)))));
   const coverage = await coverageSection();
   const evidence = entries.map(({ run }) => run);
   const excel = workbook ? (await readFile(workbook)).toString("base64") : null;
   const bundle = workbook ? (await evidenceBundle(entries)).toString("base64") : null;
   const results = runs.flatMap((run) => run.results);
   const guided = guidedSummary(evidence);
-  const kinds = [...new Set(results)].sort((a, b) => rank(ranks, a) - rank(ranks, b));
-  const filter = (value, name, total) => `<button type="button" data-filter="${escape(value)}" aria-pressed="${value === "all"}"><span>${name}</span> <span>${total}</span></button>`;
+  const kinds = [...new Set(results.filter((result): result is string => Boolean(result)))].sort((a, b) => rank(ranks, a) - rank(ranks, b));
+  const filter = (value: string, name: string, total: number) => `<button type="button" data-filter="${escape(value)}" aria-pressed="${value === "all"}"><span>${name}</span> <span>${total}</span></button>`;
   const compared = comparison ? '<h2>Comparison</h2><ul class="contents"><li><a href="#comparison"><span>Compared with the baseline</span> <span>' + (comparison.counts.new + comparison.counts.fixed) + "</span></a></li></ul>" : "";
   const contents = compared + runs.map(({ contents: items, prefix }, index) => `${runs.length > 1 ? `<h2><a href="#${prefix}">${escape(entries[index].run.case)}</a></h2>` : "<h2>Contents</h2>"}
     <ul class="contents">${items.map(({ anchor, title: name, count }) => `<li><a href="#${anchor}"><span>${escape(name)}</span> <span>${count}</span></a></li>`).join("")}</ul>`).join("")

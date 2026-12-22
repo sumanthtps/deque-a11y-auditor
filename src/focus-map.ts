@@ -3,6 +3,26 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { decodePng, encodePng } from "./png.ts";
+import type { Image, Rect, Rgb } from "./png.ts";
+import type { Box } from "./types.ts";
+
+// One numbered stop on a focus map, in image pixels.
+export interface MapPoint {
+  number: number;
+  box?: Box | null;
+  jump?: boolean;
+}
+
+export type FocusMapRecorder = ReturnType<typeof focusMapRecorder>;
+
+interface Segment {
+  key: string | null;
+  url?: string;
+  dialog: string | null;
+  image: Image | null;
+  steps: number[];
+}
+type Point = { x: number; y: number };
 import { segmentKey, stepContext } from "./sequence.ts";
 import { screenshotMasks, screenshotStyle } from "./evidence.ts";
 import type { BrowserContext, Page } from "playwright";
@@ -10,35 +30,35 @@ import type { Check, NavStep, Run, Step, StepContext } from "./types.ts";
 import { messageOf } from "./files.ts";
 
 // 3x5 digits, one row per string.
-const digits = {
+const digits: Record<string, string[]> = {
   0: ["111", "101", "101", "101", "111"], 1: ["010", "110", "010", "010", "111"], 2: ["111", "001", "111", "100", "111"],
   3: ["111", "001", "111", "001", "111"], 4: ["101", "101", "111", "001", "001"], 5: ["111", "100", "111", "001", "111"],
   6: ["111", "100", "111", "101", "111"], 7: ["111", "001", "010", "010", "010"], 8: ["111", "101", "111", "101", "111"],
   9: ["111", "101", "111", "001", "111"],
 };
-const white = [255, 255, 255];
-export const mapColors = { frame: [37, 99, 190], arrow: [214, 60, 0], badge: [20, 20, 20], jump: [208, 28, 28] };
+const white: Rgb = [255, 255, 255];
+export const mapColors: Record<"frame" | "arrow" | "badge" | "jump", Rgb> = { frame: [37, 99, 190], arrow: [214, 60, 0], badge: [20, 20, 20], jump: [208, 28, 28] };
 
-function dot({ width, height, pixels }, x, y, color) {
+function dot({ width, height, pixels }: Image, x: number, y: number, color: Rgb) {
   x = Math.round(x);
   y = Math.round(y);
   if (x >= 0 && y >= 0 && x < width && y < height) pixels.set(color, (y * width + x) * 3);
 }
 
-export function fillRect(image: HTMLElement, { x, y, width, height }, color) {
+export function fillRect(image: Image, { x, y, width, height }: Rect, color: Rgb) {
   for (let row = Math.max(0, y); row < Math.min(image.height, y + height); row++) {
     for (let column = Math.max(0, x); column < Math.min(image.width, x + width); column++) dot(image, column, row, color);
   }
 }
 
-export function strokeRect(image: HTMLElement, { x, y, width, height }, color, thickness = 3) {
+export function strokeRect(image: Image, { x, y, width, height }: Rect, color: Rgb, thickness = 3) {
   fillRect(image, { x, y, width, height: thickness }, color);
   fillRect(image, { x, y: y + height - thickness, width, height: thickness }, color);
   fillRect(image, { x, y, width: thickness, height }, color);
   fillRect(image, { x: x + width - thickness, y, width: thickness, height }, color);
 }
 
-export function line(image: HTMLElement, from, to, color, thickness = 3) {
+export function line(image: Image, from: Point, to: Point, color: Rgb, thickness = 3) {
   const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y)));
   const half = Math.floor(thickness / 2);
   for (let index = 0; index <= steps; index++) {
@@ -48,7 +68,7 @@ export function line(image: HTMLElement, from, to, color, thickness = 3) {
   }
 }
 
-export function arrow(image: HTMLElement, from, to, color, thickness = 3) {
+export function arrow(image: Image, from: Point, to: Point, color: Rgb, thickness = 3) {
   line(image, from, to, color, thickness);
   const angle = Math.atan2(to.y - from.y, to.x - from.x);
   for (const side of [-0.5, 0.5]) {
@@ -57,7 +77,7 @@ export function arrow(image: HTMLElement, from, to, color, thickness = 3) {
 }
 
 // A dark box with the number in white, scale pixels per font dot.
-export function badge(image: HTMLElement, x, y, number, color = mapColors.badge, scale = 3) {
+export function badge(image: Image, x: number, y: number, number: number, color = mapColors.badge, scale = 3) {
   const text = String(number);
   const width = text.length * 4 * scale + scale * 2;
   const height = 5 * scale + scale * 4;
@@ -72,10 +92,10 @@ export function badge(image: HTMLElement, x, y, number, color = mapColors.badge,
   return { x: left, y: top, width, height };
 }
 
-const center = (box) => ({ x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 });
+const center = (box: Box) => ({ x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 });
 
 // Where an arrow from one box to the next leaves and arrives: on each box's edge, not its middle.
-function edgePoint(box, toward) {
+function edgePoint(box: Box, toward: Point) {
   const middle = center(box);
   const dx = toward.x - middle.x;
   const dy = toward.y - middle.y;
@@ -86,8 +106,8 @@ function edgePoint(box, toward) {
 }
 
 // points: [{ number, box: { left, top, right, bottom } in image pixels, jump }], in the order focus visited them.
-export function drawFocusMap(image: HTMLElement, points) {
-  const shown = points.filter((point) => point.box);
+export function drawFocusMap(image: Image, points: MapPoint[]) {
+  const shown = points.filter((point): point is MapPoint & { box: Box } => Boolean(point.box));
   shown.forEach((point, index: number) => {
     const next = shown[index + 1];
     if (!next) return;
@@ -100,7 +120,7 @@ export function drawFocusMap(image: HTMLElement, points) {
     strokeRect(image, { x: Math.round(left) - 3, y: Math.round(top) - 3, width: Math.round(right - left) + 6, height: Math.round(bottom - top) + 6 }, point.jump ? mapColors.jump : mapColors.frame, 3);
   }
   // Numbers go on top so arrows never hide them. Several steps on one element share a badge row.
-  const placed = new Map();
+  const placed = new Map<string, number>();
   for (const point of shown) {
     const key = `${Math.round(point.box.left)},${Math.round(point.box.top)}`;
     const offset = placed.get(key) ?? 0;
@@ -111,7 +131,7 @@ export function drawFocusMap(image: HTMLElement, points) {
 }
 
 // Shrinks by averaging blocks, so text stays as readable as the size allows.
-export function downscale(image: HTMLElement, maxSide) {
+export function downscale(image: Image, maxSide: number): Image {
   const factor = Math.max(image.width, image.height) / maxSide;
   if (factor <= 1) return image;
   const width = Math.max(1, Math.floor(image.width / factor));
@@ -131,8 +151,8 @@ export function downscale(image: HTMLElement, maxSide) {
 }
 
 // A view of the map around a group of boxes, at least minWidth by minHeight, kept inside the image.
-export function viewAround(image: HTMLElement, boxes, { margin = 60, minWidth = 640, minHeight = 400 } = {}) {
-  const shown = boxes.filter(Boolean);
+export function viewAround(image: Image, boxes: (Box | null | undefined)[], { margin = 60, minWidth = 640, minHeight = 400 } = {}): Rect | null {
+  const shown = boxes.filter((box): box is Box => Boolean(box));
   if (!shown.length) return null;
   let left = Math.min(...shown.map((box) => box.left)) - margin;
   let top = Math.min(...shown.map((box) => box.top)) - margin - 26;
@@ -170,12 +190,12 @@ export async function takeOverview(page: Page, { maxScrolls = 30, scroll = true 
 
 // Keeps the full-page shots for one journey. A new page, or a dialog opening or closing, starts a new
 // segment with a fresh full-page shot, so each map shows the page the way it looked for those steps.
-export function focusMapRecorder(page: Page, { enabled = true, log = () => {} } = {}) {
-  const segments = [];
+export function focusMapRecorder(page: Page, { enabled = true, log = () => {} }: { enabled?: boolean; log?: (message: string) => void } = {}) {
+  const segments: Segment[] = [];
   // Only the first shot scrolls to load lazy content. Later shots come mid-journey, often with a menu or
   // dialog open, and scrolling then could close it and change the journey being audited.
-  async function open(context: StepContext | null | undefined, scroll) {
-    let image = null;
+  async function open(context: StepContext | null | undefined, scroll: boolean) {
+    let image: Image | null = null;
     try {
       image = await takeOverview(page, { scroll });
     } catch (error) {
@@ -188,31 +208,31 @@ export function focusMapRecorder(page: Page, { enabled = true, log = () => {} } 
     async start() {
       if (enabled) await open(await stepContext(page), true);
     },
-    async step(entry: string) {
+    async step(entry: NavStep) {
       if (!enabled || !entry.context?.focused) return;
-      if (!segments.length || segments.at(-1).key !== segmentKey(entry.context)) await open(entry.context, false);
-      segments.at(-1).steps.push(entry.number);
+      if (!segments.length || segments.at(-1)?.key !== segmentKey(entry.context)) await open(entry.context, false);
+      segments.at(-1)?.steps.push(entry.number);
     },
     // Draws the maps, writes them next to the step screenshots, and records where each step's box sits on its map.
-    async save(report: Run, reportPath) {
+    async save(report: Run, reportPath: string) {
       if (!enabled || report.evidenceMode === "restricted") return;
-      const flagged = new Set(report.checks.filter((check: Check) => check.id === "sequence-direction").map((check: Check) => check.step));
+      const flagged = new Set(report.checks.filter((check) => check.id === "sequence-direction").map((check) => check.step));
       const folder = `${basename(reportPath, ".json")}-screenshots/${report.runId}`;
       await mkdir(join(dirname(reportPath), folder), { recursive: true });
-      report.focusMap = [];
+      const maps: NonNullable<Run["focusMap"]> = report.focusMap = [];
       for (const segment of segments) {
         if (!segment.image || !segment.steps.length) continue;
-        const points = segment.steps.map((number) => {
+        const points = segment.steps.map((number): MapPoint => {
           const entry = report.navigation.find((step: NavStep) => step.number === number);
           const box = entry?.context?.box;
           if (box) entry.mapBox = box;
           return { number, box, jump: flagged.has(number) };
         });
         drawFocusMap(segment.image, points);
-        const number = report.focusMap.length + 1;
+        const number = maps.length + 1;
         const file = `${folder}/focus-map-${number}.png`;
         await writeFile(join(dirname(reportPath), file), encodePng(segment.image));
-        report.focusMap.push({ segment: number, url: segment.url, dialog: segment.dialog, image: file, steps: segment.steps, width: segment.image.width, height: segment.image.height });
+        maps.push({ segment: number, url: segment.url ?? "", dialog: segment.dialog, image: file, steps: segment.steps, width: segment.image.width, height: segment.image.height });
       }
     },
   };

@@ -54,7 +54,7 @@ export interface Check {
   pages?: string[];
   cases?: string[];
   count?: number;
-  foundBy?: string[];
+  foundBy?: string;
   confirmedBy?: string[];
   clearedBy?: string[];
   change?: string | null;
@@ -73,8 +73,8 @@ export interface Check {
   role?: string | null;
   help?: string | null;
   heard?: unknown;
-  fix?: string | null;
-  verify?: string | null;
+  fix?: string[] | null;
+  verify?: string[] | null;
   messageText?: string | string[] | null;
   messageAppeared?: boolean;
   focusStayed?: boolean;
@@ -92,9 +92,13 @@ export interface SuggestedFix {
   [extra: string]: unknown;
 }
 
+// A person's answer to a guided yes or no check, saved on the finding (guided.ts).
 export interface Guided {
-  question: string;
-  answer?: "yes" | "no" | null;
+  question?: string;
+  answer?: string | null;
+  answeredAt?: string;
+  problemIf?: string;
+  note?: string;
   [extra: string]: unknown;
 }
 
@@ -155,7 +159,8 @@ export interface Run {
   timing?: Timing;
   baseline?: { file: string; created: boolean; compared: boolean; drifted: number };
   screenshotsRedacted?: boolean;
-  video?: unknown;
+  video?: VideoInfo;
+  videoPhases?: { at: number; name: string }[];
   focusMap?: FocusMapSegment[];
   [extra: string]: unknown;
 }
@@ -228,6 +233,26 @@ export interface FocusMapSegment {
   height: number;
 }
 
+// A finding from one of the page checks (speech rules, keyboard, lists, presses, AI), before
+// discover.ts records it as a check in the report.
+export interface Finding {
+  rule: string;
+  summary: string;
+  targets: (string | string[])[];
+  count?: number;
+  foundBy?: string;
+  result?: string;
+  checkpoint?: string;
+  html?: string | null;
+  computed?: unknown;
+  state?: string;
+  sequence?: unknown;
+  pressedTarget?: string;
+  messageText?: string | null;
+  heard?: unknown;
+  [extra: string]: unknown;
+}
+
 // A run and the file it was read from, as the report writers take them.
 export interface RunEntry {
   run: Run;
@@ -248,6 +273,21 @@ export interface VisionState {
   error?: string;
   skipped?: string;
   [extra: string]: unknown;
+}
+
+// The video of a run and its captions, as finishVideo saves them on the report.
+export interface VideoInfo {
+  file: string;
+  captionsFile: string;
+  chaptersFile: string;
+  lengthMs: number;
+  bytes: number;
+  size: { width: number; height: number };
+  fps: number;
+  blurred: boolean;
+  captions: { start: number; end: number; text: string }[];
+  chapters: { start: number; end: number; text: string }[];
+  byStep: boolean;
 }
 
 export interface Checkpoint {
@@ -286,7 +326,7 @@ export interface Reader {
   spokenPhraseLog(): Promise<string[]>;
   press(page: Page, key: string, capture?: boolean): Promise<void>;
   virtual?(command: string, page?: Page): Promise<unknown>;
-  cursorNext?(): Promise<unknown>;
+  cursorNext?(page?: Page): Promise<unknown>;
   cursorItem?(): Promise<CursorItem>;
   captureDiagnostics?(): Record<string, unknown>;
   focusPage?(page: Page): Promise<void>;

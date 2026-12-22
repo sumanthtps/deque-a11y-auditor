@@ -3,6 +3,9 @@
 // the accessibility tree and flags entries that make no sense on their own.
 import axe from "axe-core";
 import type { Page } from "playwright";
+import type { Finding } from "./types.ts";
+
+export type QuickNavLists = Awaited<ReturnType<typeof quickNavLists>>;
 
 export async function quickNavLists(page: Page) {
   await page.evaluate(axe.source);
@@ -16,7 +19,10 @@ export async function quickNavLists(page: Page) {
     const headings = [...document.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,[role=heading]")].filter(exposed)
       .map((element) => ({ level: Number(element.getAttribute("aria-level") || element.localName.slice(1)) || 2, text: name(element), target: selector(element) }));
     const links = [...document.querySelectorAll<HTMLElement>("a[href],[role=link]")].filter(exposed)
-      .map((element) => ({ text: name(element), href: element.href ? new URL(element.href, location.href).href.split("#")[0] + (element.hash || "") : null, target: selector(element) }));
+      .map((element) => {
+        const link = element as HTMLAnchorElement;
+        return { text: name(element), href: link.href ? new URL(link.href, location.href).href.split("#")[0] + (link.hash || "") : null, target: selector(element) };
+      });
     const fields = [...document.querySelectorAll<HTMLElement>("input:not([type=hidden],[type=submit],[type=button],[type=reset],[type=image]),select,textarea,[role=textbox],[role=combobox],[role=searchbox],[role=spinbutton],[role=slider]")]
       .filter(exposed).map((element) => ({ text: name(element), role: role(element), target: selector(element) }));
     const landmarkSelector = "main,nav,aside,header,footer,form[aria-label],form[aria-labelledby],section[aria-label],section[aria-labelledby],search,[role=main],[role=navigation],[role=complementary],[role=banner],[role=contentinfo],[role=search],[role=region],[role=form]";
@@ -31,9 +37,9 @@ const vague = /^(?:click here|here|read more|more|learn more|details|more detail
 
 // Findings for the lists. Only what the other checks do not already cover: links whose text is the same,
 // or says nothing, but that go to different places, so the links list cannot tell them apart.
-export function quickNavFindings(lists) {
+export function quickNavFindings(lists: QuickNavLists | null | undefined): Finding[] {
   if (!lists) return [];
-  const findings = [];
+  const findings: Finding[] = [];
   const groups = Map.groupBy(lists.links.filter((link) => link.text && link.href), (link) => link.text.toLowerCase());
   for (const [, same] of groups) {
     const places = new Set(same.map((link) => link.href));

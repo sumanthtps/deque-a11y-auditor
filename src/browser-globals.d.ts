@@ -46,6 +46,8 @@ declare global {
       stop(): Promise<void>;
       clearSpokenPhraseLog(): Promise<void>;
       spokenPhraseLog(): Promise<string[]>;
+      next(): Promise<void>;
+      previous(): Promise<void>;
       [command: string]: unknown;
     };
   }
