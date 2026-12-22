@@ -1,15 +1,16 @@
 import { readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { decodePng, encodePng } from "./png.ts";
+import type { Image } from "./png.ts";
 
 // With redaction on, every screenshot that goes into a report or a download is pixelated, so page text
 // cannot be read. This happens to the pixels themselves, so the person who gets the report cannot undo it.
 let redaction = false;
-export function setRedaction(on) {
+export function setRedaction(on: unknown) {
   redaction = Boolean(on);
 }
 
-export function pixelate(image: HTMLElement, block = 12) {
+export function pixelate(image: Image, block = 12) {
   const { width, height, pixels } = image;
   for (let top = 0; top < height; top += block) {
     for (let left = 0; left < width; left += block) {
@@ -26,7 +27,7 @@ export function pixelate(image: HTMLElement, block = 12) {
   return image;
 }
 
-export async function readScreenshot(source: string, screenshot) {
+export async function readScreenshot(source: string, screenshot: string) {
   const root = await realpath(dirname(resolve(source)));
   const file = await realpath(resolve(root, screenshot));
   const inside = relative(root, file);

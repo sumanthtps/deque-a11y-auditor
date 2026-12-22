@@ -13,7 +13,7 @@ const here = (file: string) => fileURLToPath(new URL(file, import.meta.url));
 export const scriptExtension = extname(fileURLToPath(import.meta.url));
 export const scriptPath = (name: string) => here(`./${name}${scriptExtension}`);
 
-export const commands = {
+export const commands: Record<string, { script: string; summary: string }> = {
   audit: { script: "audit", summary: "Run one test case (a journey) with VoiceOver, NVDA, the virtual reader, or browser only." },
   suite: { script: "suite", summary: "Run every case in a suite file and merge the reports." },
   discover: { script: "discover", summary: "Scan one page with no test case: axe, keyboard, focus, speech rules." },
@@ -37,7 +37,7 @@ export function version() {
 
 export function usage() {
   const width = Math.max(...Object.keys(commands).map((name) => name.length), "doctor".length);
-  const rows = [...Object.entries(commands), ["doctor", { summary: "Check that Node, the browser, and the screen readers are ready." }]]
+  const rows = [...Object.entries(commands), ["doctor", { summary: "Check that Node, the browser, and the screen readers are ready." }] as const]
     .map(([name, { summary }]) => `  ${name.padEnd(width)}  ${summary}`);
   return [
     `deque-a11y-auditor ${version()}`,
@@ -82,10 +82,10 @@ export async function doctor({ platform = process.platform, node = process.versi
     lines.push(`missing: Playwright (${messageOf(error)})`);
     ok = false;
   }
-  const setup = {
+  const setup = ({
     darwin: "info: VoiceOver audits need a one-time setup: in VoiceOver Utility > General, turn on \"Allow VoiceOver to be controlled with AppleScript\", then allow the prompt to control VoiceOver (docs/01-setup.md)",
     win32: "info: NVDA audits need a one-time setup (run: npx --package @guidepup/setup guidepup setup, then npx --package @guidepup/setup guidepup install nvda)",
-  }[platform];
+  } as Partial<Record<NodeJS.Platform, string>>)[platform];
   lines.push(setup ?? "info: no screen reader on this system; use --browser-only or --reader virtual");
   lines.push(envFile ? `ok: settings read from ${envFile}` : "info: no .env file in this folder; settings come from the shell only (see .env.example)");
   try {
@@ -98,10 +98,10 @@ export async function doctor({ platform = process.platform, node = process.versi
   return { ok, lines };
 }
 
-export function run(name, args: string[], { spawnFn = spawn, exit = (code) => { process.exitCode = code; } } = {}) {
+export function run(name: string, args: string[], { spawnFn = spawn, exit = (code: number) => { process.exitCode = code; } }: { spawnFn?: typeof spawn; exit?: (code: number) => void } = {}) {
   const command = commands[name];
   const child = spawnFn(process.execPath, [scriptPath(command.script), ...args], { stdio: "inherit" });
-  const forward = (signal) => child.kill(signal);
+  const forward = (signal: NodeJS.Signals) => child.kill(signal);
   process.on("SIGINT", forward);
   process.on("SIGTERM", forward);
   return new Promise((resolve) => {
