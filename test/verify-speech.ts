@@ -10,7 +10,8 @@ import XlsxPopulate from "xlsx-populate";
 import { readJson, writeJson } from "../src/files.ts";
 import { speechLedger, speechRules } from "../src/speech-rules.ts";
 import { scanSpeech, startStatusRecording, watchStatusMessages } from "../src/speech-scan.ts";
-import { portOf } from "./helpers.ts";
+import { asCheck, portOf } from "./helpers.ts";
+import type { Run } from "../src/types.ts";
 
 // Faulty and corrected markup, one pair per pattern.
 const long = "Esta página está pensada para los candidatos que van a hacer una entrevista con una empresa";
@@ -73,7 +74,7 @@ const interactRules = ["sr-change-silent", "sr-message-silent", "nav-ambiguous-l
   // AI findings are measured against expert verdicts by src/judgment-agreement.ts instead.
   ...Object.keys(speechRules).filter((rule) => speechRules[rule].ai), "sr-reading-jump", "sr-text-not-read", "sr-control-not-read", "sr-read-without-name", "sr-image-not-read", ...Object.keys(speechRules).filter((rule) => rule.startsWith("kb-")), ...Object.keys(patterns).map((key) => key.split(" ")[0])];
 const browser = await chromium.launch();
-async function scan(query: string, prepare) {
+async function scan(query: string, prepare?: () => void) {
   const page = await browser.newPage();
   await watchStatusMessages(page);
   await page.goto(new URL(`../fixtures/speech.html${query}`, import.meta.url).href);
@@ -99,12 +100,12 @@ try {
   };
   // Apps often scroll inside a fixed panel, where most content starts below the window.
   const panel = await scan("", () => {
-    document.querySelector<HTMLElement>("main").style.cssText = "position:fixed;inset:0 0 auto 0;height:200px;overflow:auto";
+    document.querySelector<HTMLElement>("main")!.style.cssText = "position:fixed;inset:0 0 auto 0;height:200px;overflow:auto";
   });
-  for (const [findings, [rule, selector]] of [bad, panel].flatMap((findings) => Object.entries(expected).map((entry) => [findings, entry]))) {
+  for (const [findings, [rule, selector]] of [bad, panel].flatMap((findings) => Object.entries(expected).map((entry): [typeof bad, [string, string]] => [findings, entry]))) {
     const found = findings.filter((finding) => finding.rule === rule);
     assert.equal(found.length, 1, `${rule} should report its seeded fault once, got ${JSON.stringify(found.map(({ targets }) => targets))}`);
-    assert.ok(found[0].targets[0].includes(selector), `${rule} targeted ${found[0].targets[0]}`);
+    assert.ok(String(found[0].targets[0]).includes(selector), `${rule} targeted ${found[0].targets[0]}`);
     assert.equal(found[0].result, speechRules[rule].result);
   }
 
@@ -112,28 +113,28 @@ try {
 
   const late = await scan("?good", () => {
     document.title = "React App";
-    document.querySelector<HTMLElement>("#save").addEventListener("click", () => {
+    document.querySelector<HTMLElement>("#save")!.addEventListener("click", () => {
       const toast = document.createElement("div");
       toast.setAttribute("role", "status");
       toast.textContent = "Link copied";
-      document.querySelector<HTMLElement>("main").append(toast);
+      document.querySelector<HTMLElement>("main")!.append(toast);
     });
   });
   const reactPage = await scan("?good", () => {
     document.title = "[INSERT TITLE HERE]";
-    document.querySelector<HTMLElement>("main").insertAdjacentHTML("beforeend", `<div id="edit" tabindex="0"><b>Edit</b></div>
+    document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<div id="edit" tabindex="0"><b>Edit</b></div>
       <div id="wrapper"><button>Real button</button></div><p><img alt="decorative icon" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></p><div class="Card__heading">Round one</div><div class="footer__title">Contact us or <a href="#b">start a trial</a></div>
       <div style="font-size:24px">.<p style="font-size:16px">${"Long body text inside a large container. ".repeat(20)}</p></div>
       <div style="position:relative;width:200px;height:40px;overflow:hidden"><div class="Card__heading" style="position:absolute;left:400px">Hidden slide</div></div>`);
-    for (const id of ["edit", "wrapper"]) document.getElementById(id).__reactProps$test = { onClick() {} };
+    for (const id of ["edit", "wrapper"]) Object.assign(document.getElementById(id)!, { __reactProps$test: { onClick() {} } });
   });
   assert.deepEqual(reactPage.map(({ rule }) => rule).sort(), ["sr-clickable-no-role", "sr-default-title", "sr-placeholder-alt", "sr-visual-heading"],
     "React handlers count as clickable, except on a wrapper around a real control");
   const changing = await scan("?good", () => {
-    const link = document.querySelector<HTMLElement>("main a");
+    const link = document.querySelector<HTMLElement>("main a")!;
     link.innerHTML = '<img alt="icecream.jpg" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">';
     let count = 0;
-    setInterval(() => document.querySelector<HTMLElement>("main").insertAdjacentHTML("beforeend", `<button>Item ${count++}</button>`), 1);
+    setInterval(() => document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<button>Item ${count++}</button>`), 1);
   });
   assert.deepEqual(changing.map(({ rule, checkpoint }) => [rule, checkpoint]), [["sr-placeholder-alt", "1.1.1.a"]],
     "A page that keeps changing must still be scanned, and a linked image is an active image");
@@ -179,13 +180,13 @@ try {
   assert.deepEqual(await details('<div onclick="1" class="row">One</div>'.repeat(5)), ["sr-clickable-no-role needs-review"], "Repeated rows are one finding");
   assert.deepEqual(await details('<a href="/i" aria-label="Proceed">Submit</a>'), ["sr-label-in-name fail"]);
   assert.deepEqual(await details('<form><div id="error">Please fill the field correctly.</div><label>Surname <input></label></form>'), ["sr-error-not-identified needs-review"]);
-  const drawing = (second) => `<svg width="200" height="100"><a href="/rules"><text x="5" y="20">Rules</text></a><a href="${second}"><text x="5" y="60">Rules</text></a></svg>`;
+  const drawing = (second: string) => `<svg width="200" height="100"><a href="/rules"><text x="5" y="20">Rules</text></a><a href="${second}"><text x="5" y="60">Rules</text></a></svg>`;
   assert.deepEqual(await details(drawing("/rules")), [], "SVG links to one destination are fine");
   assert.deepEqual(await details(drawing("/other")), ["sr-link-purpose needs-review"]);
   assert.deepEqual(await details('<a href="http://[bad">Broken address</a>'), [], "A malformed address must not stop the scan");
   // A web component that does not display its light children must not stop the scan.
   await single.setContent('<!doctype html><html lang="en"><title>Component</title><main><h1>Component</h1><div id="host"><a href="/x">Unslotted</a></div><button aria-label="Proceed">Submit</button></main></html>');
-  await single.evaluate(() => { document.querySelector<HTMLElement>("#host").attachShadow({ mode: "open" }).innerHTML = "<p>Shadow content</p>"; });
+  await single.evaluate(() => { document.querySelector<HTMLElement>("#host")!.attachShadow({ mode: "open" }).innerHTML = "<p>Shadow content</p>"; });
   const component = await scanSpeech(single);
   assert.deepEqual([component.skipped, component.findings.map(({ rule }) => rule)], [[], ["sr-label-in-name"]]);
   // Many small buttons must not make ordinary text look large.
@@ -199,9 +200,9 @@ try {
   assert.deepEqual((await scanSpeech(single)).inventory.map(({ text }) => text), ["Sale"]);
   await single.close();
 
-  const ledger = speechLedger([{ checkpoint: "2.5.3.a", result: "fail" }, { checkpoint: "1.1.1.a", result: "advisory" }]);
-  assert.equal(ledger.find(({ id }) => id === "2.5.3.a").result, "fail");
-  assert.equal(ledger.find(({ id }) => id === "4.1.3.a").result, "manual-required");
+  const ledger = speechLedger([asCheck({ checkpoint: "2.5.3.a", result: "fail" }), asCheck({ checkpoint: "1.1.1.a", result: "advisory" })]);
+  assert.equal(ledger.find(({ id }) => id === "2.5.3.a")!.result, "fail");
+  assert.equal(ledger.find(({ id }) => id === "4.1.3.a")!.result, "manual-required");
   assert.ok(ledger.every(({ result }) => result !== "pass"), "The scan must never claim a screen reader pass");
   const fixture = await readFile(new URL("../fixtures/speech.html", import.meta.url));
   const server = createServer((request, response) => {
@@ -232,28 +233,28 @@ try {
     const child = spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${portOf(server)}/`, "--states", states, "--report", report], { stdio: "inherit" });
     const [code] = await once(child, "close");
     assert.equal(code, 1, "Seeded failures should exit with a failed scan");
-    const [run] = await readJson(report);
+    const [run] = await readJson<Run[]>(report);
     const status = run.checks.find(({ id }) => id === "sr-silent-status");
     assert.equal(status?.result, "needs-review", "Discovery must record messages that appear after an action");
-    assert.ok(run.navigation.find(({ number }) => number === status.step).elementScreenshot);
+    assert.ok(run.navigation.find(({ number }) => number === status!.step)!.elementScreenshot);
 
     const sheet = (await XlsxPopulate.fromFileAsync(join(temporary, "out-violations.xlsx"))).sheet("Violations");
     const rows = sheet.usedRange().value();
-    const row = (id: string) => rows.find(([rule]) => rule === id);
+    const row = (id: string) => rows.find(([rule]) => rule === id)!;
     assert.deepEqual([row("sr-silent-status")[6], row("sr-silent-status")[20]], ["Yes", "Needs Review"]);
     assert.deepEqual([row("sr-label-in-name")[6], row("sr-label-in-name")[20]], ["No", "Violation"]);
-    assert.match(row("sr-label-in-name")[21], /Deque checkpoint 2\.5\.3\.a\nFix\n1\. Remove the aria-label/);
+    assert.match(String(row("sr-label-in-name")[21]), /Deque checkpoint 2\.5\.3\.a\nFix\n1\. Remove the aria-label/);
     const html = await readFile(join(temporary, "out.html"), "utf8");
     assert.match(html, /Check with a screen reader/);
 
     const cookie = { name: "auditRole", value: "candidate", domain: "127.0.0.1", path: "/", expires: -1, httpOnly: true, secure: false, sameSite: "Lax" };
     const signedIn = await writeJson(join(temporary, "candidate.json"), { cookies: [cookie], origins: [] });
     const expired = await writeJson(join(temporary, "expired.json"), { cookies: [], origins: [] });
-    const discover = async (name, ...options) => {
+    const discover = async (name: string, ...options: string[]) => {
       const output = join(temporary, `${name}.json`);
       const process_ = spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${portOf(server)}/candidate`, "--report", output, ...options], { stdio: "inherit" });
       const [exit] = await once(process_, "close");
-      return { exit, run: exit === 2 && !options.includes("--landing-ready") ? null : (await readJson(output))[0] };
+      return { exit, run: exit === 2 && !options.includes("--landing-ready") ? null : (await readJson<Run[]>(output))[0] };
     };
     const [privateRun, maskedRun, expiredRun, unguarded] = await Promise.all([
       discover("private", "--role", "candidate", "--landing-ready", "#save", "--storage-state", signedIn),
@@ -263,19 +264,19 @@ try {
     ]);
     const late = join(temporary, "late.json");
     await once(spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${portOf(server)}/late`, "--report", late], { stdio: "inherit" }), "close");
-    assert.equal((await readJson(late))[0].checks.filter(({ id }) => id === "sr-label-in-name").length, 4, "Content rendered after load must be scanned");
+    assert.equal((await readJson<Run[]>(late))[0].checks.filter(({ id }) => id === "sr-label-in-name").length, 4, "Content rendered after load must be scanned");
     const broken = join(temporary, "broken.json");
     const [brokenExit] = await once(spawn(process.execPath, ["src/discover.ts", "--url", `http://127.0.0.1:${portOf(server)}/broken`, "--report", broken], { stdio: "inherit" }), "close");
     assert.equal(brokenExit, 2, "A screen reader scan that did not run must not look complete");
-    assert.equal((await readJson(broken))[0].checkpoints.find(({ id }) => id === "4.1.2.a").result, "blocked");
-    const label = ({ run: { checks } }) => checks.find(({ id }) => id === "sr-label-in-name");
+    assert.equal((await readJson<Run[]>(broken))[0].checkpoints!.find(({ id }) => id === "4.1.2.a")!.result, "blocked");
+    const label = ({ run }: { run: Run | null }) => run!.checks.find(({ id }) => id === "sr-label-in-name")!;
     assert.equal(privateRun.exit, 1);
-    assert.equal(privateRun.run.role, "candidate");
+    assert.equal(privateRun.run!.role, "candidate");
     assert.equal(label(privateRun).summary, "Restricted evidence");
-    assert.ok(privateRun.run.navigation.every(({ screenshot }) => !screenshot));
-    assert.match(label(maskedRun).summary, /Submit code/);
+    assert.ok(privateRun.run!.navigation.every(({ screenshot }) => !screenshot));
+    assert.match(String(label(maskedRun).summary), /Submit code/);
     assert.equal(expiredRun.exit, 2, "An expired session must be blocked, not audited as the sign-in page");
-    assert.equal(expiredRun.run.checks.length, 0);
+    assert.equal(expiredRun.run!.checks.length, 0);
     assert.equal(unguarded.exit, 2, "A saved session needs a signed-in readiness check");
   } finally {
     server.closeAllConnections();
