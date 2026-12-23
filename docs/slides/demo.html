@@ -228,6 +228,29 @@ npm run auto</pre>
       <p class="small">Measured from CI on Dec 23: listening costs about 7 seconds per control with NVDA. Found by "Page scan" now names the scan that reads the page's code with no screen reader.</p>
     </div>
   </section>
+  <section class="slide" aria-labelledby="h6d">
+    <div class="band b1"><b>Stage 1</b> New on December 24</div>
+    <div class="body">
+      <div class="two">
+        <div style="display:grid;gap:16px">
+          <h2 id="h6d">One command to start, and a report that says where to begin</h2>
+<pre>git clone https://github.com/sumanthtps/deque-a11y-auditor.git
+cd deque-a11y-auditor
+npm ci
+npm start</pre>
+          <ul class="lead">
+            <li><b>Asks</b> for the site and start page, and saves them in <code>.env</code></li>
+            <li><b>Checks</b> the browser, the test site and the VoiceOver or NVDA setup, and says how to fix each</li>
+            <li><b>Says what happens next</b>, runs, and opens the report</li>
+          </ul>
+        </div>
+        <div style="display:grid;gap:14px">
+          <div class="card c1"><h3>Start here</h3><p>The report opens on the issue to begin with, three lines on how to read it, and every issue in one list that jumps to its card.</p></div>
+          <div class="card c1"><h3>Cards a tester can scan</h3><p>Grouped under Must fix, Check by hand and Best practice. Title first; a Where box (element, page, control pressed) and a How it was found box (checks, AI verdicts). Nothing was removed: the fix, code change and every place are a click away.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
 
 <section class="slide" aria-labelledby="h7a">
   <div class="band b2"><b>Stage 2</b> Real screen readers</div>

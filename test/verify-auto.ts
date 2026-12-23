@@ -151,7 +151,7 @@ try {
     // Kept for the report accessibility check (verify-report-a11y.ts). Its images are inside the file.
     await mkdir("results/auto-practice", { recursive: true });
     await writeFile("results/auto-practice/index.html", issues);
-    assert.equal(issues.match(/<h3[^>]*>(?:<span class="num"[^>]*>\d+<\/span> )?Buttons must have discernible text<\/h3>/g)?.length, 1, "Twelve unnamed row buttons are one issue");
+    assert.equal(issues.match(/<h4[^>]*>(?:<span class="num"[^>]*>\d+<\/span> )?<span>Buttons must have discernible text<\/span><\/h4>/g)?.length, 1, "Twelve unnamed row buttons are one issue");
     assert.match(issues, /12 places/);
     assert.match(issues, /12 places use the same markup/);
     // Elements are named as a tester sees them, and the twelve row buttons are one line of the places table.

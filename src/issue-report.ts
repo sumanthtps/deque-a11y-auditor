@@ -117,34 +117,42 @@ async function issueCard(issue: Issue, index: number, { pages, details, restrict
   const run = lead.runIndex + 1;
   const number = index + 1;
   const category = issueCategory(issue);
-  const facts: [string, string][] = [
+  // Where the problem is, then how it was found. Everything stays on the card; only the fix and the list of
+  // places are folded.
+  const whereFacts: [string, string][] = [
     ...(where || !hidden(check.element) ? [["Element", elementCell(check)] as [string, string]] : []),
+    ...(issue.pages.length && issue.pages.some((name) => !hidden(name)) ? [[issue.pages.length === 1 ? "Page" : "Pages", issue.pages.map((name) => escape(name)).join("<br>")] as [string, string]] : []),
     ...(lead.states.length ? [["Shown after pressing", lead.states.map((name) => `<code>${escape(name)}</code>`).join(" ")] as [string, string]] : []),
-    ...(issue.checkpoint ? [["Checkpoint", escape(checkpointName(issue.checkpoint))] as [string, string]] : []),
+  ];
+  const evidence: [string, string][] = [
     ["Found by", escape(issue.foundBy.join(", ") || "the scan")],
+    ...(issue.checkpoint ? [["Checkpoint", escape(checkpointName(issue.checkpoint))] as [string, string]] : []),
     ...also.map((other): [string, string] => [`${other.foundBy ?? "Another check"} also found`, escape(firstLine(other.summary))]),
     ...(ai ? [["AI check", escape(ai)] as [string, string]] : []),
     ...(review ? [["AI second opinion", escape(review)] as [string, string]] : []),
   ];
+  const factList = (label: string, items: [string, string][]) => (items.length ? `<section class="fact-group" aria-label="${escape(label)}, issue ${number}"><h5>${escape(label)}</h5><dl class="facts-list">${items.map(([name, value]) => `<dt>${escape(name)}</dt><dd>${value}</dd>`).join("")}</dl></section>` : "");
   const places = [];
   for (const [at, group] of issue.groups.slice(0, 200).entries()) places.push(await groupRow(group, at, title));
   return `<article class="issue ${escape(issue.result)}" id="issue-${number}" data-result="${escape(issue.result)}" data-severity="${escape(issue.severity ?? "")}" data-pages="${escape(issue.pages.join("|"))}" data-found="${escape(issue.foundBy.join("|"))}" data-kind="${escape(issue.id)}" data-category="${escape(category)}" aria-labelledby="issue-${number}-title">
   <header class="issue-head">
+    <h4 id="issue-${number}-title"><span class="num" aria-hidden="true">${number}</span> <span>${escape(title)}</span></h4>
     <p class="tags"><span class="badge ${escape(issue.result)}">${resultIcon(issue.result)}<span>${escape(resultWords[issue.result] ?? issue.result)}</span></span>${issue.severity ? `<span class="sev ${escape(issue.severity)}">${severityIcon(issue.severity)} ${escape(issue.severity)}</span>` : ""}
-      <span>${icon("pin")} ${plural(issue.count, "place")}${pageWords ? ` ${escape(pageWords)}` : ""}</span><span>${categoryIcon(category)} ${escape(category)}</span></p>
-    <h3 id="issue-${number}-title"><span class="num" aria-hidden="true">${number}</span> ${escape(title)}</h3>
+      <span>${icon("pin")} ${plural(issue.count, "place")}${pageWords ? ` ${escape(pageWords)}` : ""}</span><span>${categoryIcon(category)} ${escape(category)}</span>${issue.checkpoint ? `<span>${icon("book")} ${escape(issue.checkpoint)}</span>` : ""}</p>
   </header>
   <div class="issue-body${shot ? "" : " no-shot"}">
-    ${shot ? `<figure class="shot">${zoomable(shot, `${title}${where ? `: ${where}` : ""}`)}<figcaption class="small">The element, outlined in red</figcaption></figure>` : ""}
+    ${shot ? `<figure class="shot">${zoomable(shot, `${title}${where ? `: ${where}` : ""}`)}<figcaption class="small">The element, outlined in red. Select to enlarge.</figcaption></figure>` : ""}
     <div class="facts">
       ${summary ? `<p class="lead">${escape(summary)}</p>` : ""}
-      ${heard.length ? `<p class="speech">${icon("speaker")}<span class="label">Heard</span> ${heard.map((words) => `<q>${escape(words)}</q>`).join(" ")}</p>` : ""}
+      ${heard.length ? `<p class="speech heard">${icon("speaker")}<span class="label">Heard</span> ${heard.map((words) => `<q>${escape(words)}</q>`).join(" ")}</p>` : ""}
       ${said ? `<p class="speech">${icon("speaker")}<span class="label">A screen reader gets</span> <code>${escape(said)}</code></p>` : ""}
-      ${looksAlike.length ? `<p class="note">${looksAlike.map((group) => `${group.count} places use the same markup`).join(", ")}, so one fix in the shared component covers them.</p>` : ""}
-      <dl class="facts-list">${facts.map(([name, value]) => `<dt>${escape(name)}</dt><dd>${value}</dd>`).join("")}</dl>
+      ${looksAlike.length ? `<p class="note">${icon("info")} ${looksAlike.map((group) => `${group.count} places use the same markup`).join(", ")}, so one fix in the shared component covers them.</p>` : ""}
+      <div class="fact-groups">${factList("Where", whereFacts)}${factList("How it was found", evidence)}</div>
+      <div class="fix-row">
       ${issue.fix?.length ? `<details class="fix"><summary>${icon("wrench")}How to fix<span class="sr-only">: ${escape(title)}</span></summary><ol>${issue.fix.map((step) => `<li>${escape(step)}</li>`).join("")}</ol>${issue.verify?.length ? `<p class="label">Then check with a screen reader</p><ul>${issue.verify.map((step) => `<li>${escape(step)}</li>`).join("")}</ul>` : ""}</details>` : ""}
       ${fixCode && !restricted ? `<details class="fix"><summary>${icon("code")}Suggested code change${fixCode.verified === true ? " (checked: the rule passes with it)" : ""}<span class="sr-only">: ${escape(title)}</span></summary><p>${escape(fixCode.explanation)}</p>${fixCode.before ? `<p class="label">Now</p><pre tabindex="0" role="region" aria-label="Current code, issue ${number}">${escape(fixCode.before)}</pre>` : ""}<p class="label">Change to</p><pre tabindex="0" role="region" aria-label="Suggested code, issue ${number}">${escape(fixCode.after)}</pre></details>` : ""}
-      <p class="links small">${issue.rule?.url ? `<a href="${escape(issue.rule.url)}">${icon("book")} About this rule<span class="sr-only">: ${escape(title)}</span></a>` : ""}${details ? `<a href="${escape(details)}#run-${run}">${icon("file")} Full evidence<span class="sr-only"> for ${escape(title)}</span></a>` : ""}</p>
+      </div>
+      <p class="links small">${issue.rule?.url ? `<a href="${escape(issue.rule.url)}">${icon("book")} About this rule<span class="sr-only">: ${escape(title)}</span></a>` : ""}${details ? `<a href="${escape(details)}#run-${run}">${icon("file")} Full evidence: steps, video, Tab path<span class="sr-only"> for ${escape(title)}</span></a>` : ""}</p>
     </div>
   </div>
   <details class="places"><summary>${icon("pin")}${issue.places.length === 1 ? "Where it is" : `All ${plural(issue.places.length, "place")}`}<span class="sr-only"> for ${escape(title)}</span></summary>
@@ -157,26 +165,35 @@ async function issueCard(issue: Issue, index: number, { pages, details, restrict
 const issueCategory = (issue: Issue) => categoryOf({ id: issue.id, checkpoint: issue.checkpoint, foundBy: issue.foundBy.find((tool) => /voiceover|nvda/i.test(tool)) ?? issue.foundBy[0] });
 
 const styles = `
-.issue{background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--line-strong);border-radius:12px;margin-bottom:1rem;box-shadow:var(--shadow);scroll-margin-top:1rem}
+.issue{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--line-strong);border-radius:12px;margin-bottom:1.1rem;box-shadow:var(--shadow);scroll-margin-top:1rem}
 .issue.fail{border-left-color:var(--fail)}.issue:is(.needs-review,.advisory){border-left-color:var(--warn)}.issue.waived{border-left-style:dashed}
-.issue-head{padding:1rem 1.2rem .3rem}.issue h3{font-size:1.1rem;line-height:1.35;margin-top:.45rem;display:flex;gap:.6rem;align-items:baseline}
-.num{flex:none;display:inline-grid;place-items:center;min-width:1.7rem;height:1.7rem;border-radius:50%;background:var(--soft);color:var(--muted);font-size:.82rem;font-weight:700}
-.tags{display:flex;flex-wrap:wrap;gap:.35rem .8rem;align-items:center;font-size:.86rem;color:var(--muted)}.tags>span{display:inline-flex;align-items:center;gap:.25rem}.speech>.icon{color:var(--info-ink);margin-top:.2rem}.links a{display:inline-flex;align-items:center;gap:.3rem}
-.issue-body{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:1.3rem;padding:.6rem 1.2rem 1rem}.issue-body.no-shot{grid-template-columns:minmax(0,1fr)}
+.issue-head{padding:1.05rem 1.3rem .2rem}.issue h4{font-size:1.2rem;line-height:1.35;display:flex;gap:.65rem;align-items:baseline}
+.num{flex:none;display:inline-grid;place-items:center;min-width:1.75rem;height:1.75rem;border-radius:50%;background:var(--soft);color:var(--ink);font-size:.82rem;font-weight:700}
+.tags{display:flex;flex-wrap:wrap;gap:.35rem .9rem;align-items:center;font-size:.86rem;color:var(--muted);margin:.45rem 0 0 2.4rem}.tags>span{display:inline-flex;align-items:center;gap:.25rem}.speech>.icon{color:var(--info-ink);margin-top:.2rem}.links a{display:inline-flex;align-items:center;gap:.3rem}
+.issue-body{display:grid;grid-template-columns:minmax(0,16rem) minmax(0,1fr);gap:1.4rem;padding:.8rem 1.3rem 1.1rem}.issue-body.no-shot{grid-template-columns:minmax(0,1fr)}
 .shot{display:grid;gap:.3rem;align-content:start}
-.facts{display:grid;gap:.6rem;align-content:start;min-width:0}.lead{font-size:1rem}.note{color:var(--muted);font-size:.92rem}
-.facts-list{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.3rem 1rem;font-size:.9rem}.facts-list dt{color:var(--muted)}.facts-list dd{margin:0;overflow-wrap:anywhere}
+.facts{display:grid;gap:.75rem;align-content:start;min-width:0}.lead{font-size:1.02rem;font-weight:500}.note{color:var(--muted);font-size:.92rem;display:flex;gap:.4rem;align-items:flex-start}.note .icon{margin-top:.25rem;color:var(--info)}
+.speech.heard{background:var(--pass-bg);border-color:#a9dcb9}.speech.heard .label,.speech.heard>.icon{color:var(--pass-ink)}
+.fact-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.8rem}
+.fact-group{border:1px solid var(--line);border-radius:10px;padding:.6rem .8rem;background:#fbfcfd}.fact-group h5{font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:.35rem}
+.facts-list{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.3rem .9rem;font-size:.9rem}.facts-list dt{color:var(--muted)}.facts-list dd{margin:0;overflow-wrap:anywhere}
 .facts-list code,.places code{background:var(--soft);border-radius:4px;padding:.05rem .3rem}
-.fix{background:var(--soft);border-radius:10px;padding:.55rem .9rem}.fix[open]{padding-bottom:.8rem}.fix ol,.fix ul{padding-left:1.3rem;margin-top:.3rem}.fix p{margin-top:.4rem}
+.fix-row{display:grid;gap:.5rem}.fix{background:var(--soft);border-radius:10px;padding:.55rem .9rem}.fix[open]{padding-bottom:.8rem}.fix ol,.fix ul{padding-left:1.3rem;margin-top:.3rem}.fix p{margin-top:.4rem}
 .links{display:flex;flex-wrap:wrap;gap:1rem}
-.places{border-top:1px solid var(--line);padding:.7rem 1.2rem}.table-wrap{overflow-x:auto}.places table{margin-top:.5rem}
-.each{margin-top:.3rem}.each ol{padding-left:1.2rem}.zoom.mini{width:6.5rem}.zoom.mini img{max-height:4.5rem}
-main>section+section{margin-top:2.2rem}main>section>h2{font-size:1.25rem;margin-bottom:.8rem}
-.summary-note{color:var(--muted);margin-top:.9rem;max-width:80ch}.alert{background:var(--fail-bg);color:var(--fail-ink);border:1px solid #f3b8bc;border-radius:10px;padding:.8rem 1rem;margin-top:.9rem}
+.places{border-top:1px solid var(--line);padding:.7rem 1.3rem}.table-wrap{overflow-x:auto}.places table{margin-top:.5rem}.each{margin-top:.3rem}.each ol{padding-left:1.2rem}
+.zoom.mini{width:6.5rem}.zoom.mini img{max-height:4.5rem}
+main>section+section{margin-top:2rem}main>section>h2{font-size:1.3rem;margin-bottom:.8rem;display:flex;align-items:center;gap:.45rem}main>section>h2 .icon{color:var(--accent)}
+.summary-note{color:var(--muted);margin-top:.8rem;max-width:80ch;font-size:.92rem}.alert{background:var(--fail-bg);color:var(--fail-ink);border:1px solid #f3b8bc;border-radius:10px;padding:.8rem 1rem;margin-top:.9rem}
+.start{background:var(--panel);border:1px solid #b5cdf3;border-top:4px solid var(--accent);border-radius:12px;padding:1.1rem 1.3rem 1rem;box-shadow:var(--shadow)}
+.start>h2{font-size:1.15rem!important;margin-bottom:.5rem!important}.start-lead{font-size:1.05rem}.steps{color:var(--muted);margin:.6rem 0 .2rem;padding-left:1.2rem;display:grid;gap:.15rem}
+.index{margin-top:.6rem}.issue-index{display:grid;gap:.15rem;margin-top:.4rem}.issue-index a{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.7rem;align-items:center;padding:.4rem .5rem;border-radius:8px}
+.issue-index .num{min-width:1.5rem;height:1.5rem;font-size:.75rem}.index-title{overflow-wrap:anywhere}.index-meta{color:var(--muted);font-size:.84rem;display:inline-flex;align-items:center;gap:.35rem;white-space:nowrap}.index-meta .dot{margin-top:0}
+.issue-group+.issue-group{margin-top:1.8rem}.group-title{font-size:1.05rem;display:flex;align-items:center;gap:.5rem}.group-note{margin:.2rem 0 .8rem}
 .empty{background:var(--pass-bg);color:var(--pass-ink);border:1px solid #a9dcb9;border-radius:12px;padding:1rem 1.2rem}
 .notes{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1rem 1.2rem 1rem 2.4rem;display:grid;gap:.4rem}
 .pages-table{border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}.pages-table table{margin:0}
-@media(max-width:44rem){.issue-body{grid-template-columns:minmax(0,1fr)}.facts-list{grid-template-columns:minmax(0,1fr)}.facts-list dd{margin-bottom:.3rem}}
+@media(max-width:44rem){.issue-body{grid-template-columns:minmax(0,1fr)}.facts-list{grid-template-columns:minmax(0,1fr)}.facts-list dd{margin-bottom:.3rem}.tags{margin-left:0}.issue-index a{grid-template-columns:auto minmax(0,1fr)}.index-meta{grid-column:2;white-space:normal}}
+@media print{.index{display:none}}
 `;
 
 // entries: the runs as the detailed report takes them. issues: issueList(entries). overview: the pages table.
@@ -198,6 +215,27 @@ export async function writeIssueReport(output: string, { title, issues, entries,
   const pages = overview?.pages?.length ?? new Set(entries.map(({ run }) => run.page ?? run.case)).size;
   const cards: string[] = [];
   for (const [index, issue] of issues.entries()) cards.push(await issueCard(issue, index, { pages, details, restricted }));
+  // The cards under a heading for each result, worst first, each heading saying what to do with them.
+  const groupWords: Record<string, string> = {
+    fail: "Confirmed problems. Fix these first, worst first.",
+    "needs-review": "A script cannot decide these. Open each one and confirm it with a screen reader or by looking.",
+    advisory: "Not failures of a checkpoint, but they make the page harder to use.",
+    waived: "Accepted on purpose, with the reason and owner on each one.",
+  };
+  const grouped = ["fail", "needs-review", "advisory", "waived"].map((result) => {
+    const inside = issues.map((issue, index) => [issue, index] as const).filter(([issue]) => issue.result === result);
+    if (!inside.length) return "";
+    return `<section class="issue-group" aria-labelledby="group-${escape(result)}"><h3 class="group-title" id="group-${escape(result)}"><span class="badge ${escape(result)}">${resultIcon(result)}<span>${escape(resultWords[result] ?? result)}</span></span> ${plural(inside.length, "issue")}</h3><p class="quiet small group-note">${escape(groupWords[result] ?? "")}</p>${inside.map(([, index]) => cards[index]).join("\n")}</section>`;
+  }).join("\n");
+  // Every issue in one list at the top: a way in for someone who opens the report cold. Each row jumps to its card.
+  const first = issues[0];
+  const startHere = issues.length ? `<section class="start" aria-labelledby="start-title"><h2 id="start-title">${icon("pin")} Start here</h2>
+    <p class="start-lead">${first.result === "fail"
+      ? `Begin with <a href="#issue-1">issue 1, ${escape(first.rule?.help ?? first.id)}</a>: ${escape([first.severity, plural(first.count, "place")].filter(Boolean).join(", "))}${first.groups.some((group) => group.count > 1) ? ", one fix in a shared component" : ""}.`
+      : `Nothing failed outright. Open each issue below and confirm it by hand, starting with <a href="#issue-1">issue 1</a>.`}</p>
+    <ol class="steps small"><li><strong>Must fix</strong> issues are confirmed. <strong>Check by hand</strong> issues need a person: a script cannot decide them.</li><li>Each card says what is wrong, what a screen reader heard or gets, where the element is, and how it was found. <strong>How to fix</strong> opens under it.</li><li><strong>Full evidence</strong> has every step, the video and the Tab path. The filters on the left narrow the list.</li></ol>
+    <details class="index" open><summary>${icon("list")} All ${plural(issues.length, "issue")} at a glance</summary>
+    <ul class="contents issue-index">${issues.map((issue, index) => `<li><a href="#issue-${index + 1}"><span class="num" aria-hidden="true">${index + 1}</span><span class="index-title">${escape(issue.rule?.help ?? issue.id)}</span><span class="index-meta"><span class="dot ${escape(issue.result)}" aria-hidden="true"></span>${escape(resultWords[issue.result] ?? issue.result)}${issue.severity ? `, ${escape(issue.severity)}` : ""}, ${plural(issue.count, "place")}</span></a></li>`).join("")}</ul></details></section>` : "";
   const kinds = ["fail", "needs-review", "advisory", "waived"].filter((kind) => totals.results[kind]);
   const blocked = entries.filter(({ run }) => run.result === "blocked");
   const onPage = (name: string, result: string) => issues.filter((issue) => issue.result === result && issue.pages.includes(name)).length;
@@ -233,7 +271,7 @@ export async function writeIssueReport(output: string, { title, issues, entries,
     { title: "Found by", icon: "search", key: "found", rows: count(issues.flatMap((issue) => issue.foundBy)).sort(([, a], [, b]) => b - a).map(([name, total]) => ({ value: name, label: name, count: total, icon: /voiceover|nvda/i.test(name) ? icon("speaker") : "" })) },
     ...(pageOptions.length > 1 ? [{ title: "By page", icon: "file", key: "pages", rows: count(issues.flatMap((issue) => issue.pages)).sort(([, a], [, b]) => b - a).slice(0, 12).map(([name, total]) => ({ value: name, label: name, count: total })) }] : []),
   ];
-  const contents = [["summary-title", "Summary"], ...(issues.length ? [["dash-title", "Charts"]] : []), ["issues-title", "Issues", totals.issues], ...(pagesTable ? [["pages-title", "Pages", pages]] : []), ...(overview?.notes?.length ? [["notes-title", "Notes", overview.notes.length]] : [])] as [string, string, number?][];
+  const contents = [["summary-title", "Summary"], ...(issues.length ? [["start-title", "Start here"], ["dash-title", "Charts"]] : []), ["issues-title", "Issues", totals.issues], ...(pagesTable ? [["pages-title", "Pages", pages]] : []), ...(overview?.notes?.length ? [["notes-title", "Notes", overview.notes.length]] : [])] as [string, string, number?][];
   await writeText(output, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
@@ -254,15 +292,16 @@ export async function writeIssueReport(output: string, { title, issues, entries,
 </ul>
 <p class="summary-note">${escape(`${plural(totals.issues, "issue")} at ${plural(totals.places, "place")}, from ${plural(raw, "finding")}: an element found by several checks, or one component on several pages or rows, is listed once.${ran ? ` ${ran}` : ""}`)}</p>
 ${blocked.length ? `<p class="alert"><strong>${plural(blocked.length, "run")} could not finish.</strong> ${escape(blocked.map(({ run }) => `${run.page ?? run.case}: ${(run.errors ?? [])[0] ?? "blocked"}`).join(" "))}</p>` : ""}</section>
+${startHere}
 ${dashboard(panels, "issues")}
 <section aria-labelledby="issues-title"><h2 id="issues-title" tabindex="-1">${icon("list")} Issues, worst first</h2>
-${issues.length ? `${cards.join("\n")}<p id="no-match" class="empty" hidden>No issue matches these filters. Clear the filters to see all issues.</p>` : `<p class="empty">No issues were found. That is not a pass: many checkpoints still need a person. See the full evidence for what was tested.</p>`}
+${issues.length ? `${grouped}<p id="no-match" class="empty" hidden>No issue matches these filters. Clear the filters to see all issues.</p>` : `<p class="empty">No issues were found. That is not a pass: many checkpoints still need a person. See the full evidence for what was tested.</p>`}
 </section>
 ${pagesTable}
 ${overview?.notes?.length ? `<section aria-labelledby="notes-title"><h2 id="notes-title" tabindex="-1">Notes</h2><ul class="notes">${overview.notes.map((note) => `<li>${escape(note)}</li>`).join("")}</ul></section>` : ""}
 </main></div>
 ${viewerHtml}
-<script>${issues.length ? filterScript(".issue", ".no-boxes", "issues") : ""}${viewerScript}
+<script>${issues.length ? filterScript(".issue", ".issue-group", "issues") : ""}${viewerScript}
 document.querySelector('#export-print').addEventListener('click', () => {
   const closed = [...document.querySelectorAll('details:not([open])')];
   closed.forEach((item) => { item.open = true; });

@@ -109,10 +109,13 @@ export function describeElement(element: Element) {
   if (role === "page") return "the page";
   const label = (tag === "input" || tag === "select" || tag === "textarea") && input.id
     ? element.ownerDocument.querySelector(`label[for="${CSS.escape(input.id)}"]`)?.textContent : element.closest("label")?.textContent;
-  const textual = !["text field", "combo box", "search field", "list", "table", "form", "navigation", "main"].includes(role);
+  // Controls, links, headings and the like are named by their text. A box with no role of its own (a div) has
+  // no name, so it is described by the start of what it holds instead.
+  const textual = role && !["text field", "combo box", "search field", "list", "table", "form", "navigation", "main", "dialog", "region", "group"].includes(role);
   const name = clean(element.getAttribute("aria-label") || byId(element.getAttribute("aria-labelledby")) || label || element.getAttribute("alt")
     || element.getAttribute("title") || (textual ? element.textContent : "") || element.getAttribute("placeholder"));
-  const what = `${role || tag}${name ? ` "${name}"` : " with no name"}`;
+  const holds = !name && !textual ? clean((element.querySelector("h1,h2,h3,h4,h5,h6,[role=heading],legend,label")?.textContent) || element.textContent) : "";
+  const what = name ? `${role || tag} "${name}"` : holds ? `${role || tag} holding "${holds}"` : `${role || tag} with no name`;
   // Where it is: its table row and column, or else the heading it sits under.
   const where: string[] = [];
   const cell = element.closest("td,th,[role=cell],[role=gridcell]");
