@@ -9,6 +9,8 @@ import { shortClock, webVtt } from "./video.ts";
 import { coverageMap, loadAgreement } from "./coverage-map.ts";
 import { guidedQuestion, guidedSummary, verdictOf } from "./guided.ts";
 import { setupLine } from "./screen-readers.ts";
+import { categoryOf, dropdown, filterScript, searchField, issueTypeList, themeCss, viewerHtml, viewerScript, zoomable } from "./report-ui.ts";
+import type { IssueType } from "./report-ui.ts";
 import type { Page } from "playwright";
 import type { Check, NavStep, Run, RunEntry, SuggestedFix } from "./types.ts";
 import type { Comparison, FindingSummary } from "./compare.ts";
@@ -84,7 +86,7 @@ async function elementFigure(step: NavStep | undefined, source: string) {
     // A wide, flat image is unreadable in the side column, so it gets its own row.
     const bytes = await readScreenshot(source, step.elementScreenshot);
     const wide = bytes.readUInt32BE(16) > 480 && bytes.readUInt32BE(16) > bytes.readUInt32BE(20) * 4;
-    return `<figure class="element${wide ? " wide" : ""}">${await embed(source, step.elementScreenshot, `Element at step ${step.number}, ${result}`)}</figure>`;
+    return `<figure class="element${wide ? " wide" : ""}">${zoomable(await embed(source, step.elementScreenshot, `Element at step ${step.number}, ${result}`), `Element at step ${step.number}, ${result}`)}</figure>`;
   } catch (error) {
     return `<p class="no-image">Element image unavailable. ${escape(messageOf(error))}</p>`;
   }
@@ -93,7 +95,7 @@ async function elementFigure(step: NavStep | undefined, source: string) {
 async function viewport(step: NavStep | undefined, source: string) {
   if (!step?.screenshot) return "";
   try {
-    return `<figure class="viewport">${await embed(source, step.screenshot, `Browser viewport after step ${step.number}`)}<figcaption>Whole viewport at step ${escape(step.number)}</figcaption></figure>`;
+    return `<figure class="viewport">${zoomable(await embed(source, step.screenshot, `Browser viewport after step ${step.number}`), `Whole viewport at step ${step.number}`)}<figcaption>Whole viewport at step ${escape(step.number)}</figcaption></figure>`;
   } catch (error) {
     return `<p>Viewport image unavailable. ${escape(messageOf(error))}</p>`;
   }
@@ -120,11 +122,10 @@ function fixBlock(fix: SuggestedFix | null | undefined, about = "") {
   const id = `fix-${++fixCount}`;
   // Two findings can share a rule and an element, so the fix number keeps every region name unique.
   const forWhat = about ? ` for ${about}, fix ${fixCount}` : `, fix ${fixCount}`;
-  const checked = fix.verified === true ? `<span class="badge pass">Checked: the rule passes with this change</span>` : fix.verified === false ? `<span class="badge needs-review">Checked: the rule still fails, adjust it</span>` : "";
-  // A div, not a section: a labeled section is a landmark, and every fix would be one called "Suggested fix".
-  return `<div class="fix"><h5 id="${id}-title">Suggested fix ${checked}</h5><p>${escape(fix.explanation)}</p>
+  // Closed at first: the same fix often repeats for every place, and the code is long.
+  return `<details class="fix"><summary>Suggested fix${fix.verified === true ? " (checked: the rule passes with it)" : fix.verified === false ? " (checked: the rule still fails)" : ""}<span class="sr-only">${escape(forWhat)}</span></summary><p>${escape(fix.explanation)}</p>
     ${fix.before ? `<p class="where"><span>Now</span></p><pre tabindex="0" role="region" aria-label="Current code${escape(forWhat)}">${escape(fix.before)}</pre>` : ""}
-    <p class="where"><span>Change to</span> <button type="button" class="copy" data-copy="${id}" data-about="${escape(about)}">Copy the fix<span class="sr-only">${escape(forWhat)}</span></button></p><pre id="${id}" tabindex="0" role="region" aria-label="Suggested code${escape(forWhat)}">${escape(fix.after)}</pre></div>`;
+    <p class="where"><span>Change to</span> <button type="button" class="copy" data-copy="${id}" data-about="${escape(about)}">Copy the fix<span class="sr-only">${escape(forWhat)}</span></button></p><pre id="${id}" tabindex="0" role="region" aria-label="Suggested code${escape(forWhat)}">${escape(fix.after)}</pre></details>`;
 }
 
 const answerWords: Record<string, string> = { yes: "Yes", no: "No", "not-sure": "Not sure" };
@@ -147,11 +148,14 @@ function guidedBlock(check: Check, where: ReturnType<Where> | undefined) {
   </fieldset>`;
 }
 
-async function renderInstance(check: Check, step: NavStep | undefined, source: string, shared: string[] | null, where: Where) {
+// What the sidebar filters on: result, severity, the rule and its kind of problem, the run and the check that found it.
+const filterData = (check: Check | null, result: string | undefined, run: string) => ` data-result="${escape(result)}" data-run="${escape(run)}"${check ? ` data-severity="${escape(check.rule?.severity ?? "")}" data-kind="${escape(check.id)}" data-category="${escape(categoryOf(check))}" data-found="${escape(check.foundBy ?? "")}"` : ""}`;
+
+async function renderInstance(check: Check, step: NavStep | undefined, source: string, shared: string[] | null, where: Where, run: string) {
   const targets = selectors(check.selector);
   const axe = check.foundBy === "axe-core";
   const [lead, ...details] = shared ? [] : axe ? axeAdvice(check) : [check.summary];
-  return `<li class="instance ${escape(check.result)}" data-result="${escape(check.result)}">
+  return `<li class="instance ${escape(check.result)}"${filterData(check, check.result, run)}>
     ${await elementFigure(step, source)}
     <div class="facts">
       <p class="summary">${badge(check.result)}${check.change === "new" ? '<span class="badge new">New</span>' : ""}${check.ai ? '<span class="badge new">AI finding</span>' : ""}${lead ? ` ${escape(lead)}` : ""}${watch(step)}</p>
@@ -174,17 +178,16 @@ async function renderInstance(check: Check, step: NavStep | undefined, source: s
 // The name and role the browser computed for the element, when a check recorded them.
 const computedOf = (check: Check) => check.computed as { name?: string; role?: string } | null | undefined;
 
-async function renderRule(checks: Check[], steps: Steps, source: string, where: Where) {
+async function renderRule(checks: Check[], steps: Steps, source: string, where: Where, run: string) {
   const [first] = checks;
   const rule = first.rule ?? { id: first.id };
   // Advice that is identical for every element is shown once.
   const shared = first.foundBy === "axe-core" && checks.every((check: Check) => check.summary === first.summary) ? axeAdvice(first) : null;
-  const items = await Promise.all(checks.map((check: Check) => renderInstance(check, steps.get(Number(check.step)), source, shared, where)));
+  const items = await Promise.all(checks.map((check: Check) => renderInstance(check, steps.get(Number(check.step)), source, shared, where, run)));
   const ruleUrl = typeof rule.url === "string" ? rule.url : "";
   const link = /^https?:/.test(ruleUrl) ? `<a href="${escape(ruleUrl)}">About this requirement<span class="sr-only">: ${escape(rule.help)}</span></a>` : "";
   return `<article class="rule">
-    <header><h4>${escape(rule.help)}</h4>
-      <p class="tags">${rule.severity ? `<span class="severity ${escape(rule.severity)}">${escape(rule.severity)}</span>` : ""}<span>${checks.length} ${checks.length === 1 ? "place" : "places"}</span><code>${escape(first.id)}</code>${link}</p></header>
+    <header><p class="tags">${rule.severity ? `<span class="severity ${escape(rule.severity)}">${escape(rule.severity)}</span>` : ""}<span>${checks.length} ${checks.length === 1 ? "place" : "places"}</span><span>${escape(categoryOf(first))}</span><code>${escape(first.id)}</code>${link}</p><h4>${escape(rule.help)}</h4></header>
     ${first.fix ? `<div class="guidance"><div><h5>How to fix</h5>${list(asList(first.fix))}</div><div><h5>Check with a screen reader</h5>${list(asList(first.verify), "ul")}</div></div>` : ""}
     ${shared?.length ? `<div class="guidance"><div><h5>${escape(shared[0])}</h5>${list(shared.slice(1), "ul")}</div></div>` : ""}
     <ol class="instances">${items.slice(0, 3).join("")}</ol>
@@ -219,7 +222,7 @@ async function renderFindings(findings: Check[], steps: Steps, source: string, p
     const [result] = checks.map((check: Check) => check.result).sort((a, b) => rank(ranks, a) - rank(ranks, b));
     contents[index] = { anchor, title, count: checks.length, result };
     const rules = bucket(checks, (check: Check) => check.id).sort(([, a], [, b]) => worst(a) - worst(b));
-    const cards = await Promise.all(rules.map(([, same]) => renderRule(same, steps, source, where)));
+    const cards = await Promise.all(rules.map(([, same]) => renderRule(same, steps, source, where, prefix)));
     return `<section class="group" id="${anchor}" aria-labelledby="${anchor}-title"><h3 id="${anchor}-title" tabindex="-1">${escape(title)}</h3>${cards.join("")}</section>`;
   }));
   return { contents, html: sections.join("\n") };
@@ -243,9 +246,9 @@ function renderCheck(check: Check, titles: Map<string, string>) {
     <details><summary>Raw evidence<span class="sr-only"> for ${escape(id)}, step ${escape(check.step)}</span></summary><pre tabindex="0" role="region" aria-label="Raw evidence for ${escape(id)}, step ${escape(check.step)}">${json(details)}</pre></details></div>`;
 }
 
-async function renderStep(step: NavStep, checks: Check[], source: string, titles: Map<string, string>) {
+async function renderStep(step: NavStep, checks: Check[], source: string, titles: Map<string, string>, run: string) {
   const open = step.result === "fail" || step.result === "runner-error";
-  return `<li class="step ${escape(step.result)}" data-result="${escape(step.result)}">
+  return `<li class="step ${escape(step.result)}"${filterData(null, step.result, run)}>
     ${await elementFigure(step, source)}
     <div class="facts">
       <p class="summary">${badge(step.result)} <strong>Step ${escape(step.number)} · ${escape(step.key)}</strong> <span class="quiet">${escape(step.durationMs)} ms</span>${watch(step)}</p>
@@ -256,8 +259,8 @@ async function renderStep(step: NavStep, checks: Check[], source: string, titles
   </li>`;
 }
 
-async function renderStop(step: NavStep, check: Check | undefined, source: string) {
-  return `<li class="stop observed" data-result="observed">${await elementFigure(step, source)}<p><strong>${escape(step.key)}</strong> <code>${escape(step.after ?? "")}</code></p>
+async function renderStop(step: NavStep, check: Check | undefined, source: string, run: string) {
+  return `<li class="stop observed"${filterData(null, "observed", run)}>${await elementFigure(step, source)}<p><strong>${escape(step.key)}</strong> <code>${escape(step.after ?? "")}</code></p>
     ${check?.accessibleSnapshot ? `<p class="quiet">${escape(check.accessibleSnapshot.split("\n")[0].replace(/^- /, ""))}</p>` : ""}</li>`;
 }
 
@@ -328,7 +331,7 @@ async function renderRun({ run, source }: RunEntry, index: number, history: Hist
     const where = segment.dialog ? `with the dialog "${segment.dialog}" open` : segment.url ? `at ${segment.url}` : "";
     const steps = segment.steps.length > 1 ? `steps ${segment.steps[0]} to ${segment.steps.at(-1)}` : `step ${segment.steps[0]}`;
     try {
-      return `<figure class="focus-map" tabindex="0" aria-label="Focus order map ${escape(segment.segment)}, scrollable">${await embed(source, segment.image, `Focus order map ${segment.segment}: ${steps}, numbered in the order focus moved`)}<figcaption>Map ${escape(segment.segment)}, ${escape(steps)} ${escape(where)}. Numbers show the order focus moved; red marks a move that runs against the page layout.</figcaption></figure>`;
+      return `<figure class="focus-map">${zoomable(await embed(source, segment.image, `Focus order map ${segment.segment}: ${steps}, numbered in the order focus moved`), `Focus order map ${segment.segment}, ${steps}`)}<figcaption>Map ${escape(segment.segment)}, ${escape(steps)} ${escape(where)}. Numbers show the order focus moved; red marks a move that runs against the page layout.</figcaption></figure>`;
     } catch {
       return "";
     }
@@ -336,8 +339,8 @@ async function renderRun({ run, source }: RunEntry, index: number, history: Hist
   const positions = new Map(checks.map((check: Check, position): [Check, number] => [check, position]));
   const { contents, html } = await renderFindings(findings, steps, source, prefix, (check: Check) => ({ run: index, index: positions.get(check) }));
   if (trend) contents.unshift({ anchor: `${prefix}-trend`, title: "Trend", count: historyFor(history, run).length });
-  const journeyHtml = (await Promise.all(journey.map((step: NavStep) => renderStep(step, checksAt(step), source, titles)))).join("");
-  const stopsHtml = (await Promise.all(stops.map((step: NavStep) => renderStop(step, checksAt(step)[0], source)))).join("");
+  const journeyHtml = (await Promise.all(journey.map((step: NavStep) => renderStep(step, checksAt(step), source, titles, prefix)))).join("");
+  const stopsHtml = (await Promise.all(stops.map((step: NavStep) => renderStop(step, checksAt(step)[0], source, prefix)))).join("");
   const coverage = run.checkpoints ?? [];
   const manual = coverage.filter(({ result }) => ["manual-required", "not-tested"].includes(result)).length;
   const videoHtml = videoSection(run, source, prefix, outputDir);
@@ -374,58 +377,38 @@ async function renderRun({ run, source }: RunEntry, index: number, history: Hist
       ${run.review?.length ? `<details><summary>Other items to review (${run.review.length})</summary><ul>${run.review.map(({ id, help, count, targets }) => `<li><strong>${escape(id)}</strong> ${escape(help)} (${escape(count)})${Array.isArray(targets) && targets.length ? `<pre tabindex="0" role="region" aria-label="Details for ${escape(id)}">${json(targets)}</pre>` : ""}</li>`).join("")}</ul></details>` : ""}
     </section>
   </section>`;
-  return { body, contents, prefix, results: [...findings.map(({ result }) => result), ...others.map(({ result }) => result)] };
+  return { body, contents, prefix, findings, results: [...findings.map(({ result }) => result), ...others.map(({ result }) => result)] };
 }
 
 const styles = `
-:root{color-scheme:light dark;--page:#f4f6f8;--panel:#fff;--ink:#18242c;--muted:#50616d;--line:#d5dde3;--accent:#075985;--soft:#eef2f5;
---fail:#d01c1c;--fail-bg:#fdecec;--fail-ink:#8f1010;--pass:#16873e;--pass-bg:#e6f5eb;--pass-ink:#0c5a28;--warn:#d68900;--warn-bg:#fdf3df;--warn-ink:#704700;--info:#2563be;--info-bg:#e8effb;--info-ink:#1b4480}
-@media(prefers-color-scheme:dark){:root{--page:#0f171d;--panel:#18232b;--ink:#edf3f6;--muted:#a9bac5;--line:#33444f;--accent:#7cc4ee;--soft:#22303a;
---fail-bg:#431a1c;--fail-ink:#ffc2c2;--pass-bg:#143622;--pass-ink:#aee8c2;--warn-bg:#3d2d0c;--warn-ink:#ffdc96;--info-bg:#1a2f4f;--info-ink:#bcd5ff}}
-*{box-sizing:border-box}html{scroll-padding-top:1rem}body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-h1,h2,h3,h4,h5,p,ul,ol,dl,figure{margin:0}a{color:var(--accent)}code,pre{font-family:ui-monospace,monospace;font-size:.82rem}code{overflow-wrap:anywhere}
-:focus-visible{outline:3px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}
-.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.skip{position:absolute;left:1rem;top:-5rem;background:var(--panel);padding:.6rem 1rem;z-index:2}.skip:focus{top:1rem}
-.top{background:var(--panel);border-bottom:1px solid var(--line);padding:1.5rem clamp(1rem,4vw,2.5rem)}.top h1{font-size:1.7rem;line-height:1.2}
-.actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}button,.actions a{font:inherit;font-size:.9rem;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:.45rem .8rem;cursor:pointer;text-decoration:none}
-button:hover,.actions a:hover{border-color:var(--accent)}
-.layout{display:grid;grid-template-columns:17rem minmax(0,1fr);gap:2rem;padding:1.5rem clamp(1rem,4vw,2.5rem) 4rem;max-width:94rem;margin:auto}
-.side{position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow:auto;padding:3px}.side h2{font-size:.95rem;margin:1.25rem 0 .4rem}.side h2:first-child{margin-top:0}
-.filters{display:grid;gap:.3rem}.filters button{display:flex;justify-content:space-between;text-align:left;border-left:5px solid var(--line);background:var(--panel)}
-.filters button[aria-pressed=true]{background:var(--info-bg);color:var(--info-ink);font-weight:650;border-color:var(--info)}
-.filters [data-filter=fail]{border-left-color:var(--fail)}.filters [data-filter=pass]{border-left-color:var(--pass)}.filters :is([data-filter=needs-review],[data-filter=advisory],[data-filter=blocked],[data-filter=inconclusive]){border-left-color:var(--warn)}.filters [data-filter=observed]{border-left-color:var(--info)}
-.search{display:block;font-size:.9rem;margin-top:.9rem}.search input{display:block;width:100%;margin-top:.25rem;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--muted);border-radius:6px;padding:.4rem .6rem}
-#shown{font-size:.875rem;color:var(--muted);margin-top:.5rem}.contents{list-style:none;padding:0;font-size:.9rem}.contents a{display:flex;justify-content:space-between;gap:.5rem;padding:.3rem .5rem;border-radius:5px;text-decoration:none;color:var(--ink)}.contents a:hover{background:var(--soft);text-decoration:underline}
-.run+.run{margin-top:3rem;padding-top:2rem;border-top:2px solid var(--line)}.run-head h2{display:inline;font-size:1.4rem;margin-right:.4rem}.meta,.quiet,.no-image,figcaption{color:var(--muted);font-size:.9rem}.meta{margin-top:.3rem;overflow-wrap:anywhere}
-.group{margin-top:2rem}.group>h3{font-size:1.15rem;margin-bottom:.7rem}.group>p{margin-bottom:.6rem;max-width:75ch}
-.rule{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:1rem;overflow:hidden}.rule>header{padding:1rem 1.2rem .8rem}.rule h4{font-size:1.02rem}
-.tags{display:flex;flex-wrap:wrap;gap:.3rem .9rem;align-items:center;font-size:.875rem;color:var(--muted);margin-top:.3rem}
-.severity{font-weight:650;color:var(--ink)}.severity.Critical,.severity.Serious{color:var(--fail-ink)}
-.guidance{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:.8rem 2rem;background:var(--soft);padding:.9rem 1.2rem;font-size:.94rem}.guidance h5{font-size:.94rem;margin-bottom:.2rem}.guidance :is(ol,ul){padding-left:1.2rem}
-.instances,.journey,.stops{list-style:none;padding:0}.instance,.step{display:grid;grid-template-columns:minmax(0,16rem) minmax(0,1fr);gap:1.2rem;padding:1rem 1.2rem;border-top:1px solid var(--line)}
-.journey{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}.step:first-child{border-top:0}
-.element{display:flex;align-items:flex-start}.element img{display:block;max-width:100%;max-height:13rem;border-radius:3px}.element.wide{grid-column:1/-1}.element.wide+.facts{grid-column:1/-1}.viewport{margin-top:.8rem}.viewport img{max-width:100%;border:1px solid var(--line)}.focus-map{margin-top:.8rem;max-height:80vh;overflow:auto}.focus-map img{max-width:100%;border:1px solid var(--line)}.focus-map figcaption{font-size:.85rem;color:var(--muted,inherit)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1.1rem 1.3rem;box-shadow:var(--shadow)}.card>.run-head{border:0;box-shadow:none;padding:0;margin-bottom:.8rem}.card h3{font-size:1rem;margin:1rem 0 .4rem}.card :is(ul,ol){padding-left:1.3rem}.card>details{margin-top:.6rem}.run+.run{margin-top:3rem;padding-top:2rem;border-top:2px solid var(--line)}
+.run-head{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1.1rem 1.3rem;box-shadow:var(--shadow)}.run-head h2{display:inline;font-size:1.35rem;margin-right:.4rem}
+.group{margin-top:2rem}.group>h3{font-size:1.15rem;margin-bottom:.7rem;padding-bottom:.35rem;border-bottom:2px solid var(--line)}.group>p{margin-bottom:.6rem;max-width:75ch}
+.rule{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:1rem;overflow:hidden;box-shadow:var(--shadow)}.rule>header{padding:1rem 1.2rem .8rem}.rule h4{font-size:1.05rem;margin-top:.3rem}
+.tags{display:flex;flex-wrap:wrap;gap:.3rem .9rem;align-items:center;font-size:.86rem;color:var(--muted)}
+.guidance{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:.8rem 2rem;background:var(--soft);padding:.9rem 1.2rem;font-size:.94rem;border-top:1px solid var(--line)}.guidance h5{font-size:.94rem;margin-bottom:.2rem}.guidance :is(ol,ul){padding-left:1.2rem}
+.instances,.journey,.stops{list-style:none;padding:0}.instance,.step{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:1.2rem;padding:1rem 1.2rem;border-top:1px solid var(--line);border-left:5px solid transparent}
+.instance.fail,.step:is(.fail,.runner-error){border-left-color:var(--fail)}.instance:is(.needs-review,.advisory),.step:is(.needs-review,.blocked,.inconclusive){border-left-color:var(--warn)}.step.pass{border-left-color:var(--pass)}
+.journey{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}.step:first-child{border-top:0}
+.element{display:flex;align-items:flex-start}.element.wide{grid-column:1/-1}.element.wide+.facts{grid-column:1/-1}.viewport{margin-top:.8rem;display:grid;gap:.3rem}.viewport .zoom img{max-height:18rem}
+.focus-map{margin-top:.8rem;display:grid;gap:.3rem}.focus-map .zoom img{max-height:28rem}.focus-map figcaption{font-size:.86rem}
 .facts{display:grid;gap:.45rem;align-content:start;min-width:0}.facts ul{padding-left:1.2rem;font-size:.94rem}.summary{overflow-wrap:anywhere}.where{font-size:.9rem}.where>span{color:var(--muted);margin-right:.2rem}
 .where code{background:var(--soft);border-radius:4px;padding:.05rem .3rem}
-.badge{display:inline-block;font-size:.8rem;font-weight:650;border-radius:4px;padding:.05rem .45rem;margin-right:.25rem;background:var(--soft);color:var(--ink)}
-.badge:is(.fail,.runner-error){background:var(--fail-bg);color:var(--fail-ink)}.badge.pass{background:var(--pass-bg);color:var(--pass-ink)}.badge:is(.needs-review,.advisory,.blocked,.inconclusive,.manual-required,.incomplete){background:var(--warn-bg);color:var(--warn-ink)}.badge.waived{background:var(--soft);color:var(--muted);border:1px dashed var(--muted)}.badge:is(.observed,.scan-complete,.browser-only){background:var(--info-bg);color:var(--info-ink)}
-summary{cursor:pointer;font-size:.9rem;color:var(--accent);width:fit-content;max-width:100%;padding:.15rem 0}.more>summary{margin:.6rem 1.2rem;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border-radius:6px;padding:.7rem;margin:.4rem 0;max-height:24rem;overflow:auto}
+.more>summary{margin:.6rem 1.2rem}
 .check{padding:.7rem 0;border-bottom:1px solid var(--line)}dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.2rem .9rem;font-size:.9rem;margin:.4rem 0}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
-.stops{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.8rem}.stop{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:.8rem;font-size:.9rem;overflow-wrap:anywhere}.stop .element{height:7rem;align-items:center;margin-bottom:.5rem}.stop .element img{max-height:7rem}
-.heard{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem 1.2rem 1rem 3.4rem;font-size:.94rem}.heard li{padding:.15rem 0;overflow-wrap:anywhere}.badge.new{background:var(--info-bg);color:var(--info-ink)}.alert{background:var(--fail-bg);color:var(--fail-ink);border-radius:8px;padding:.8rem 1rem;margin-top:.8rem}.alert h3{font-size:1rem}.alert ul{padding-left:1.2rem}
-table{width:100%;border-collapse:collapse;text-align:left;font-size:.92rem;background:var(--panel)}caption{text-align:left;font-weight:650;padding:.5rem 0}th,td{border-bottom:1px solid var(--line);padding:.45rem .6rem;vertical-align:top;overflow-wrap:anywhere}.group table{table-layout:fixed}tbody th{font-weight:500}
-.scores{display:flex;flex-wrap:wrap;gap:1rem 2rem;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem 1.2rem;margin-top:1rem}
+.stops{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.8rem}.stop{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:.8rem;font-size:.9rem;overflow-wrap:anywhere;box-shadow:var(--shadow)}.stop .element{margin-bottom:.5rem}.stop .zoom img{max-height:7rem}
+.heard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1rem 1.2rem 1rem 3.4rem;font-size:.94rem}.heard li{padding:.15rem 0;overflow-wrap:anywhere}
+.alert{background:var(--fail-bg);color:var(--fail-ink);border:1px solid #f3b8bc;border-radius:10px;padding:.8rem 1rem;margin-top:.8rem}.alert h3{font-size:1rem}.alert ul{padding-left:1.2rem}
+.group table{table-layout:fixed}.group details>table,.run>table,.run details>table{border:1px solid var(--line);border-radius:8px}
+.scores{display:flex;flex-wrap:wrap;gap:1rem 2rem;align-items:flex-start;background:var(--soft);border-radius:10px;padding:1rem 1.2rem;margin-top:1rem}
 .score-main .big{font-size:2rem;font-weight:700;line-height:1}.score-list{list-style:none;padding:0;display:grid;gap:.25rem;font-size:.92rem}
-.fix{border-left:4px solid var(--pass);background:var(--soft);border-radius:6px;padding:.7rem .9rem;margin:.3rem 0}.fix h5{font-size:.95rem;display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}.fix p{font-size:.92rem}
+.fix{border-left:4px solid var(--pass);background:var(--soft);border-radius:8px;padding:.7rem .9rem;margin:.3rem 0}.fix p{font-size:.92rem;margin-top:.35rem}.fix:not([open]){padding:.45rem .9rem}
 .copy{font-size:.82rem;padding:.2rem .6rem;margin-left:.4rem}
-.guided{border:1px solid var(--line);border-left:4px solid var(--info);border-radius:6px;padding:.6rem .9rem;margin:.3rem 0;display:grid;gap:.4rem;min-width:0}.guided legend{font-weight:650;font-size:.95rem;padding:0 .2rem}.guided .choices{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem}.guided .choices label{display:inline-flex;gap:.35rem;align-items:center;min-height:2rem;cursor:pointer}.guided .note{font-size:.9rem;display:grid;gap:.2rem;max-width:32rem}.guided .note input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--muted);border-radius:6px;padding:.35rem .5rem}
-video{display:block;max-width:100%;height:auto;background:#000;border-radius:6px;margin:.4rem 0}.seek{font-size:.82rem;padding:.15rem .55rem;margin-left:.4rem;font-variant-numeric:tabular-nums}
+.guided{border:1px solid var(--line);border-left:4px solid var(--info);border-radius:8px;padding:.6rem .9rem;margin:.3rem 0;display:grid;gap:.4rem;min-width:0;background:var(--panel)}.guided legend{font-weight:650;font-size:.95rem;padding:0 .2rem}.guided .choices{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem}.guided .choices label{display:inline-flex;gap:.35rem;align-items:center;min-height:2rem;cursor:pointer}.guided .note{font-size:.9rem;display:grid;gap:.2rem;max-width:32rem}.guided .note input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line-strong);border-radius:6px;padding:.35rem .5rem}
+video{display:block;max-width:100%;height:auto;background:#000;border-radius:8px;margin:.4rem 0}.seek{font-size:.82rem;padding:.15rem .55rem;margin-left:.4rem;font-variant-numeric:tabular-nums}
 .transcript{display:grid;gap:.35rem;padding-left:0;list-style:none}.transcript li{display:flex;flex-wrap:wrap;gap:.4rem;align-items:baseline}.transcript .seek{margin-left:0}
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
-@media(max-width:62rem){.layout{grid-template-columns:minmax(0,1fr)}.side{position:static;max-height:none}.filters{display:flex;flex-wrap:wrap}.filters button{gap:.6rem}}
 @media(max-width:40rem){.instance,.step{grid-template-columns:minmax(0,1fr)}dl{grid-template-columns:1fr}dd{margin-bottom:.4rem}}
-@media print{.actions,.side,.skip{display:none}.layout{display:block;padding:0}body,.rule{background:#fff;color:#000}.instance,.step{break-inside:avoid}pre{max-height:none}}
+@media print{.rule{box-shadow:none}.instance,.step{break-inside:avoid}pre{max-height:none}}
 `;
 
 const client = `
@@ -437,39 +420,10 @@ function download(name, content, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const cards = [...document.querySelectorAll('li[data-result]')];
-const filters = [...document.querySelectorAll('[data-filter]')];
-const search = document.querySelector('#search');
-let chosen = 'all';
-function apply() {
-  const wanted = search.value.trim().toLowerCase();
-  let shown = 0;
-  for (const card of cards) {
-    const context = card.closest('.rule')?.querySelector('header').textContent ?? '';
-    const group = card.closest('.group').querySelector('h3').textContent;
-    const matches = (chosen === 'all' || card.dataset.result === chosen)
-      && (!wanted || (card.textContent + context + group).toLowerCase().includes(wanted));
-    card.hidden = !matches;
-    if (matches) shown++;
-  }
-  const filtering = chosen !== 'all' || wanted !== '';
-  for (const box of document.querySelectorAll('.more, .rule, .group')) {
-    const inside = [...box.querySelectorAll('li[data-result]')];
-    box.hidden = filtering && !inside.some(card => !card.hidden);
-    if (box.matches('.more')) box.open = filtering && !box.hidden;
-  }
-  for (const link of document.querySelectorAll('.contents a')) link.parentElement.hidden = document.querySelector(link.hash).hidden;
-  for (const button of filters) button.setAttribute('aria-pressed', String(button.dataset.filter === chosen));
-  document.querySelector('#shown').textContent = 'Showing ' + shown + ' of ' + cards.length;
-}
-for (const button of filters) button.addEventListener('click', () => { chosen = button.dataset.filter; apply(); });
-search.addEventListener('input', apply);
 for (const link of document.querySelectorAll('.contents a')) link.addEventListener('click', () =>
-  document.querySelector(link.hash).querySelector('h2, h3').focus({ preventScroll: true }));
+  document.querySelector(link.hash)?.querySelector('h2, h3')?.focus({ preventScroll: true }));
 document.querySelector('#export-html').addEventListener('click', () => {
-  chosen = 'all';
-  search.value = '';
-  apply();
+  window.resetFilters?.();
   download('accessibility-report.html', '<!doctype html>' + document.documentElement.outerHTML, 'text/html');
 });
 document.querySelector('#export-json').addEventListener('click', () =>
@@ -571,7 +525,7 @@ function renderOverview({ pages, untested, notes, compared }: Overview, runs: Re
   const anchor = (name: string) => runs[pages.findIndex((page) => page.name === name)]?.prefix;
   const section = (title: string, items: string[], intro = "") => (items.length ? `<h3>${title}</h3>${intro}${list(items, "ul")}` : "");
   const behavior = pages.flatMap(({ name, behavior: changes = [] }) => changes.map((change) => `${name}: ${change}`));
-  return `<section class="run" aria-labelledby="overview-title"><header class="run-head"><h2 id="overview-title">Overview</h2>
+  return `<section class="run card" aria-labelledby="overview-title"><header class="run-head"><h2 id="overview-title">Overview</h2>
     <p class="meta">${pages.length} pages tested. ${untested.length} pages found but not tested.</p></header>
     <table><caption>Pages tested</caption><thead><tr><th scope="col">Page</th><th scope="col">Result</th><th scope="col">Failed</th><th scope="col">To review</th>${compared ? '<th scope="col">New</th><th scope="col">No longer found</th>' : ""}</tr></thead>
     <tbody>${pages.map((page) => `<tr><th scope="row"><a href="#${anchor(page.name)}">${escape(page.name)}</a>${page.title ? ` <span class="quiet">${escape(page.title)}</span>` : ""}</th><td>${badge(page.result)}</td><td>${page.failed}</td><td>${page.review}</td>${compared ? `<td>${page.added ?? "—"}</td><td>${page.gone ?? "—"}</td>` : ""}</tr>`).join("")}</tbody></table>
@@ -592,7 +546,7 @@ function renderComparison(comparison: Comparison) {
   const { counts, journeys } = comparison;
   const findingList = (items: FindingSummary[]) => `<ul>${items.slice(0, 300).map((item) => `<li>${badge(item.result)} <strong>${escape(item.id)}</strong> ${escape(item.summary ?? "")}${item.selector && item.selector !== "Restricted evidence" ? ` <code>${escape(selectors(item.selector).join(" "))}</code>` : ""}${item.page ? ` <span class="quiet">${escape(item.page)}</span>` : ""}${item.was ? ` <span class="quiet">(was ${escape(resultNames[item.was] ?? item.was)})</span>` : ""}</li>`).join("")}</ul>${items.length > 300 ? `<p class="quiet">And ${items.length - 300} more, in compare.json.</p>` : ""}`;
   const all = (name: "new" | "fixed" | "open") => journeys.flatMap((journey) => journey[name]);
-  return `<section class="run" id="comparison" aria-labelledby="comparison-title"><header class="run-head"><h2 id="comparison-title" tabindex="-1">Compared with the baseline</h2>
+  return `<section class="run card" id="comparison" aria-labelledby="comparison-title"><header class="run-head"><h2 id="comparison-title" tabindex="-1">Compared with the baseline</h2>
     <p class="meta">${counts.new} new, ${counts.fixed} fixed and ${counts.open} still open, across ${counts.compared} ${counts.compared === 1 ? "journey" : "journeys"} found in both runs. New findings carry a New badge below.</p></header>
     <table><caption>Findings compared with the baseline</caption><thead><tr><th scope="col">Page or journey</th><th scope="col">Reader</th><th scope="col">New</th><th scope="col">Fixed</th><th scope="col">Still open</th><th scope="col">Comparison</th></tr></thead>
     <tbody>${journeys.map((journey) => `<tr><th scope="row">${escape(journey.page)}${journey.role ? ` <span class="quiet">${escape(journey.role)}</span>` : ""}</th><td>${escape(journey.reader)}</td><td>${journey.new.length}</td><td>${journey.fixed.length}</td><td>${journey.open.length}</td><td>${escape(journey.why ?? statusWords[journey.status] ?? journey.status)}${journey.setupChanged ? ` <span class="quiet">Screen reader setup changed: ${escape(journey.setupChanged)}.</span>` : ""}</td></tr>`).join("")}</tbody></table>
@@ -619,7 +573,7 @@ async function coverageSection() {
   const map = coverageMap(await loadAgreement());
   const names: Record<string, string> = { full: "Fully automated", partial: "Partly automated", judgment: "Needs judgment" };
   const count = (coverage: string) => map.filter((entry) => entry.coverage === coverage).length;
-  return `<section class="run" id="coverage-map" aria-labelledby="coverage-map-title"><header class="run-head"><h2 id="coverage-map-title" tabindex="-1">What this audit covers</h2>
+  return `<section class="run card" id="coverage-map" aria-labelledby="coverage-map-title"><header class="run-head"><h2 id="coverage-map-title" tabindex="-1">What this audit covers</h2>
     <p class="meta">Of the ${map.length} WCAG 2.2 A and AA criteria, ${count("full")} are fully automated, ${count("partial")} partly automated, and ${count("judgment")} need a person's judgment. A criterion with no finding here is not a pass unless it is fully automated.</p></header>
     <details><summary>All ${map.length} criteria</summary><table><caption>Coverage of WCAG 2.2 A and AA</caption><thead><tr><th scope="col">Criterion</th><th scope="col">Coverage</th><th scope="col">How</th><th scope="col">AI check</th></tr></thead>
     <tbody>${map.map((entry) => `<tr><th scope="row">${escape(entry.id)} ${escape(entry.title)} (${escape(entry.level)})</th><td>${escape(names[entry.coverage])}</td><td>${escape(entry.how)}</td><td>${entry.ai.map((check) => escape(`${check.rule}: ${check.agreement === null ? "not measured yet" : `${Math.round(check.agreement * 100)}% agreement`}, ${check.status}`)).join("<br>") || "none"}</td></tr>`).join("")}</tbody></table></details></section>`;
@@ -634,28 +588,52 @@ async function writeReport(output: string, entries: RunEntry[], title: string, {
   const results = runs.flatMap((run) => run.results);
   const guided = guidedSummary(evidence);
   const kinds = [...new Set(results.filter((result): result is string => Boolean(result)))].sort((a, b) => rank(ranks, a) - rank(ranks, b));
-  const filter = (value: string, name: string, total: number) => `<button type="button" data-filter="${escape(value)}" aria-pressed="${value === "all"}"><span>${name}</span> <span>${total}</span></button>`;
-  const compared = comparison ? '<h2>Comparison</h2><ul class="contents"><li><a href="#comparison"><span>Compared with the baseline</span> <span>' + (comparison.counts.new + comparison.counts.fixed) + "</span></a></li></ul>" : "";
-  const contents = compared + runs.map(({ contents: items, prefix }, index) => `${runs.length > 1 ? `<h2><a href="#${prefix}">${escape(entries[index].run.case)}</a></h2>` : "<h2>Contents</h2>"}
-    <ul class="contents">${items.map(({ anchor, title: name, count }) => `<li><a href="#${anchor}"><span>${escape(name)}</span> <span>${count}</span></a></li>`).join("")}</ul>`).join("")
-    + (guided.asked ? `<h2>Guided checks</h2><p id="guided-total" class="quiet">${guidedWords(guided)}</p><p id="guided-saved" class="sr-only" role="status"></p>` : "")
-    + '<h2>Coverage</h2><ul class="contents"><li><a href="#coverage-map"><span>What this audit covers</span> <span>55</span></a></li></ul>';
+  // The sidebar: search, dropdowns for result, severity, run and the check that found it, and the issue types.
+  const findings = runs.flatMap((run) => run.findings);
+  const tally = (values: string[]) => [...values.reduce((map, value) => map.set(value, (map.get(value) ?? 0) + 1), new Map<string, number>())];
+  const resultOptions = kinds.map((kind): [string, string] => [kind, `${resultNames[kind] ?? kind.replaceAll("-", " ")} (${results.filter((result) => result === kind).length})`]);
+  const severityOptions = tally(findings.map((check) => check.rule?.severity ?? "").filter(Boolean)).sort(([a], [b]) => rank(severities, a) - rank(severities, b)).map(([level, total]): [string, string] => [level, `${level} (${total})`]);
+  const runOptions = runs.map(({ prefix }, index): [string, string] => [prefix, `${index + 1}. ${entries[index].run.page ?? entries[index].run.case}`]);
+  const foundOptions = tally(findings.map((check) => check.foundBy ?? "").filter(Boolean)).map(([name, total]): [string, string] => [name, `${name} (${total})`]);
+  const types = new Map<string, IssueType>();
+  for (const check of findings) {
+    const known = types.get(check.id);
+    if (known) {
+      known.count += 1;
+      if (rank(ranks, check.result) < rank(ranks, known.result)) known.result = check.result;
+    } else types.set(check.id, { kind: check.id, title: check.rule?.help ?? check.id, category: categoryOf(check), count: 1, result: check.result });
+  }
+  const compared = comparison ? '<h3>Comparison</h3><ul class="contents"><li><a href="#comparison"><span>Compared with the baseline</span> <span class="count">' + (comparison.counts.new + comparison.counts.fixed) + "</span></a></li></ul>" : "";
+  const contents = compared + runs.map(({ contents: items, prefix }, index) => `${runs.length > 1 ? `<h3><a href="#${prefix}">${escape(entries[index].run.case)}</a></h3>` : ""}
+    <ul class="contents">${items.map(({ anchor, title: name, count }) => `<li><a href="#${anchor}"><span>${escape(name)}</span> <span class="count">${count}</span></a></li>`).join("")}</ul>`).join("")
+    + '<h3>Coverage</h3><ul class="contents"><li><a href="#coverage-map"><span>What this audit covers</span> <span class="count">55</span></a></li></ul>';
+  const firstRun = entries[0]?.run;
   await writeText(output, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>${escape(title)}</title><style>${styles}</style></head>
+<title>${escape(title)}</title><style>${themeCss}${styles}</style></head>
 <body><a class="skip" href="#findings">Skip to the results</a>
-<header class="top"><h1>${escape(title)}</h1>${redact ? `<p class="quiet">Screenshots in this report are pixelated so that page content cannot be read.</p>` : ""}
+<header class="top"><div class="top-inner"><div><p class="eyebrow">Screen reader audit: full evidence</p><h1>${escape(title)}</h1>
+<p class="meta">${escape([`${runs.length} ${runs.length === 1 ? "run" : "runs"}`, `${findings.length} ${findings.length === 1 ? "finding" : "findings"}`, firstRun?.startedAt && `${firstRun.startedAt.slice(0, 16).replace("T", " ")} UTC`].filter(Boolean).join(" · "))}</p>
+${redact ? `<p class="quiet small">Screenshots in this report are pixelated so that page content cannot be read.</p>` : ""}</div>
 <div class="actions"><button type="button" id="export-html">Download HTML</button><button type="button" id="export-json">Download JSON</button>
 ${excel ? `<a download="violations.xlsx" href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${excel}">Download Excel</a>` : ""}
 ${bundle ? `<a download="violations-with-screenshots.zip" href="data:application/zip;base64,${bundle}">Download Excel and screenshots</a>` : ""}
-<button type="button" id="export-print">Print / Save as PDF</button></div>
-${guided.asked ? `<p class="quiet">${guided.asked} ${guided.asked === 1 ? "finding has" : "findings have"} a guided check: a yes or no question for a person. Answers are kept in this browser and go into Download JSON and Download HTML; <code>npm run report</code> on that JSON keeps them.</p>` : ""}</header>
-<div class="layout"><nav class="side" aria-label="Filter and contents"><h2 id="filter-title">Show</h2>
-<div class="filters" role="group" aria-labelledby="filter-title">${filter("all", "All results", results.length)}${kinds.map((kind) => filter(kind, resultName(kind), results.filter((result) => result === kind).length)).join("")}</div>
-<label class="search">Search results<input id="search" type="search" autocomplete="off"></label><p id="shown" role="status"></p><p id="copied" class="sr-only" role="status"></p>
-${contents}</nav>
-<main id="findings" tabindex="-1">${comparison ? renderComparison(comparison) : ""}${overview ? renderOverview(overview, runs) : ""}${runs.map(({ body }) => body).join("\n")}${coverage}</main></div>
+<button type="button" id="export-print">Print / Save as PDF</button></div></div>
+${guided.asked ? `<p class="top-note quiet small">${guided.asked} ${guided.asked === 1 ? "finding has" : "findings have"} a guided check: a yes or no question for a person. Answers are kept in this browser and go into Download JSON and Download HTML; <code>npm run report</code> on that JSON keeps them.</p>` : ""}</header>
+<div class="layout"><aside class="side" aria-label="Filters and contents">
+<div class="side-box"><h2 id="filter-title">Filter results</h2>
+${searchField("Search results")}
+${dropdown("result", "Result", resultOptions)}
+${dropdown("severity", "Severity", severityOptions)}
+${dropdown("run", runs.length > 1 && overview ? "Page" : "Run", runOptions)}
+${dropdown("found", "Found by", foundOptions)}
+<div class="filter-foot"><p id="shown" role="status"></p><button type="button" id="clear-filters" disabled>Clear filters</button></div><p id="copied" class="sr-only" role="status"></p></div>
+${issueTypeList([...types.values()], resultNames)}
+${guided.asked ? `<div class="side-box"><h2 id="guided-title">Guided checks</h2><p id="guided-total" class="quiet">${guidedWords(guided)}</p><p id="guided-saved" class="sr-only" role="status"></p></div>` : ""}
+<nav class="side-box" aria-labelledby="contents-title"><h2 id="contents-title">Contents</h2>${contents}</nav></aside>
+<main id="findings" tabindex="-1">${comparison ? renderComparison(comparison) : ""}${overview ? renderOverview(overview, runs) : ""}${runs.map(({ body }) => body).join("\n")}${coverage}<p id="no-match" class="quiet" hidden>Nothing matches these filters. Clear the filters to see every result.</p></main></div>
+${viewerHtml}
 <script id="evidence-json" type="application/json">${JSON.stringify(evidence, null, 2).replaceAll("<", "\\u003c")}</script>
-<script>${client}</script></body></html>\n`);
+<script>${filterScript("li[data-result]", ".more, .rule, .group", "results")}${viewerScript}${client}</script></body></html>\n`);
 }
