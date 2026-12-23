@@ -16,6 +16,7 @@ export const scriptExtension = extname(fileURLToPath(import.meta.url));
 export const scriptPath = (name: string) => here(`./${name}${scriptExtension}`);
 
 export const commands: Record<string, { script: string; summary: string }> = {
+  start: { script: "start", summary: "Start here: checks the setup, asks for what is missing, runs auto with .env, and opens the report." },
   audit: { script: "audit", summary: "Run one test case (a journey) with VoiceOver, NVDA, the virtual reader, or browser only." },
   suite: { script: "suite", summary: "Run every case in a suite file and merge the reports." },
   discover: { script: "discover", summary: "Scan one page with no test case: axe, keyboard, focus, speech rules." },
@@ -50,6 +51,7 @@ export function usage() {
     ...rows,
     "",
     "Examples:",
+    "  npx deque-a11y-auditor start",
     "  npx deque-a11y-auditor discover --url https://example.com",
     "  npx deque-a11y-auditor audit --case cases/candidates.json --browser-only",
     "  npx deque-a11y-auditor doctor",

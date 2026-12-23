@@ -22,6 +22,7 @@
     "node": ">=24.2"
   },
   "scripts": {
+    "start": "node src/start.ts",
     "audit": "node src/audit.ts",
     "test": "node --test test/*.test.ts",
     "build": "tsc -p tsconfig.build.json",
