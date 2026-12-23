@@ -4,7 +4,8 @@ import { readScreenshot, setRedaction } from "./screenshot.ts";
 import { messageOf, writeText } from "./files.ts";
 import { speechCheckpoints } from "./speech-rules.ts";
 import { historyFor, trendChart } from "./history.ts";
-import { dirname, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { writeFile } from "node:fs/promises";
 import { shortClock, webVtt } from "./video.ts";
 import { coverageMap, loadAgreement } from "./coverage-map.ts";
 import { guidedQuestion, guidedSummary, verdictOf } from "./guided.ts";
@@ -599,7 +600,14 @@ async function writeReport(output: string, entries: RunEntry[], title: string, {
   const coverage = await coverageSection();
   const evidence = entries.map(({ run }) => run);
   const excel = workbook ? (await readFile(workbook)).toString("base64") : null;
-  const bundle = workbook ? (await evidenceBundle(entries)).toString("base64") : null;
+  // The workbook with every screenshot is saved beside the report, not inside it: inside, it stored each
+  // screenshot a second time, as base64, and made the report twice as large. The workbook alone is small.
+  let bundle: string | null = null;
+  if (workbook) {
+    const file = join(dirname(resolve(output)), `${basename(output, ".html")}-excel-and-screenshots.zip`);
+    await writeFile(file, await evidenceBundle(entries));
+    bundle = basename(file);
+  }
   const results = runs.flatMap((run) => run.results);
   const guided = guidedSummary(evidence);
   const kinds = [...new Set(results.filter((result): result is string => Boolean(result)))].sort((a, b) => rank(ranks, a) - rank(ranks, b));
@@ -645,7 +653,7 @@ async function writeReport(output: string, entries: RunEntry[], title: string, {
 ${redact ? `<p class="quiet small">Screenshots in this report are pixelated so that page content cannot be read.</p>` : ""}</div>
 <div class="actions"><button type="button" id="export-html">${icon("download")}Download HTML</button><button type="button" id="export-json">${icon("braces")}Download JSON</button>
 ${excel ? `<a download="violations.xlsx" href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${excel}">${icon("table")}Download Excel</a>` : ""}
-${bundle ? `<a download="violations-with-screenshots.zip" href="data:application/zip;base64,${bundle}">${icon("image")}Download Excel and screenshots</a>` : ""}
+${bundle ? `<a download href="${escape(bundle)}">${icon("image")}Download Excel and screenshots</a>` : ""}
 <button type="button" id="export-print">${icon("print")}Print / Save as PDF</button></div></div>
 ${guided.asked ? `<p class="top-note quiet small">${guided.asked} ${guided.asked === 1 ? "finding has" : "findings have"} a guided check: a yes or no question for a person. Answers are kept in this browser and go into Download JSON and Download HTML; <code>npm run report</code> on that JSON keeps them.</p>` : ""}</header>
 <div class="layout"><aside class="side" aria-label="Filters and contents">
