@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { observe } from "./audit.ts";
 import { heardFindings } from "./heard-checks.ts";
 import { maximalPhrases } from "./screen-readers.ts";
+import { withoutHints } from "./speech-words.ts";
 import type { Page } from "playwright";
 import type { ExposedStates, HeardStep } from "./heard-checks.ts";
 import type { Finding, Reader } from "./types.ts";
@@ -66,11 +67,15 @@ async function browserInFront(reader: Reader) {
   if (app && !/chrom|webkit|playwright|safari/i.test(app)) throw new Error("Another app came to the front, so the screen reader pass stopped and nothing it heard was saved. Keep the browser window in front while the screen reader speaks.");
 }
 
-// Listens until the reader has spoken and then stayed quiet, or until the time runs out.
+// Listens until the reader has spoken and then stayed quiet, or until the time runs out. VoiceOver's usage
+// hint ("You are currently on a checkbox. To select…") says nothing about the control, so it is dropped:
+// a capture of the hint alone counts as silence, which a Tab stop retries and a press leaves undecided,
+// instead of reading as "the reader spoke but left the state out".
 export async function listen(reader: Reader, { ms = 4000, quietMs = 900 } = {}) {
   const { actual } = await observe(() => reader.spokenPhraseLog(), () => false, ms, { quietMs });
   await browserInFront(reader);
-  return maximalPhrases(actual ?? []).filter((phrase) => !phrase.toLowerCase().includes(markerText.toLowerCase())).join(" ").replace(/\s+/g, " ").trim();
+  const phrases = maximalPhrases(actual ?? []).filter((phrase) => !phrase.toLowerCase().includes(markerText.toLowerCase()));
+  return phrases.map((phrase) => withoutHints(phrase)).join(" ").replace(/\s+/g, " ").trim();
 }
 
 // Tab stops from a marker at the top of the page, until focus comes back round, leaves the page, or the limit.

@@ -69,3 +69,24 @@ test("onlyHints treats silence and VoiceOver's usage hint alone as no announceme
   assert.equal(onlyHints(["Refresh results, button", "You are currently on a button."]), false);
   assert.equal(onlyHints(["Refresh results, button"]), false);
 });
+
+test("a step that heard only VoiceOver's usage hint listens again without pressing a state key twice", async () => {
+  const { hintRetry } = await import("../src/audit.ts");
+  // Tab: go back and press it again, or leave and come back when there is no earlier focus.
+  assert.equal(hintRetry("Tab", "#name", "#email"), "key");
+  assert.equal(hintRetry("Shift+Tab", "#email", "#name"), "key");
+  assert.equal(hintRetry("Tab", null, "#name"), "focus");
+  // Space on a checkbox that keeps focus: never pressed again (that would uncheck it), focus leaves and comes back.
+  assert.equal(hintRetry("Space", "#shortlisted", "#shortlisted"), "focus");
+  assert.equal(hintRetry("Enter", { frames: ["#app"], selector: "#bold" }, { frames: ["#app"], selector: "#bold" }), "focus");
+  // A key that moved focus may have opened something that leaving would close: no retry.
+  assert.equal(hintRetry("Enter", "#menu-button", "#menu-item-1"), null);
+  assert.equal(hintRetry("", "#a", "#a"), null);
+});
+
+test("listening drops VoiceOver's usage hint, so a hint alone reads as silence", async () => {
+  const { listen } = await import("../src/heard-tab.ts");
+  const reader = (phrases: string[]) => ({ spokenPhraseLog: async () => phrases }) as unknown as Parameters<typeof listen>[0];
+  assert.equal(await listen(reader(["You are currently on a checkbox. To select or deselect this checkbox, press Control-Option-Space."]), { ms: 300, quietMs: 100 }), "");
+  assert.equal(await listen(reader(["checked Shortlisted only checkbox. You are currently on a checkbox."]), { ms: 300, quietMs: 100 }), "checked Shortlisted only checkbox.");
+});
