@@ -37,9 +37,9 @@ npm run discover -- --url https://staging.example.com/interview --role candidate
 
 Signed-in evidence is restricted by default: the report omits screenshots, selectors, and page text. With a test account and disposable data, add `--masked-evidence` to include them, which you need in order to locate each element. Input values stay masked in screenshots, but other page text and the page path remain visible.
 
-## Screen reader scan
+## Page scan
 
-Every discovery state also runs the rules in `src/speech-rules.ts`. They cover problems that the default axe-core rules do not report. Each finding names its Deque checkpoint, the fix, and how to verify the fix with a screen reader. The HTML report shows these steps, and the workbook puts them in Comments.
+Every discovery state also runs the rules in `src/speech-rules.ts`. They read the page's code and predict what a screen reader would get, so no screen reader runs; reports list them as found by "Page scan" (reports from before December 2026 called it "Screen reader scan"). What VoiceOver or NVDA actually said is listed under the reader's own name. They cover problems that the default axe-core rules do not report. Each finding names its Deque checkpoint, the fix, and how to verify the fix with a screen reader. The HTML report shows these steps, and the workbook puts them in Comments.
 
 | Result | Meaning |
 | --- | --- |

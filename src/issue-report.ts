@@ -206,7 +206,7 @@ export async function writeIssueReport(output: string, { title, issues, entries,
     { title: "Found by", icon: "search", key: "found", rows: count(issues.flatMap((issue) => issue.foundBy)).sort(([, a], [, b]) => b - a).map(([name, total]) => ({ value: name, label: name, count: total, icon: /voiceover|nvda/i.test(name) ? icon("speaker") : "" })) },
     ...(pageOptions.length > 1 ? [{ title: "By page", icon: "file", key: "pages", rows: count(issues.flatMap((issue) => issue.pages)).sort(([, a], [, b]) => b - a).slice(0, 12).map(([name, total]) => ({ value: name, label: name, count: total })) }] : []),
   ];
-  const contents = [["summary-title", "Summary"], ...(issues.length ? [["dash-title", "Dashboard"]] : []), ["issues-title", "Issues", totals.issues], ...(pagesTable ? [["pages-title", "Pages", pages]] : []), ...(overview?.notes?.length ? [["notes-title", "Notes", overview.notes.length]] : [])] as [string, string, number?][];
+  const contents = [["summary-title", "Summary"], ...(issues.length ? [["dash-title", "Charts"]] : []), ["issues-title", "Issues", totals.issues], ...(pagesTable ? [["pages-title", "Pages", pages]] : []), ...(overview?.notes?.length ? [["notes-title", "Notes", overview.notes.length]] : [])] as [string, string, number?][];
   await writeText(output, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
@@ -225,7 +225,7 @@ export async function writeIssueReport(output: string, { title, issues, entries,
   <li class="advisory">${resultIcon("advisory")}<strong>${totals.results.advisory}</strong> <span>best ${totals.results.advisory === 1 ? "practice" : "practices"}</span></li>
   <li>${icon("file")}<strong>${pages}</strong> <span>${pages === 1 ? "page" : "pages"} tested</span></li>
 </ul>
-<p class="summary-note">${escape(`${raw} findings were merged into ${plural(totals.issues, "issue")} at ${plural(totals.places, "place")}: the same element found by several checks, or the same component on several pages or rows, is listed once.${ran ? ` ${ran}` : ""}`)}</p>
+<p class="summary-note">${escape(`${plural(totals.issues, "issue")} at ${plural(totals.places, "place")}, from ${plural(raw, "finding")}: an element found by several checks, or one component on several pages or rows, is listed once.${ran ? ` ${ran}` : ""}`)}</p>
 ${blocked.length ? `<p class="alert"><strong>${plural(blocked.length, "run")} could not finish.</strong> ${escape(blocked.map(({ run }) => `${run.page ?? run.case}: ${(run.errors ?? [])[0] ?? "blocked"}`).join(" "))}</p>` : ""}</section>
 ${dashboard(panels, "issues")}
 <section aria-labelledby="issues-title"><h2 id="issues-title" tabindex="-1">${icon("list")} Issues, worst first</h2>

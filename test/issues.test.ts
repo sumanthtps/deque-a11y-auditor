@@ -28,7 +28,7 @@ test("one element found by several checks for one checkpoint is one place", () =
   const issues = issueList([
     run("/", [
       check({ id: "label", checkpoint: "4.1.2.a", selector, sourceCode: "<input id=email>" }),
-      check({ id: "sr-read-without-name", checkpoint: "4.1.2.a", selector, sourceCode: "<input id=email>", foundBy: "Screen reader scan", result: "needs-review", summary: "Read as edit text with no name." }),
+      check({ id: "sr-read-without-name", checkpoint: "4.1.2.a", selector, sourceCode: "<input id=email>", foundBy: "Page scan", result: "needs-review", summary: "Read as edit text with no name." }),
     ]),
     run("/ read by VoiceOver", [check({ id: "sr-control-not-read", checkpoint: "4.1.2.a", selector, sourceCode: "<input id=email>", foundBy: "VoiceOver", result: "needs-review", summary: "VoiceOver said only edit text." })], { page: "/" }),
   ]);
@@ -36,14 +36,14 @@ test("one element found by several checks for one checkpoint is one place", () =
   const [issue] = issues;
   assert.equal(issue.id, "label", "The failing axe-core finding leads");
   assert.deepEqual(issue.places[0].also.map(({ id }) => id), ["sr-read-without-name", "sr-control-not-read"]);
-  assert.deepEqual(issue.foundBy, ["axe-core", "Screen reader scan", "VoiceOver"]);
+  assert.deepEqual(issue.foundBy, ["axe-core", "Page scan", "VoiceOver"]);
   assert.deepEqual(issue.pages, ["/"], "A reader run counts for the page it read");
 });
 
 test("a better finding found later leads and keeps the earlier one's words", () => {
   const selector = JSON.stringify(["#x"]);
   const [issue] = issueList([run("/", [
-    check({ id: "sr-opened-silently", checkpoint: "4.1.2.a", selector, foundBy: "Screen reader scan", result: "needs-review", summary: "Opens without aria-expanded." }),
+    check({ id: "sr-opened-silently", checkpoint: "4.1.2.a", selector, foundBy: "Page scan", result: "needs-review", summary: "Opens without aria-expanded." }),
     check({ id: "button-name", checkpoint: "4.1.2.a", selector, summary: "No name." }),
   ])]);
   assert.equal(issue.id, "button-name");

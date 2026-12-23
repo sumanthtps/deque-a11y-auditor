@@ -32,7 +32,7 @@ export interface Issue {
   lead: Place;
 }
 // Turns the findings of every page and reader run into issues: each problem once, with every place it was found.
-//   1. One element found by several checks (axe-core, the screen reader scan, VoiceOver or NVDA, an AI check) for
+//   1. One element found by several checks (axe-core, the page scan, VoiceOver or NVDA, an AI check) for
 //      the same checkpoint is one place. The other checks' words stay with it as "Also found".
 //   2. The same element (same selector, same markup apart from generated numbers) on several pages, such as the
 //      site header, is one place on those pages.
@@ -46,7 +46,10 @@ const rank = (list: string[], value: string | null | undefined) => {
   const at = list.indexOf(value ?? "");
   return at < 0 ? list.length : at;
 };
-const tools: Record<string, number> = { "axe-core": 0, "Screen reader scan": 1, "Keyboard check": 2 };
+const tools: Record<string, number> = { "axe-core": 0, "Page scan": 1, "Keyboard check": 2 };
+// The speech rules read the page's code; no screen reader runs. Reports saved before the name changed called
+// them "Screen reader scan", which read as if VoiceOver or NVDA had heard the problem.
+export const toolName = (name: string | null | undefined) => (name === "Screen reader scan" ? "Page scan" : name);
 const hidden = (value: unknown) => value == null || value === "Restricted evidence";
 
 // Markup with the parts that differ between copies of one component taken out: ids and references, addresses,
@@ -78,7 +81,8 @@ export function issueList(entries: RunEntry[]): Issue[] {
     const page = run.page ?? run.case;
     for (const check of run.checks ?? []) {
       if (!check.rule) continue;
-      found.push({ check, runIndex, source, step: steps.get(Number(check.step)), pages: check.pages?.length ? check.pages : [page ?? ""] });
+      const named = check.foundBy === "Screen reader scan" ? { ...check, foundBy: "Page scan" } : check;
+      found.push({ check: named, runIndex, source, step: steps.get(Number(check.step)), pages: check.pages?.length ? check.pages : [page ?? ""] });
     }
   }
   // 1 and 2: one element, one checkpoint.

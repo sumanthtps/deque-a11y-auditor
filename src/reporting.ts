@@ -9,6 +9,7 @@ import { shortClock, webVtt } from "./video.ts";
 import { coverageMap, loadAgreement } from "./coverage-map.ts";
 import { guidedQuestion, guidedSummary, verdictOf } from "./guided.ts";
 import { setupLine } from "./screen-readers.ts";
+import { issueList } from "./issues.ts";
 import { categoryIcon, categoryOf, dashboard, dashboardCss, dropdown, filterScript, icon, resultIcon, searchField, severityIcon, issueTypeList, themeCss, viewerHtml, viewerScript, zoomable } from "./report-ui.ts";
 import type { DashPanel, IssueType } from "./report-ui.ts";
 import type { Page } from "playwright";
@@ -603,6 +604,9 @@ async function writeReport(output: string, entries: RunEntry[], title: string, {
   const kinds = [...new Set(results.filter((result): result is string => Boolean(result)))].sort((a, b) => rank(ranks, a) - rank(ranks, b));
   // The sidebar: search, dropdowns for result, severity, run and the check that found it, and the issue types.
   const findings = runs.flatMap((run) => run.findings);
+  // The same count the issue report leads with, so both pages agree: one issue per problem, however many
+  // checks and places found it. The rows below stay one per finding and step, as the evidence.
+  const issueCount = issueList(entries).length;
   const tally = (values: string[]) => [...values.reduce((map, value) => map.set(value, (map.get(value) ?? 0) + 1), new Map<string, number>())];
   const resultOptions = kinds.map((kind): [string, string] => [kind, `${resultNames[kind] ?? kind.replaceAll("-", " ")} (${results.filter((result) => result === kind).length})`]);
   const severityOptions = tally(findings.map((check) => check.rule?.severity ?? "").filter(Boolean)).sort(([a], [b]) => rank(severities, a) - rank(severities, b)).map(([level, total]): [string, string] => [level, `${level} (${total})`]);
@@ -636,7 +640,7 @@ async function writeReport(output: string, entries: RunEntry[], title: string, {
 <title>${escape(title)}</title><style>${themeCss}${dashboardCss}${styles}</style></head>
 <body><a class="skip" href="#findings">Skip to the results</a>
 <header class="top"><div class="top-inner"><div><p class="eyebrow">Screen reader audit: full evidence</p><h1>${escape(title)}</h1>
-<p class="meta">${escape([`${runs.length} ${runs.length === 1 ? "run" : "runs"}`, `${findings.length} ${findings.length === 1 ? "finding" : "findings"}`, firstRun?.startedAt && `${firstRun.startedAt.slice(0, 16).replace("T", " ")} UTC`].filter(Boolean).join(" · "))}</p>
+<p class="meta">${escape([`${runs.length} ${runs.length === 1 ? "run" : "runs"}`, `${issueCount} ${issueCount === 1 ? "issue" : "issues"} from ${findings.length} ${findings.length === 1 ? "finding" : "findings"}`, firstRun?.startedAt && `${firstRun.startedAt.slice(0, 16).replace("T", " ")} UTC`].filter(Boolean).join(" · "))}</p>
 ${redact ? `<p class="quiet small">Screenshots in this report are pixelated so that page content cannot be read.</p>` : ""}</div>
 <div class="actions"><button type="button" id="export-html">${icon("download")}Download HTML</button><button type="button" id="export-json">${icon("braces")}Download JSON</button>
 ${excel ? `<a download="violations.xlsx" href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${excel}">${icon("table")}Download Excel</a>` : ""}

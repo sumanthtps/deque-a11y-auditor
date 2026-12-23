@@ -120,7 +120,7 @@ export async function recordSpeech(page: Page, run: Run, output: string, finding
   const { fix, verify, result: usual, checkpoint: usualCheckpoint } = speechRules[rule];
   const { result = usual, checkpoint = usualCheckpoint } = finding;
   await recordFinding(page, run, output, {
-    id: rule, state: finding.state, key: `${rule.startsWith("kb-") ? "Keyboard" : "Screen reader"} ${rule}`, result, foundBy: finding.foundBy ?? "Screen reader scan", selector: JSON.stringify(targets),
+    id: rule, state: finding.state, key: `${rule.startsWith("kb-") ? "Keyboard" : "Screen reader"} ${rule}`, result, foundBy: finding.foundBy ?? "Page scan", selector: JSON.stringify(targets),
     locator: typeof targets[0] === "string" ? frame.locator(targets[0]).first() : null,
     frame: frame === page.mainFrame() ? undefined : frame.url().split(/[?#]/)[0],
     checkpoint, count, summary, sourceCode: html, computed, fix, verify, ...(finding.sequence ? { sequence: finding.sequence } : {}),
@@ -188,8 +188,8 @@ async function scanPage(page: Page, run: Run, output: string) {
   }));
   const advisories = results.violations.filter(({ tags }) => tags.includes("best-practice")).length;
   const count = (result: string) => speech.findings.filter((finding) => finding.result === result).length;
-  run.coverage = `Axe-core ${results.testEngine.version} found ${results.violations.length - advisories} failing rules, ${advisories} best-practice advisories, and ${results.incomplete.length} rules requiring review in this state. The screen reader scan added ${count("fail")} failures, ${count("advisory")} advisories, and ${count("needs-review")} items for a person to confirm. The navigation trace shows browser keyboard focus and accessible labels. Real screen reader announcements require a separate native run.`;
-  if (speech.failed) run.errors.push(`The screen reader scan did not run on this page. ${speech.skipped[0]}`);
+  run.coverage = `Axe-core ${results.testEngine.version} found ${results.violations.length - advisories} failing rules, ${advisories} best-practice advisories, and ${results.incomplete.length} rules requiring review in this state. The page scan added ${count("fail")} failures, ${count("advisory")} advisories, and ${count("needs-review")} items for a person to confirm. The navigation trace shows browser keyboard focus and accessible labels. Real screen reader announcements require a separate native run.`;
+  if (speech.failed) run.errors.push(`The page scan (the speech rules, which need no screen reader) did not run on this page. ${speech.skipped[0]}`);
   if (speech.skipped.length) review(run).push({ id: "screen-reader-scan", help: `Some frames could not be inspected. ${speech.skipped.join(" ")}`, count: speech.skipped.length });
   if (speech.inventory.length) {
     review(run).push({ id: "text-alternatives", help: "Compare each text with its image or frame. Only a person can tell whether it matches.", count: speech.inventory.length, targets: speech.inventory });

@@ -66,6 +66,8 @@ try {
   // The dashboard's bars filter the list: a kind of problem here, on the discovery report.
   const dashboardPage = await browser.newPage();
   await dashboardPage.goto(new URL("../results/discovery-fixture.html", import.meta.url).href);
+  // The charts are folded so the report opens on the results; opening them shows the bars.
+  await dashboardPage.locator(".dash-fold > summary").click();
   const bar = dashboardPage.locator('button[data-set^="category:"]').first();
   const before = await dashboardPage.locator("#shown").innerText();
   await bar.click();

@@ -79,7 +79,7 @@ Pages that open only through buttons are not found. Give their address in a sepa
 - **All places** lists every element with the issue, with a picture of each of the first 24.
 - **Pages** lists each page with its issue counts, and the pages found but not tested with the reason.
 
-Findings are merged into issues in three ways. One element found by several checks for one checkpoint (axe-core, the screen reader scan, the keyboard check, VoiceOver or NVDA, an AI check) is one place. The same element with the same markup on several pages, such as the site header, is one place on those pages. Places that break the same rule are one issue, and places whose markup is the same apart from ids, numbers, and text are counted together, because one fix in the shared component covers them.
+Findings are merged into issues in three ways. One element found by several checks for one checkpoint (axe-core, the page scan, the keyboard check, VoiceOver or NVDA, an AI check) is one place. The same element with the same markup on several pages, such as the site header, is one place on those pages. Places that break the same rule are one issue, and places whose markup is the same apart from ids, numbers, and text are counted together, because one fix in the shared component covers them.
 
 `results/auto/details.html` has the full evidence: each page's findings, every step, the Tab path, what the screen reader read in order, the video, and the checkpoint coverage. Each issue links to it. `violations.xlsx` has one row for each finding.
 
