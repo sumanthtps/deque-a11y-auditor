@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { commands, doctor, run, usage, version } from "../src/cli.ts";
+import { commands, doctor, run, settingProblems, usage, version } from "../src/cli.ts";
 import { checkUrl, createServer, exclusive, explain, findingsOf, hideSecrets, insideFolder, missingFor, privateHost, runFolder, runScript, settings, signInStatus, summaryOf } from "../src/mcp-server.ts";
 import { asRun, asRuns, fakeChild, fakeSpawn, textOf } from "./helpers.ts";
 import type { SpawnCall } from "./helpers.ts";
@@ -39,6 +39,32 @@ test("doctor flags an old Node and reports the platform's reader", async () => {
   assert.ok(!(await doctor({ node: "24.2.0", platform: "linux", env: {} })).lines.some((line) => /WebKit/.test(line)));
   const windows = await doctor({ node: "24.2.0", platform: "win32", env: {} });
   assert.ok(windows.lines.some((line) => /npx --package @guidepup\/setup guidepup setup, then npx --package @guidepup\/setup guidepup install nvda/.test(line)));
+});
+
+test("doctor tests the screen reader setup, the .env settings, and, when asked, the sign-in", async () => {
+  const mac = await doctor({ node: "24.2.0", platform: "darwin", env: {}, scriptable: async () => true });
+  assert.ok(mac.lines.some((line) => /^ok: VoiceOver can be controlled with AppleScript/.test(line)));
+  const macOff = await doctor({ node: "24.2.0", platform: "darwin", env: {}, scriptable: async () => false });
+  assert.ok(macOff.lines.some((line) => /^needed for VoiceOver audits: .*Allow VoiceOver to be controlled with AppleScript/.test(line)));
+  assert.equal(macOff.ok, (await doctor({ node: "24.2.0", platform: "darwin", env: {}, scriptable: async () => true })).ok, "A missing reader setup does not fail doctor, since browser-only runs still work");
+  assert.ok((await doctor({ node: "24.2.0", platform: "win32", env: {}, nvda: () => true })).lines.some((line) => /^ok: NVDA is installed/.test(line)));
+  const env = { HR_INTERVIEWER_EMAIL: "a@example.com", HR_INTERVIEWER_PASSWORD: "x", BASE_URL: "https://staging.example.com" };
+  assert.ok((await doctor({ node: "24.2.0", platform: "linux", env })).lines.some((line) => /^info: run doctor --sign-in/.test(line)));
+  const failed = await doctor({ node: "24.2.0", platform: "linux", env, signIn: async () => { throw new Error("The password field did not appear."); } });
+  assert.equal(failed.ok, false);
+  assert.ok(failed.lines.some((line) => /^missing: the interviewer sign-in did not work: The password field did not appear\./.test(line)));
+  assert.ok((await doctor({ node: "24.2.0", platform: "linux", env, signIn: async () => ({}) })).lines.some((line) => /^ok: signed in as the interviewer/.test(line)));
+  assert.ok(!failed.lines.join(" ").includes("a@example.com"), "No .env value is printed");
+});
+
+test("doctor names .env settings that do not work together", () => {
+  assert.deepEqual(settingProblems({ BASE_URL: "https://staging.example.com", A11Y_TEST_SITE: "staging.example.com" }), []);
+  assert.match(settingProblems({ BASE_URL: "https://staging.example.com", HR_INTERVIEWER_EMAIL: "a@example.com" }).join(" "), /HR_INTERVIEWER_PASSWORD is not set/);
+  assert.match(settingProblems({ BASE_URL: "https://staging.example.com", HR_INTERVIEWER_EMAIL: "a", HR_INTERVIEWER_PASSWORD: "b" }).join(" "), /A11Y_TEST_SITE is not set/);
+  assert.match(settingProblems({ BASE_URL: "https://staging.example.com", A11Y_TEST_SITE: "https://staging.example.com/" }).join(" "), /not the BASE_URL host \(staging\.example\.com\)/);
+  assert.match(settingProblems({ BASE_URL: "staging.example.com" }).join(" "), /not a full address/);
+  assert.match(settingProblems({}).join(" "), /BASE_URL and A11Y_PAGE are not set/);
+  assert.match(settingProblems({ A11Y_PAGE: "https://a.example", A11Y_ROLE: "admin" }).join(" "), /A11Y_ROLE must be/);
 });
 
 test("run passes the arguments through and returns the child's exit code", async () => {

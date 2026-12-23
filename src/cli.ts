@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // One command for everything: `npx deque-a11y-auditor <command> [options]`.
 // Each command runs its own script in a child process, so its options, output and exit code stay as documented.
-import { envFile } from "./env.ts";
+import { envFile, envLines } from "./env.ts";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { createRequire } from "node:module";
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { messageOf } from "./files.ts";
@@ -56,8 +58,49 @@ export function usage() {
   ].join("\n");
 }
 
-// What `doctor` reports, one line each, without launching a browser or a screen reader.
-export async function doctor({ platform = process.platform, node = process.versions.node, env = process.env } = {}) {
+// Whether "Allow VoiceOver to be controlled with AppleScript" is on, read the way Guidepup's setup reads it:
+// the VoiceOver preference and the file macOS writes when the box is ticked. Starts nothing.
+export async function voiceOverScriptable() {
+  const preference = await new Promise<boolean>((done) => execFile("/usr/bin/defaults", ["read", "com.apple.VoiceOver4/default", "SCREnableAppleScript"], { timeout: 5000 },
+    (error, stdout) => done(!error && String(stdout).trim() === "1")));
+  return preference && existsSync("/private/var/db/Accessibility/.VoiceOverAppleScriptEnabled");
+}
+
+// Whether the NVDA that Guidepup installs (npx guidepup install nvda) is there. Starts nothing.
+export function nvdaInstalled() {
+  try {
+    const require = createRequire(import.meta.url);
+    const { isNVDAInstalled } = require("@guidepup/guidepup/lib/windows/NVDA/isNVDAInstalled.js") as { isNVDAInstalled: () => boolean };
+    return isNVDAInstalled();
+  } catch {
+    return false;
+  }
+}
+
+// The .env settings a run needs together: a sign-in needs both halves, and pressing controls on a signed-in
+// site needs that site named as a test site.
+export function settingProblems(env: NodeJS.ProcessEnv) {
+  const problems: string[] = [];
+  const set = (name: string) => Boolean(env[name]?.trim());
+  if (set("HR_INTERVIEWER_EMAIL") !== set("HR_INTERVIEWER_PASSWORD")) problems.push(`${set("HR_INTERVIEWER_EMAIL") ? "HR_INTERVIEWER_PASSWORD" : "HR_INTERVIEWER_EMAIL"} is not set, so auto does not sign in as the interviewer`);
+  if (set("HR_INTERVIEWER_EMAIL") && set("HR_INTERVIEWER_PASSWORD") && !set("A11Y_TEST_SITE")) problems.push("A11Y_TEST_SITE is not set, so a signed-in auto run stops before it presses anything; set it to the test site's host");
+  if (set("BASE_URL")) {
+    try {
+      const host = new URL(env.BASE_URL!).host;
+      // Pressing controls on a signed-in site needs A11Y_TEST_SITE to be exactly the site's host (discover.ts).
+      if (set("A11Y_TEST_SITE") && env.A11Y_TEST_SITE!.trim() !== host) problems.push(`A11Y_TEST_SITE is not the BASE_URL host (${host}), so a signed-in run there stops before it presses anything`);
+    } catch {
+      problems.push("BASE_URL is not a full address, such as https://staging.example.com");
+    }
+  } else if (!set("A11Y_PAGE")) problems.push("BASE_URL and A11Y_PAGE are not set, so auto needs the page on the command line");
+  if (env.A11Y_ROLE?.trim() && !["interviewer", "candidate", "signed-out"].includes(env.A11Y_ROLE.trim())) problems.push("A11Y_ROLE must be interviewer, candidate, or signed-out");
+  return problems;
+}
+
+// What `doctor` reports, one line each, without launching a browser or a screen reader. With signIn, it also
+// signs in as the interviewer from .env, which opens a browser, to show that the account and selectors work.
+export async function doctor({ platform = process.platform, node = process.versions.node, env = process.env, scriptable = voiceOverScriptable, nvda = nvdaInstalled,
+  signIn = null as null | (() => Promise<unknown>) } = {}) {
   const lines = [];
   let ok = true;
   // import.meta.main, which every script uses to start, arrived in Node 24.2.
@@ -82,12 +125,27 @@ export async function doctor({ platform = process.platform, node = process.versi
     lines.push(`missing: Playwright (${messageOf(error)})`);
     ok = false;
   }
-  const setup = ({
-    darwin: "info: VoiceOver audits need a one-time setup: in VoiceOver Utility > General, turn on \"Allow VoiceOver to be controlled with AppleScript\", then allow the prompt to control VoiceOver (docs/01-setup.md)",
-    win32: "info: NVDA audits need a one-time setup (run: npx --package @guidepup/setup guidepup setup, then npx --package @guidepup/setup guidepup install nvda)",
-  } as Partial<Record<NodeJS.Platform, string>>)[platform];
-  lines.push(setup ?? "info: no screen reader on this system; use --browser-only or --reader virtual");
-  lines.push(envFile ? `ok: settings read from ${envFile}` : "info: no .env file in this folder; settings come from the shell only (see .env.example)");
+  // A missing screen reader setup is "needed", not "missing": browser-only runs still work, so doctor still passes.
+  if (platform === "darwin") {
+    lines.push(await scriptable().catch(() => false)
+      ? "ok: VoiceOver can be controlled with AppleScript. The first audit asks whether your terminal may control VoiceOver: click Allow"
+      : "needed for VoiceOver audits: in VoiceOver Utility > General, turn on \"Allow VoiceOver to be controlled with AppleScript\", then allow the prompt to control VoiceOver (docs/01-setup.md)");
+  } else if (platform === "win32") {
+    lines.push(nvda()
+      ? "ok: NVDA is installed for the auditor. Keep the Windows session unlocked while it runs"
+      : "needed for NVDA audits: run npx --package @guidepup/setup guidepup setup, then npx --package @guidepup/setup guidepup install nvda");
+  } else lines.push("info: no screen reader on this system; use --browser-only or --reader virtual");
+  lines.push(...envLines().map((line, index) => `${envFile && index === 0 ? "ok" : "info"}: ${line}`));
+  for (const problem of settingProblems(env)) lines.push(`check .env: ${problem}`);
+  if (signIn) {
+    try {
+      await signIn();
+      lines.push("ok: signed in as the interviewer from .env");
+    } catch (error) {
+      lines.push(`missing: the interviewer sign-in did not work: ${messageOf(error)}`);
+      ok = false;
+    }
+  } else if (env.HR_INTERVIEWER_EMAIL && env.HR_INTERVIEWER_PASSWORD) lines.push("info: run doctor --sign-in to try the interviewer sign-in from .env");
   try {
     const { resolveAi } = await import("./ai-models.ts");
     const ai = await resolveAi(env);
@@ -127,7 +185,11 @@ async function main(argv: string[]) {
     return;
   }
   if (name === "doctor") {
-    const { ok, lines } = await doctor();
+    const signIn = args.includes("--sign-in") ? async () => {
+      const { sessionForRole } = await import("./sign-in.ts");
+      return sessionForRole("interviewer", { log: () => {} });
+    } : null;
+    const { ok, lines } = await doctor({ signIn });
     for (const line of lines) console.log(line);
     process.exitCode = ok ? 0 : 1;
     return;

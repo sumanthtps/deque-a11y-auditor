@@ -40,6 +40,7 @@ Then run:
 ```sh
 npm ci
 npx playwright install chromium webkit
+npm run cli -- doctor        # says what is still missing, such as the AppleScript setting above
 npm run audit
 ```
 
@@ -52,6 +53,7 @@ npm ci
 npx playwright install chromium
 npx guidepup setup
 npx guidepup install nvda
+npm run cli -- doctor        # says what is still missing
 npm run audit
 ```
 
