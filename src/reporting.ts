@@ -137,7 +137,7 @@ const verdictWords: Record<string, string> = { problem: "a problem to fix", "no-
 const choiceLook = (value: string, problemIf: string) => (value === "not-sure" ? "unsure" : value === problemIf ? "problem" : "ok");
 const choiceOrder = (problemIf: string) => ["yes", "no", "not-sure"].sort((a, b) => ["ok", "problem", "unsure"].indexOf(choiceLook(a, problemIf)) - ["ok", "problem", "unsure"].indexOf(choiceLook(b, problemIf)));
 const choiceMeaning = (value: string, problemIf: string) => ({ ok: "no problem", problem: "a problem to fix", unsure: "not decided" } as Record<string, string>)[choiceLook(value, problemIf)];
-const choiceShort = (value: string, problemIf: string) => `${({ ok: "Fine", problem: "Problem", unsure: "Not sure" } as Record<string, string>)[choiceLook(value, problemIf)]} (${answerWords[value]})`;
+const choiceShort = (value: string, problemIf: string) => (value === "not-sure" ? "Not sure" : `${choiceLook(value, problemIf) === "ok" ? "Fine" : "Problem"} (${answerWords[value]})`);
 
 // A guided check: a yes or no question for a finding that a person must decide, saved on the finding.
 function guidedBlock(check: Check, where: ReturnType<Where> | undefined) {
