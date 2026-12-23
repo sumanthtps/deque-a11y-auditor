@@ -71,11 +71,11 @@ Only audit sites you own or have permission to test. [Writing a journey](docs/02
 Put the site and the test accounts in a `.env` file once, and every command reads it by itself. A value set in your shell wins over the file, and `.env` is in `.gitignore`:
 
 ```sh
-cp .env.example .env          # then fill in BASE_URL, HR_INTERVIEWER_EMAIL, HR_INTERVIEWER_PASSWORD, A11Y_TEST_SITE
-npm run auto -- /your/interviewer/page
+cp .env.example .env          # then fill in BASE_URL, A11Y_PAGE, HR_INTERVIEWER_EMAIL, HR_INTERVIEWER_PASSWORD, A11Y_TEST_SITE
+npm run auto
 ```
 
-With the interviewer's email and password set, `auto` signs in as the interviewer (email page, then password page), presses controls on the test site named in `A11Y_TEST_SITE`, and lets VoiceOver or NVDA read the pages. [Automatic mode](docs/10-automatic-mode.md) lists the options, such as `--signed-out` and `--no-screen-reader`. The other commands sign in with `--sign-in`:
+With the interviewer's email and password set, `auto` signs in as the interviewer (email page, then password page), starts at `A11Y_PAGE`, presses controls on the test site named in `A11Y_TEST_SITE`, and lets VoiceOver or NVDA read the pages. It prints at its start which settings it read from `.env`. Every other choice is a line in `.env` too, such as `A11Y_ROLE=signed-out` or `A11Y_SCREEN_READER=off`: [Automatic mode](docs/10-automatic-mode.md) lists them. The other commands sign in with `--sign-in`:
 
 ```sh
 npm run sign-in -- --role interviewer                          # saves .auth/interviewer.json, reused while it works

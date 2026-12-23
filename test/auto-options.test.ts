@@ -65,3 +65,45 @@ test("the time left while the screen reader reads is said the way people say it"
   assert.equal(duration(70 * 60_000), "1 hour 10 minutes");
   assert.equal(duration(120 * 60_000), "2 hours");
 });
+
+test("every auto option can come from .env, and the command line wins", async () => {
+  const { applyEnvOptions } = await import("../src/auto.ts");
+  const env = { A11Y_PAGE: "/work/interviews", A11Y_OUTPUT: "results/hr", A11Y_MAX_PAGES: "3", A11Y_READ_PAGES: "all", A11Y_SCREEN_READER: "off", A11Y_ROLE: "signed-out" };
+  assert.deepEqual(applyEnvOptions({}, env), { url: "/work/interviews", output: "results/hr", "max-pages": "3", "read-pages": "all", "screen-reader": false, "signed-out": true });
+  assert.deepEqual(applyEnvOptions({ url: "/other", "max-pages": "1", "screen-reader": true }, env).url, "/other");
+  assert.equal(applyEnvOptions({ "screen-reader": true }, env)["screen-reader"], true, "--screen-reader on the command line wins over A11Y_SCREEN_READER=off");
+  assert.equal(applyEnvOptions({ role: "interviewer" }, env)["signed-out"], undefined);
+  assert.deepEqual(applyEnvOptions({}, {}), { url: undefined, output: "results/auto", "max-pages": "20", "read-pages": "5" });
+  assert.throws(() => applyEnvOptions({}, { A11Y_SCREEN_READER: "yes" }), /on or off/);
+  assert.equal(applyEnvOptions({}, { A11Y_PRESS_CONTROLS: "off" })["look-only"], true);
+  assert.equal(applyEnvOptions({}, { A11Y_PRESS_CONTROLS: "Off " })["look-only"], true, "Case and spaces do not matter");
+  assert.throws(() => applyEnvOptions({}, { A11Y_ROLE: "admin" }), /interviewer, candidate, or signed-out/);
+  assert.equal(defaultRole({}, { A11Y_ROLE: "signed-out", HR_INTERVIEWER_EMAIL: "a", HR_INTERVIEWER_PASSWORD: "b" }), null);
+});
+
+test("the .env report names keys, never values, and finds a # that cut a value", async () => {
+  const { envLines } = await import("../src/env.ts");
+  const lines = envLines({ file: "/x/.env", keys: ["BASE_URL", "HR_INTERVIEWER_PASSWORD"], shell: ["BASE_URL"], cut: ["HR_INTERVIEWER_PASSWORD"] }, { want: ["DEQUE_SURELY_UNSET"] });
+  assert.match(lines[0], /Settings from \/x\/\.env: BASE_URL, HR_INTERVIEWER_PASSWORD/);
+  assert.match(lines[1], /shell also sets BASE_URL.*unset BASE_URL/);
+  assert.match(lines[2], /HR_INTERVIEWER_PASSWORD has a # with no quotes/);
+  assert.match(lines[3], /Not set: DEQUE_SURELY_UNSET/);
+  assert.match(envLines(null)[0], /No \.env file/);
+});
+
+test("loading .env records the shell's names and an unquoted #", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "deque-env-"));
+  const file = join(folder, ".env");
+  await writeFile(file, 'DEQUE_T_A=pa#ss\nDEQUE_T_B="q#uoted"\nDEQUE_T_C=value # a comment\nDEQUE_T_D=x\nDEQUE_T_E=#id\n');
+  process.env.DEQUE_T_D = "shell";
+  try {
+    const { envReport } = await import("../src/env.ts");
+    loadDotEnv({ file, entry: new URL("../src/auto.ts", import.meta.url).pathname });
+    const report = envReport()!;
+    assert.deepEqual(report.shell, ["DEQUE_T_D"]);
+    assert.deepEqual(report.cut, ["DEQUE_T_A", "DEQUE_T_E"]);
+    assert.equal(process.env.DEQUE_T_A, "pa", "This is the cut that the report warns about");
+  } finally {
+    for (const name of ["DEQUE_T_A", "DEQUE_T_B", "DEQUE_T_C", "DEQUE_T_D", "DEQUE_T_E"]) delete process.env[name];
+  }
+});
