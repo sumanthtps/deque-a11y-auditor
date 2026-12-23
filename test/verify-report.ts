@@ -63,6 +63,18 @@ try {
   await page.getByLabel("Search results").fill("");
   assert.equal(await visible(), everything);
 
+  // The dashboard's bars filter the list: a kind of problem here, on the discovery report.
+  const dashboardPage = await browser.newPage();
+  await dashboardPage.goto(new URL("../results/discovery-fixture.html", import.meta.url).href);
+  const bar = dashboardPage.locator('button[data-set^="category:"]').first();
+  const before = await dashboardPage.locator("#shown").innerText();
+  await bar.click();
+  assert.equal(await bar.getAttribute("aria-pressed"), "true");
+  assert.notEqual(await dashboardPage.locator("#shown").innerText(), before, "A dashboard bar filters the results");
+  await bar.click();
+  assert.equal(await dashboardPage.locator("#shown").innerText(), before, "Pressing the bar again shows everything");
+  await dashboardPage.close();
+
   const [json] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download JSON" }).click(),

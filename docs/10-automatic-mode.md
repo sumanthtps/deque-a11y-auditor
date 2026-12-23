@@ -70,10 +70,11 @@ Pages that open only through buttons are not found. Give their address in a sepa
 
 `results/auto/index.html` lists each issue once, worst first, in a light theme:
 
-- **Must fix**, **Check by hand**, **Best practice** and **pages tested** counts at the top.
+- **Must fix**, **Check by hand**, **Best practice** and **pages tested** counts at the top, then a **Dashboard**: bar charts of the issues by result, severity, kind of problem, the check that found them, and page (when issues are on more than one). Pressing a bar shows only those issues; pressing it again shows all.
 - A sidebar with a search box and dropdowns for **Result**, **Severity**, **Page** and **Found by** (each shown when there is more than one value to choose), a live count of the issues shown, and **Clear filters**.
 - **Issue types** in the sidebar: every rule found, grouped by kind of problem (heard by the screen reader, names and labels, roles and states, keyboard and focus, announcements and messages, images and media, structure and reading order, pages, links and language, colour and layout). Choosing a kind or a rule shows only those issues; choosing it again shows all.
 - Each issue shows its result, severity, kind of problem, a picture of the element, what a screen reader heard (when VoiceOver or NVDA read it) or gets for it (its role and name), how many places have it and on which pages, the control pressed to show it, its checkpoint, what other checks said about the same element, an AI verdict when `--ai-judgment` was used, and, folded away, how to fix it and a suggested code change.
+- Results, severities, kinds of problem, sections and buttons carry icons, always beside their words.
 - Every picture opens full size in a dialog when clicked. Escape, **Close** or a click outside the picture closes it.
 - **All places** lists every element with the issue, with a picture of each of the first 24.
 - **Pages** lists each page with its issue counts, and the pages found but not tested with the reason.

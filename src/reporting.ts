@@ -9,8 +9,8 @@ import { shortClock, webVtt } from "./video.ts";
 import { coverageMap, loadAgreement } from "./coverage-map.ts";
 import { guidedQuestion, guidedSummary, verdictOf } from "./guided.ts";
 import { setupLine } from "./screen-readers.ts";
-import { categoryOf, dropdown, filterScript, searchField, issueTypeList, themeCss, viewerHtml, viewerScript, zoomable } from "./report-ui.ts";
-import type { IssueType } from "./report-ui.ts";
+import { categoryIcon, categoryOf, dashboard, dashboardCss, dropdown, filterScript, icon, resultIcon, searchField, severityIcon, issueTypeList, themeCss, viewerHtml, viewerScript, zoomable } from "./report-ui.ts";
+import type { DashPanel, IssueType } from "./report-ui.ts";
 import type { Page } from "playwright";
 import type { Check, NavStep, Run, RunEntry, SuggestedFix } from "./types.ts";
 import type { Comparison, FindingSummary } from "./compare.ts";
@@ -64,7 +64,7 @@ const ranks = ["fail", "runner-error", "needs-review", "blocked", "inconclusive"
 const severities = ["Critical", "Serious", "Moderate", "Minor"];
 const rank = (list: string[], value: string | null | undefined) => (list.indexOf(value ?? "") + 1) || list.length + 1;
 const resultName = (result: string | undefined) => escape(resultNames[result ?? ""] ?? result?.replaceAll("-", " ") ?? "Unknown");
-const badge = (result: string | undefined) => `<span class="badge ${escape(result)}">${resultName(result)}</span>`;
+const badge = (result: string | undefined) => `<span class="badge ${escape(result)}">${resultIcon(result)}<span>${resultName(result)}</span></span>`;
 const list = (items: unknown[], tag = "ol") => `<${tag}>${items.map((item) => `<li>${escape(item)}</li>`).join("")}</${tag}>`;
 
 // A button that plays the run's video from the moment a step started.
@@ -123,13 +123,21 @@ function fixBlock(fix: SuggestedFix | null | undefined, about = "") {
   // Two findings can share a rule and an element, so the fix number keeps every region name unique.
   const forWhat = about ? ` for ${about}, fix ${fixCount}` : `, fix ${fixCount}`;
   // Closed at first: the same fix often repeats for every place, and the code is long.
-  return `<details class="fix"><summary>Suggested fix${fix.verified === true ? " (checked: the rule passes with it)" : fix.verified === false ? " (checked: the rule still fails)" : ""}<span class="sr-only">${escape(forWhat)}</span></summary><p>${escape(fix.explanation)}</p>
+  return `<details class="fix"><summary>${icon("code")}Suggested fix${fix.verified === true ? " (checked: the rule passes with it)" : fix.verified === false ? " (checked: the rule still fails)" : ""}<span class="sr-only">${escape(forWhat)}</span></summary><p>${escape(fix.explanation)}</p>
     ${fix.before ? `<p class="where"><span>Now</span></p><pre tabindex="0" role="region" aria-label="Current code${escape(forWhat)}">${escape(fix.before)}</pre>` : ""}
     <p class="where"><span>Change to</span> <button type="button" class="copy" data-copy="${id}" data-about="${escape(about)}">Copy the fix<span class="sr-only">${escape(forWhat)}</span></button></p><pre id="${id}" tabindex="0" role="region" aria-label="Suggested code${escape(forWhat)}">${escape(fix.after)}</pre></details>`;
 }
 
 const answerWords: Record<string, string> = { yes: "Yes", no: "No", "not-sure": "Not sure" };
 const verdictWords: Record<string, string> = { problem: "a problem to fix", "no-problem": "no problem", "not-sure": "not decided" };
+
+// The answers as icons: a tick for the answer that means no problem, a cross for the one that means a problem, and a
+// question mark for Not sure. Which of Yes and No is the tick depends on the question. Each keeps its word for
+// screen readers, and a short word under the icon, so the meaning is never the icon or colour alone.
+const choiceLook = (value: string, problemIf: string) => (value === "not-sure" ? "unsure" : value === problemIf ? "problem" : "ok");
+const choiceOrder = (problemIf: string) => ["yes", "no", "not-sure"].sort((a, b) => ["ok", "problem", "unsure"].indexOf(choiceLook(a, problemIf)) - ["ok", "problem", "unsure"].indexOf(choiceLook(b, problemIf)));
+const choiceMeaning = (value: string, problemIf: string) => ({ ok: "no problem", problem: "a problem to fix", unsure: "not decided" } as Record<string, string>)[choiceLook(value, problemIf)];
+const choiceShort = (value: string, problemIf: string) => `${({ ok: "Fine", problem: "Problem", unsure: "Not sure" } as Record<string, string>)[choiceLook(value, problemIf)]} (${answerWords[value]})`;
 
 // A guided check: a yes or no question for a finding that a person must decide, saved on the finding.
 function guidedBlock(check: Check, where: ReturnType<Where> | undefined) {
@@ -140,9 +148,9 @@ function guidedBlock(check: Check, where: ReturnType<Where> | undefined) {
   const saved = check.guided?.answer ? check.guided : null;
   const said = saved?.answer ? `Answered ${answerWords[saved.answer] ?? saved.answer}${saved.answeredAt ? ` on ${saved.answeredAt.slice(0, 10)}` : ""}: ${verdictWords[verdictOf(saved.answer, saved.problemIf ?? ask.problemIf) ?? ""]}.` : "Not answered yet.";
   return `<fieldset class="guided" data-run="${run}" data-check="${index}" data-problem-if="${escape(ask.problemIf)}" data-question="${escape(ask.question)}">
-    <legend>Guided check: ${escape(ask.question)}</legend>
+    <legend>${icon("question")}Guided check: ${escape(ask.question)}</legend>
     ${ask.hint ? `<p class="quiet">${escape(ask.hint)}</p>` : ""}
-    <div class="choices">${Object.entries(answerWords).map(([value, word]) => `<label><input type="radio" name="${name}" value="${value}"${saved?.answer === value ? " checked" : ""}> ${word}</label>`).join("")}</div>
+    <div class="choices">${choiceOrder(ask.problemIf).map((value) => `<label class="choice ${choiceLook(value, ask.problemIf)}" title="${escape(choiceMeaning(value, ask.problemIf))}"><input type="radio" name="${name}" value="${value}"${saved?.answer === value ? " checked" : ""}>${icon(choiceLook(value, ask.problemIf) === "ok" ? "check" : choiceLook(value, ask.problemIf) === "problem" ? "cross" : "question")}<span class="sr-only">${answerWords[value]}, ${escape(choiceMeaning(value, ask.problemIf))}</span><span class="choice-word" aria-hidden="true">${escape(choiceShort(value, ask.problemIf))}</span></label>`).join("")}</div>
     <label class="note">Note (optional)<input type="text" id="${name}-note" autocomplete="off" value="${saved?.note ? escape(saved.note) : ""}"></label>
     <p class="answer quiet">${escape(said)}</p>
   </fieldset>`;
@@ -170,7 +178,7 @@ async function renderInstance(check: Check, step: NavStep | undefined, source: s
       ${fixBlock(check.suggestedFix, [check.id, targets[0]].filter(Boolean).join(" on "))}
       ${guidedBlock(check, where?.(check))}
       ${computedOf(check)?.role ? `<p class="where"><span>Exposed as</span> <code>${escape(computedOf(check)?.name || "no name")}, ${escape(computedOf(check)?.role)}</code> (computed by the browser, not captured speech)</p>` : ""}
-      ${check.sourceCode || step?.screenshot ? `<details><summary>Source${step?.screenshot ? " and whole page" : ""}, step ${escape(check.step)}</summary>${check.sourceCode ? `<pre tabindex="0" role="region" aria-label="Source at step ${escape(check.step)}">${escape(check.sourceCode)}</pre>` : ""}${await viewport(step, source)}</details>` : ""}
+      ${check.sourceCode || step?.screenshot ? `<details><summary>${icon("code")}Source${step?.screenshot ? " and whole page" : ""}, step ${escape(check.step)}</summary>${check.sourceCode ? `<pre tabindex="0" role="region" aria-label="Source at step ${escape(check.step)}">${escape(check.sourceCode)}</pre>` : ""}${await viewport(step, source)}</details>` : ""}
     </div>
   </li>`;
 }
@@ -185,13 +193,13 @@ async function renderRule(checks: Check[], steps: Steps, source: string, where: 
   const shared = first.foundBy === "axe-core" && checks.every((check: Check) => check.summary === first.summary) ? axeAdvice(first) : null;
   const items = await Promise.all(checks.map((check: Check) => renderInstance(check, steps.get(Number(check.step)), source, shared, where, run)));
   const ruleUrl = typeof rule.url === "string" ? rule.url : "";
-  const link = /^https?:/.test(ruleUrl) ? `<a href="${escape(ruleUrl)}">About this requirement<span class="sr-only">: ${escape(rule.help)}</span></a>` : "";
+  const link = /^https?:/.test(ruleUrl) ? `<a href="${escape(ruleUrl)}">${icon("book")} About this requirement<span class="sr-only">: ${escape(rule.help)}</span></a>` : "";
   return `<article class="rule">
-    <header><p class="tags">${rule.severity ? `<span class="severity ${escape(rule.severity)}">${escape(rule.severity)}</span>` : ""}<span>${checks.length} ${checks.length === 1 ? "place" : "places"}</span><span>${escape(categoryOf(first))}</span><code>${escape(first.id)}</code>${link}</p><h4>${escape(rule.help)}</h4></header>
-    ${first.fix ? `<div class="guidance"><div><h5>How to fix</h5>${list(asList(first.fix))}</div><div><h5>Check with a screen reader</h5>${list(asList(first.verify), "ul")}</div></div>` : ""}
+    <header><p class="tags">${rule.severity ? `<span class="severity ${escape(rule.severity)}">${severityIcon(rule.severity)} ${escape(rule.severity)}</span>` : ""}<span>${icon("pin")} ${checks.length} ${checks.length === 1 ? "place" : "places"}</span><span>${categoryIcon(categoryOf(first))} ${escape(categoryOf(first))}</span><code>${escape(first.id)}</code>${link}</p><h4>${escape(rule.help)}</h4></header>
+    ${first.fix ? `<div class="guidance"><div><h5>${icon("wrench")} How to fix</h5>${list(asList(first.fix))}</div><div><h5>${icon("speaker")} Check with a screen reader</h5>${list(asList(first.verify), "ul")}</div></div>` : ""}
     ${shared?.length ? `<div class="guidance"><div><h5>${escape(shared[0])}</h5>${list(shared.slice(1), "ul")}</div></div>` : ""}
     <ol class="instances">${items.slice(0, 3).join("")}</ol>
-    ${items.length > 3 ? `<details class="more"><summary>Show ${items.length - 3} more of the same</summary><ol class="instances" start="4">${items.slice(3).join("")}</ol></details>` : ""}
+    ${items.length > 3 ? `<details class="more"><summary>${icon("list")}Show ${items.length - 3} more of the same</summary><ol class="instances" start="4">${items.slice(3).join("")}</ol></details>` : ""}
   </article>`;
 }
 
@@ -254,7 +262,7 @@ async function renderStep(step: NavStep, checks: Check[], source: string, titles
       <p class="summary">${badge(step.result)} <strong>Step ${escape(step.number)} · ${escape(step.key)}</strong> <span class="quiet">${escape(step.durationMs)} ms</span>${watch(step)}</p>
       <p class="where"><span>Focus</span> <code>${escape(step.before ?? "start")}</code> to <code>${escape(step.after ?? "none")}</code></p>
       ${step.error ? `<p>${escape(step.error)}</p>` : ""}
-      <details ${open ? "open" : ""}><summary>Checks (${checks.length})<span class="sr-only"> at step ${escape(step.number)}</span></summary>${checks.map((check: Check) => renderCheck(check, titles)).join("")}${await viewport(step, source)}</details>
+      <details ${open ? "open" : ""}><summary>${icon("list")}Checks (${checks.length})<span class="sr-only"> at step ${escape(step.number)}</span></summary>${checks.map((check: Check) => renderCheck(check, titles)).join("")}${await viewport(step, source)}</details>
     </div>
   </li>`;
 }
@@ -367,7 +375,7 @@ async function renderRun({ run, source }: RunEntry, index: number, history: Hist
     ${journey.length ? `<section class="group" id="${prefix}-journey"><h3 tabindex="-1">Keyboard journey</h3><ol class="journey">${journeyHtml}</ol></section>` : ""}
     ${stops.length ? `<section class="group" id="${prefix}-stops"><h3 tabindex="-1">Keyboard path</h3><p class="quiet">Each Tab stop in order. These are recorded, not judged.</p><ol class="stops">${stopsHtml}</ol></section>` : ""}
     ${mapsHtml ? `<section class="group" id="${prefix}-map"><h3 tabindex="-1">Focus order map</h3><p class="quiet">The whole page with every focused element framed and numbered. A new map starts when the page or an open dialog changes.${run.vision?.model ? ` The vision check (${escape(run.vision.model)}) looked at ${escape(run.vision.steps)} steps; its findings are advisory.` : run.vision?.skipped ? ` The vision check was skipped: ${escape(run.vision.skipped)}` : ""}</p>${mapsHtml}</section>` : ""}
-    ${heard.length ? `<section class="group" id="${prefix}-heard"><h3 tabindex="-1">Order read by ${run.screenReader === "nvda" ? "NVDA" : "VoiceOver"}</h3><p class="quiet">Every item in the order it was spoken. Items marked Jump sit above or before the previous item on the page.</p><ol class="heard">${heard.map(({ text, jump }) => `<li>${jump ? `${badge("needs-review").replace(">Needs review<", ">Jump<")} ` : ""}${escape(text)}</li>`).join("")}</ol></section>` : ""}
+    ${heard.length ? `<section class="group" id="${prefix}-heard"><h3 tabindex="-1">Order read by ${run.screenReader === "nvda" ? "NVDA" : "VoiceOver"}</h3><p class="quiet">Every item in the order it was spoken. Items marked Jump sit above or before the previous item on the page.</p><ol class="heard">${heard.map(({ text, jump }) => `<li>${jump ? `${badge("needs-review").replace(">Needs review</span>", ">Jump</span>")} ` : ""}${escape(text)}</li>`).join("")}</ol></section>` : ""}
     ${!findings.length && !navigation.length ? "<p>No steps were recorded.</p>" : ""}
     ${pending.length ? `<section class="group"><h3>Checks that did not run</h3>${pending.map((check: Check) => renderCheck(check, titles)).join("")}</section>` : ""}
     <section class="group" id="${prefix}-coverage"><h3 tabindex="-1">Checkpoint coverage</h3>
@@ -386,7 +394,7 @@ const styles = `
 .group{margin-top:2rem}.group>h3{font-size:1.15rem;margin-bottom:.7rem;padding-bottom:.35rem;border-bottom:2px solid var(--line)}.group>p{margin-bottom:.6rem;max-width:75ch}
 .rule{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:1rem;overflow:hidden;box-shadow:var(--shadow)}.rule>header{padding:1rem 1.2rem .8rem}.rule h4{font-size:1.05rem;margin-top:.3rem}
 .tags{display:flex;flex-wrap:wrap;gap:.3rem .9rem;align-items:center;font-size:.86rem;color:var(--muted)}
-.guidance{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:.8rem 2rem;background:var(--soft);padding:.9rem 1.2rem;font-size:.94rem;border-top:1px solid var(--line)}.guidance h5{font-size:.94rem;margin-bottom:.2rem}.guidance :is(ol,ul){padding-left:1.2rem}
+.guidance{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:.8rem 2rem;background:var(--soft);padding:.9rem 1.2rem;font-size:.94rem;border-top:1px solid var(--line)}.guidance h5{font-size:.94rem;margin-bottom:.2rem;display:flex;gap:.35rem;align-items:center}.guidance h5 .icon{color:var(--accent)}.tags>span{display:inline-flex;align-items:center;gap:.25rem}.guidance :is(ol,ul){padding-left:1.2rem}
 .instances,.journey,.stops{list-style:none;padding:0}.instance,.step{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:1.2rem;padding:1rem 1.2rem;border-top:1px solid var(--line);border-left:5px solid transparent}
 .instance.fail,.step:is(.fail,.runner-error){border-left-color:var(--fail)}.instance:is(.needs-review,.advisory),.step:is(.needs-review,.blocked,.inconclusive){border-left-color:var(--warn)}.step.pass{border-left-color:var(--pass)}
 .journey{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}.step:first-child{border-top:0}
@@ -404,7 +412,12 @@ const styles = `
 .score-main .big{font-size:2rem;font-weight:700;line-height:1}.score-list{list-style:none;padding:0;display:grid;gap:.25rem;font-size:.92rem}
 .fix{border-left:4px solid var(--pass);background:var(--soft);border-radius:8px;padding:.7rem .9rem;margin:.3rem 0}.fix p{font-size:.92rem;margin-top:.35rem}.fix:not([open]){padding:.45rem .9rem}
 .copy{font-size:.82rem;padding:.2rem .6rem;margin-left:.4rem}
-.guided{border:1px solid var(--line);border-left:4px solid var(--info);border-radius:8px;padding:.6rem .9rem;margin:.3rem 0;display:grid;gap:.4rem;min-width:0;background:var(--panel)}.guided legend{font-weight:650;font-size:.95rem;padding:0 .2rem}.guided .choices{display:flex;flex-wrap:wrap;gap:.4rem 1.2rem}.guided .choices label{display:inline-flex;gap:.35rem;align-items:center;min-height:2rem;cursor:pointer}.guided .note{font-size:.9rem;display:grid;gap:.2rem;max-width:32rem}.guided .note input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line-strong);border-radius:6px;padding:.35rem .5rem}
+.guided{border:1px solid var(--line);border-left:4px solid var(--info);border-radius:8px;padding:.6rem .9rem;margin:.3rem 0;display:grid;gap:.4rem;min-width:0;background:var(--panel)}.guided legend{font-weight:650;font-size:.95rem;padding:0 .2rem}.guided legend .icon{color:var(--info);margin-right:.35rem}.guided .choices{display:flex;flex-wrap:wrap;gap:.5rem}
+.choice{position:relative;display:inline-grid;justify-items:center;gap:.1rem;min-width:4.6rem;padding:.4rem .6rem;border:2px solid var(--line-strong);border-radius:10px;background:var(--panel);cursor:pointer;font-size:.78rem;color:var(--muted)}
+.choice input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}.choice .icon{width:1.5rem;height:1.5rem;stroke-width:2.6}
+.choice.ok .icon{color:var(--pass)}.choice.problem .icon{color:var(--fail)}.choice.unsure .icon{color:var(--muted)}
+.choice:hover{border-color:var(--accent)}.choice:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
+.choice:has(input:checked){border-width:3px;color:var(--ink);font-weight:700;box-shadow:inset 0 0 0 2px var(--panel)}.choice.ok:has(input:checked){background:var(--pass-bg);border-color:var(--pass)}.choice.problem:has(input:checked){background:var(--fail-bg);border-color:var(--fail)}.choice.unsure:has(input:checked){background:var(--soft);border-color:var(--ink)}.guided .note{font-size:.9rem;display:grid;gap:.2rem;max-width:32rem}.guided .note input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line-strong);border-radius:6px;padding:.35rem .5rem}
 video{display:block;max-width:100%;height:auto;background:#000;border-radius:8px;margin:.4rem 0}.seek{font-size:.82rem;padding:.15rem .55rem;margin-left:.4rem;font-variant-numeric:tabular-nums}
 .transcript{display:grid;gap:.35rem;padding-left:0;list-style:none}.transcript li{display:flex;flex-wrap:wrap;gap:.4rem;align-items:baseline}.transcript .seek{margin-left:0}
 @media(max-width:40rem){.instance,.step{grid-template-columns:minmax(0,1fr)}dl{grid-template-columns:1fr}dd{margin-bottom:.4rem}}
@@ -608,31 +621,40 @@ async function writeReport(output: string, entries: RunEntry[], title: string, {
     <ul class="contents">${items.map(({ anchor, title: name, count }) => `<li><a href="#${anchor}"><span>${escape(name)}</span> <span class="count">${count}</span></a></li>`).join("")}</ul>`).join("")
     + '<h3>Coverage</h3><ul class="contents"><li><a href="#coverage-map"><span>What this audit covers</span> <span class="count">55</span></a></li></ul>';
   const firstRun = entries[0]?.run;
+  // The dashboard: the findings by result, severity, kind of problem, the check that found them and run.
+  const byCategory = tally(findings.map((check) => categoryOf(check))).sort(([, a], [, b]) => b - a);
+  const panels: DashPanel[] = findings.length ? [
+    { title: "By result", icon: "pass", key: "result", rows: tally(findings.map((check) => check.result)).sort(([a], [b]) => rank(ranks, a) - rank(ranks, b)).map(([result, total]) => ({ value: result, label: resultNames[result] ?? result, count: total, tone: result, icon: resultIcon(result) })) },
+    { title: "By severity", icon: "review", key: "severity", rows: severityOptions.map(([level]) => ({ value: level, label: level, count: findings.filter((check) => check.rule?.severity === level).length, tone: level, icon: severityIcon(level) })) },
+    { title: "By kind of problem", icon: "tag", key: "category", rows: byCategory.map(([name, total]) => ({ value: name, label: name, count: total, icon: categoryIcon(name) })) },
+    { title: "Found by", icon: "search", key: "found", rows: tally(findings.map((check) => check.foundBy ?? "").filter(Boolean)).sort(([, a], [, b]) => b - a).map(([name, total]) => ({ value: name, label: name, count: total, icon: /voiceover|nvda/i.test(name) ? icon("speaker") : "" })) },
+    ...(runs.length > 1 ? [{ title: overview ? "By page" : "By run", icon: "file", key: "run", rows: runs.map(({ prefix, findings: own }, index) => ({ value: prefix, label: `${index + 1}. ${entries[index].run.page ?? entries[index].run.case}`, count: own.length })).filter((row) => row.count).slice(0, 12) }] : []),
+  ] : [];
   await writeText(output, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>${escape(title)}</title><style>${themeCss}${styles}</style></head>
+<title>${escape(title)}</title><style>${themeCss}${dashboardCss}${styles}</style></head>
 <body><a class="skip" href="#findings">Skip to the results</a>
 <header class="top"><div class="top-inner"><div><p class="eyebrow">Screen reader audit: full evidence</p><h1>${escape(title)}</h1>
 <p class="meta">${escape([`${runs.length} ${runs.length === 1 ? "run" : "runs"}`, `${findings.length} ${findings.length === 1 ? "finding" : "findings"}`, firstRun?.startedAt && `${firstRun.startedAt.slice(0, 16).replace("T", " ")} UTC`].filter(Boolean).join(" · "))}</p>
 ${redact ? `<p class="quiet small">Screenshots in this report are pixelated so that page content cannot be read.</p>` : ""}</div>
-<div class="actions"><button type="button" id="export-html">Download HTML</button><button type="button" id="export-json">Download JSON</button>
-${excel ? `<a download="violations.xlsx" href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${excel}">Download Excel</a>` : ""}
-${bundle ? `<a download="violations-with-screenshots.zip" href="data:application/zip;base64,${bundle}">Download Excel and screenshots</a>` : ""}
-<button type="button" id="export-print">Print / Save as PDF</button></div></div>
+<div class="actions"><button type="button" id="export-html">${icon("download")}Download HTML</button><button type="button" id="export-json">${icon("braces")}Download JSON</button>
+${excel ? `<a download="violations.xlsx" href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${excel}">${icon("table")}Download Excel</a>` : ""}
+${bundle ? `<a download="violations-with-screenshots.zip" href="data:application/zip;base64,${bundle}">${icon("image")}Download Excel and screenshots</a>` : ""}
+<button type="button" id="export-print">${icon("print")}Print / Save as PDF</button></div></div>
 ${guided.asked ? `<p class="top-note quiet small">${guided.asked} ${guided.asked === 1 ? "finding has" : "findings have"} a guided check: a yes or no question for a person. Answers are kept in this browser and go into Download JSON and Download HTML; <code>npm run report</code> on that JSON keeps them.</p>` : ""}</header>
 <div class="layout"><aside class="side" aria-label="Filters and contents">
-<div class="side-box"><h2 id="filter-title">Filter results</h2>
+<div class="side-box"><h2 id="filter-title">${icon("filter")} Filter results</h2>
 ${searchField("Search results")}
 ${dropdown("result", "Result", resultOptions)}
 ${dropdown("severity", "Severity", severityOptions)}
 ${dropdown("run", runs.length > 1 && overview ? "Page" : "Run", runOptions)}
 ${dropdown("found", "Found by", foundOptions)}
-<div class="filter-foot"><p id="shown" role="status"></p><button type="button" id="clear-filters" disabled>Clear filters</button></div><p id="copied" class="sr-only" role="status"></p></div>
+<div class="filter-foot"><p id="shown" role="status"></p><button type="button" id="clear-filters" disabled>${icon("reset")}Clear filters</button></div><p id="copied" class="sr-only" role="status"></p></div>
 ${issueTypeList([...types.values()], resultNames)}
-${guided.asked ? `<div class="side-box"><h2 id="guided-title">Guided checks</h2><p id="guided-total" class="quiet">${guidedWords(guided)}</p><p id="guided-saved" class="sr-only" role="status"></p></div>` : ""}
-<nav class="side-box" aria-labelledby="contents-title"><h2 id="contents-title">Contents</h2>${contents}</nav></aside>
-<main id="findings" tabindex="-1">${comparison ? renderComparison(comparison) : ""}${overview ? renderOverview(overview, runs) : ""}${runs.map(({ body }) => body).join("\n")}${coverage}<p id="no-match" class="quiet" hidden>Nothing matches these filters. Clear the filters to see every result.</p></main></div>
+${guided.asked ? `<div class="side-box"><h2 id="guided-title">${icon("question")} Guided checks</h2><p id="guided-total" class="quiet">${guidedWords(guided)}</p><p id="guided-saved" class="sr-only" role="status"></p></div>` : ""}
+<nav class="side-box" aria-labelledby="contents-title"><h2 id="contents-title">${icon("list")} Contents</h2>${contents}</nav></aside>
+<main id="findings" tabindex="-1">${dashboard(panels, "results", "Findings across every run. Choose a bar to show only those results below. Choose it again to show all.")}${comparison ? renderComparison(comparison) : ""}${overview ? renderOverview(overview, runs) : ""}${runs.map(({ body }) => body).join("\n")}${coverage}<p id="no-match" class="quiet" hidden>Nothing matches these filters. Clear the filters to see every result.</p></main></div>
 ${viewerHtml}
 <script id="evidence-json" type="application/json">${JSON.stringify(evidence, null, 2).replaceAll("<", "\\u003c")}</script>
 <script>${filterScript("li[data-result]", ".more, .rule, .group", "results")}${viewerScript}${client}</script></body></html>\n`);
