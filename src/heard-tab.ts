@@ -1,0 +1,138 @@
+// Presses Tab through a page with the real screen reader on and listens at every stop. A read-through
+// moves the reading cursor, where readers speak in browse mode; at a Tab stop they speak in focus mode,
+// which is where states, group names, and descriptions are said. Each stop's speech is compared with the
+// name, role, and states the browser exposes for the focused element (src/heard-checks.ts).
+import axe from "axe-core";
+import { setTimeout as delay } from "node:timers/promises";
+import { observe } from "./audit.ts";
+import { heardFindings } from "./heard-checks.ts";
+import { maximalPhrases } from "./screen-readers.ts";
+import type { Page } from "playwright";
+import type { ExposedStates, HeardStep } from "./heard-checks.ts";
+import type { Finding, Reader } from "./types.ts";
+
+// What the browser exposes for the focused element: a frame, or a control with its name, role, and states.
+export interface FocusedFacts extends Omit<HeardStep, "role"> {
+  role?: string | null;
+  frame?: boolean;
+  target: string;
+  tag?: string;
+  states?: ExposedStates;
+}
+
+// One Tab stop with what the reader said there.
+export type TabStep = FocusedFacts & { speech: string; retried?: boolean };
+
+// What the browser exposes for the focused element. Runs in the page, with axe-core loaded.
+export function focusedFacts(): FocusedFacts | null {
+  let element = document.activeElement as HTMLInputElement | null;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement as HTMLInputElement;
+  if (!element || element === document.body || element === document.documentElement) return null;
+  if (element.localName === "iframe") return { frame: true, target: element.id ? `#${element.id}` : "iframe" };
+  window.axe.setup(document);
+  try {
+    const { text, aria } = window.axe.commons;
+    const attribute = (name: string) => element.getAttribute(name);
+    const tri = (value: string | null): boolean | "mixed" | undefined => (value === "true" ? true : value === "false" ? false : value === "mixed" ? "mixed" : undefined);
+    const role = aria.getRole(element) ?? element.localName;
+    const native = "checked" in element && ["checkbox", "radio"].includes(element.type);
+    const states = {
+      expanded: tri(attribute("aria-expanded")), pressed: tri(attribute("aria-pressed")), selected: tri(attribute("aria-selected")),
+      checked: native ? (element.indeterminate ? "mixed" : element.checked) : tri(attribute("aria-checked")),
+      required: element.required || attribute("aria-required") === "true", invalid: attribute("aria-invalid") === "true" || attribute("aria-invalid") === "spelling" || attribute("aria-invalid") === "grammar",
+      disabled: attribute("aria-disabled") === "true",
+    };
+    const clean = (value?: string | null) => (value ?? "").replace(/\s+/g, " ").trim();
+    // The words a sighted person reads on the control: its own text, or the text of its label.
+    const field = element.matches("input,select,textarea");
+    const visible = field
+      ? clean([...(element.labels ?? [])].map((label) => label.innerText).join(" "))
+      : ["button", "link", "tab", "menuitem", "switch", "checkbox", "radio", "option"].includes(role) ? clean(element.innerText) : "";
+    return {
+      target: window.axe.utils.getSelector(element), tag: element.localName, role, name: clean(text.accessibleText(element)), states, visible: visible.slice(0, 200),
+      popup: ["true", "menu", "listbox"].includes(attribute("aria-haspopup") ?? ""),
+    };
+  } finally {
+    window.axe.teardown();
+  }
+}
+
+const markerText = "Tab check starts";
+
+// VoiceOver speaks for the app in front. Speech from any other app is private and never belongs in a report.
+async function browserInFront(reader: Reader) {
+  if (!reader.cursorItem) return;
+  const { app } = await reader.cursorItem().catch(() => ({ app: "" }));
+  if (app && !/chrom|webkit|playwright|safari/i.test(app)) throw new Error("Another app came to the front, so the screen reader pass stopped and nothing it heard was saved. Keep the browser window in front while the screen reader speaks.");
+}
+
+// Listens until the reader has spoken and then stayed quiet, or until the time runs out.
+export async function listen(reader: Reader, { ms = 4000, quietMs = 900 } = {}) {
+  const { actual } = await observe(() => reader.spokenPhraseLog(), () => false, ms, { quietMs });
+  await browserInFront(reader);
+  return maximalPhrases(actual ?? []).filter((phrase) => !phrase.toLowerCase().includes(markerText.toLowerCase())).join(" ").replace(/\s+/g, " ").trim();
+}
+
+// Tab stops from a marker at the top of the page, until focus comes back round, leaves the page, or the limit.
+export async function tabWalk(page: Page, reader: Reader, { limit = 60 } = {}) {
+  await page.evaluate(axe.source);
+  await page.evaluate((text: string) => {
+    document.getElementById("audit-tab-start")?.remove();
+    const start = document.createElement("button");
+    start.id = "audit-tab-start";
+    start.textContent = text;
+    document.body.prepend(start);
+  }, markerText);
+  await page.bringToFront();
+  await page.locator("#audit-tab-start").focus();
+  await delay(600);
+  const steps: TabStep[] = [];
+  const seen = new Set<string>();
+  let end = "limit";
+  let previous = "#audit-tab-start";
+  while (steps.length < limit) {
+    await reader.clearSpokenPhraseLog();
+    await reader.press(page, "Tab", true);
+    let speech = await listen(reader);
+    const facts = await page.evaluate(focusedFacts).catch(() => null);
+    if (!facts) {
+      end = "left-page";
+      break;
+    }
+    if (facts.target === "#audit-tab-start" || seen.has(facts.target)) {
+      end = "end-of-page";
+      break;
+    }
+    seen.add(facts.target);
+    // Every Tab moves focus, so silence usually means the reader missed the key. Go back and press it again.
+    let retried = false;
+    if (!speech && !facts.frame) {
+      retried = true;
+      await page.locator(previous).first().focus({ timeout: 2000 }).catch(() => {});
+      await delay(400);
+      await reader.clearSpokenPhraseLog();
+      await reader.press(page, "Tab", true);
+      speech = await listen(reader, { ms: 5000 });
+      const again = await page.evaluate(focusedFacts).catch(() => null);
+      if (again?.target !== facts.target) speech = "";
+    }
+    steps.push({ ...facts, speech, ...(retried && { retried }) });
+    previous = facts.target;
+  }
+  await page.evaluate(() => document.getElementById("audit-tab-start")?.remove());
+  return { steps, end };
+}
+
+// One finding per rule and control, each with what was said.
+export function tabFindings(steps: TabStep[], { reader = "The screen reader" } = {}) {
+  const findings: Finding[] = [];
+  for (const step of steps) {
+    if (step.frame) continue;
+    if (!step.speech) {
+      findings.push({ rule: "sr-tab-silent", targets: [step.target], summary: `Focus moved to ${step.name ? `"${step.name.slice(0, 60)}"` : `a ${step.role}`}, but ${reader} said nothing, even when Tab was pressed again.`, heard: [] });
+      continue;
+    }
+    for (const finding of heardFindings({ ...step, role: step.role ?? null }, { reader })) findings.push({ ...finding, targets: [step.target], heard: [step.speech] });
+  }
+  return findings;
+}

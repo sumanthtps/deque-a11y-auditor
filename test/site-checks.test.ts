@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { addSiteFindings, siteFindings, type SitePage } from "../src/site-checks.ts";
+import { asRuns } from "./helpers.ts";
+
+const page = (name: string, { title = name, heading = name, links = [], controls = [] }: Partial<SitePage> = {}): SitePage => ({ case: `/${name}`, url: `https://shop.test/${name}`, title, heading, links, controls });
+const link = (name: string, path: string) => ({ name, href: `https://shop.test${path}` });
+
+test("a link to one page named differently on two pages is reported once", () => {
+  const found = siteFindings([
+    page("home", { links: [link("Pricing", "/pricing"), link("Home", "/")] }),
+    page("about", { links: [link("Plans", "/pricing"), link("Home", "/")] }),
+    page("help", { links: [link("Plans", "/pricing/")] }),
+  ]);
+  assert.deepEqual(found.map(({ rule, pages }) => [rule, pages]), [["sr-inconsistent-name", ["/home", "/about"]]]);
+  assert.match(found[0].summary, /"Pricing" on \/home, but "Plans" on \/about/);
+});
+
+test("names that share one wording, or differ only in a count, are consistent", () => {
+  assert.deepEqual(siteFindings([
+    page("home", { links: [link("Cart (2)", "/cart"), link("Acme logo", "/"), link("Home", "/")] }),
+    page("about", { links: [link("Cart (3)", "/cart"), link("Home", "/")] }),
+  ]), []);
+});
+
+test("a control with one id named differently on two pages is reported", () => {
+  const found = siteFindings([
+    page("tests", { controls: [{ key: "#create", name: "Create Interview" }] }),
+    page("interviews", { controls: [{ key: "#create", name: "New interview" }] }),
+  ]);
+  assert.deepEqual(found.map(({ rule }) => rule), ["sr-inconsistent-name"]);
+});
+
+test("one title on pages with different headings is reported; the same page twice is not", () => {
+  const found = siteFindings([
+    page("interviews", { title: "Interviews | Acme", heading: "Interviews" }),
+    page("scorecards", { title: "Interviews | Acme", heading: "Scorecards" }),
+    page("unique", { title: "Templates | Acme", heading: "Templates" }),
+  ]);
+  assert.deepEqual(found.map(({ rule, pages }) => [rule, pages]), [["sr-repeated-title", ["/interviews", "/scorecards"]]]);
+  assert.deepEqual(siteFindings([
+    { ...page("a", { title: "Shop" }), url: "https://shop.test/list?page=1" },
+    { ...page("b", { title: "Shop" }), url: "https://shop.test/list?page=2", heading: "a" },
+  ]), [], "Pages that differ only in the query string are one page");
+});
+
+test("findings join the run of the page they name, with no screenshot", () => {
+  const runs = asRuns([{ case: "/home", navigation: [], checks: [], result: "scan-complete" }, { case: "/about", navigation: [], checks: [], result: "scan-complete" }]);
+  addSiteFindings(runs, [{ rule: "sr-inconsistent-name", page: "/about", pages: ["/home", "/about"], summary: "A link differs." }]);
+  assert.equal(runs[0].checks.length, 0);
+  const [check] = runs[1].checks;
+  assert.equal(check.id, "sr-inconsistent-name");
+  assert.equal(check.result, "needs-review");
+  assert.equal(check.checkpoint, "3.2.4");
+  assert.equal(check.foundBy, "Comparing pages");
+  assert.equal(runs[1].navigation![0].number, check.step);
+  assert.equal(runs[1].result, "scan-complete", "A finding for review does not fail the page");
+});

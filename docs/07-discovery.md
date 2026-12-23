@@ -39,7 +39,7 @@ Signed-in evidence is restricted by default: the report omits screenshots, selec
 
 ## Screen reader scan
 
-Every discovery state also runs the rules in `src/speech-rules.mjs`. They cover problems that the default axe-core rules do not report. Each finding names its Deque checkpoint, the fix, and how to verify the fix with a screen reader. The HTML report shows these steps, and the workbook puts them in Comments.
+Every discovery state also runs the rules in `src/speech-rules.ts`. They cover problems that the default axe-core rules do not report. Each finding names its Deque checkpoint, the fix, and how to verify the fix with a screen reader. The HTML report shows these steps, and the workbook puts them in Comments.
 
 | Result | Meaning |
 | --- | --- |

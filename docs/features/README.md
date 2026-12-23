@@ -4,7 +4,7 @@ One file per feature area. For every feature, each file explains what it does, h
 
 | Area | Features |
 | --- | --- |
-| [Screen reader runs](01-screen-reader-runs.md) | Real VoiceOver on Mac and NVDA on Windows in CI; virtual screen reader lane; W3C ARIA-AT accuracy checks, with an NVDA vs VoiceOver diff; speech-settled waits; interviewer and candidate sign-in and journeys that switch roles |
+| [Screen reader runs](01-screen-reader-runs.md) | Real VoiceOver on Mac and NVDA on Windows in CI; virtual screen reader lane; W3C ARIA-AT accuracy checks, with an NVDA vs VoiceOver diff; speech-settled waits; interviewer and candidate sign-in and journeys that switch roles; listening at Tab stops and after presses, and the reader's setup |
 | [Focus and order](02-focus-and-order.md) | Sequence-aware order checks and an order baseline diff; numbered full-page focus map; hidden or off-screen focus; dialog focus traps and focus return; focus after an in-app page change; keyboard explorer |
 | [Page checks](03-page-checks.md) | axe-core rules and an ACT rules gate; 200% zoom and 320 px reflow; live regions and silent changes; skip links, landmarks and headings; form errors; pressing every control; Voice Control names, high contrast focus, language and right-to-left; sign-in fields and CAPTCHA alternatives; accessibility tree snapshots; linked PDFs with veraPDF; screen reader topics from the KT sessions |
 | [AI](04-ai.md) | Free AI second opinion with batching, caching and parallel calls; vision check; rubric for each checkpoint; AI judgment checks for alt text, labels, link purpose and headings |

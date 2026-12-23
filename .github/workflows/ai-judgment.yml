@@ -6,9 +6,9 @@ name: AI judgment checks
 on:
   pull_request:
     paths:
-      - "src/ai-judgment.mjs"
-      - "src/judgment-agreement.mjs"
-      - "src/ai-models.mjs"
+      - "src/ai-judgment.ts"
+      - "src/judgment-agreement.ts"
+      - "src/ai-models.ts"
       - "fixtures/judgment/**"
       - "judgment-thresholds.json"
       - "ai-agreement.json"
@@ -60,7 +60,7 @@ jobs:
           for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 2; done
           ollama pull "$A11Y_AI_MODEL"
           if [ -n "$A11Y_VISION_MODEL" ]; then ollama pull "$A11Y_VISION_MODEL"; fi
-      - run: node src/judgment-agreement.mjs --act act-rules/content-assets/wcag-act-rules ${A11Y_VISION_MODEL:+--vision-model "$A11Y_VISION_MODEL"} --gate ai-agreement.json --output results/judgment
+      - run: node src/judgment-agreement.ts --act act-rules/content-assets/wcag-act-rules ${A11Y_VISION_MODEL:+--vision-model "$A11Y_VISION_MODEL"} --gate ai-agreement.json --output results/judgment
       - uses: actions/upload-artifact@v4
         if: always()
         with:
