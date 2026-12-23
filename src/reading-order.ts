@@ -12,7 +12,7 @@ import { sessionForRole } from "./sign-in.ts";
 import { findJumps } from "./order.ts";
 import { writeHtmlReport } from "./reporting.ts";
 import { createReader, maximalPhrases, readerSetup } from "./screen-readers.ts";
-import { tabFindings, tabWalk } from "./heard-tab.ts";
+import { repeatMode, tabFindings, tabWalk } from "./heard-tab.ts";
 import { confirmFinding, pressAndListen, stateControls, stateFindings, unsafeSource } from "./heard-press.ts";
 import { speechLedger } from "./speech-rules.ts";
 import { waitForQuietDom } from "./speech-scan.ts";
@@ -400,10 +400,12 @@ export interface ReadThroughOptions {
   tabStops?: number;
   presses?: { rule: string; pressedTarget: string; messageText?: string | null; label?: string; ref?: unknown }[];
   stateLimit?: number;
+  // "once" listens at the first of a repeated control's copies only (A11Y_LISTEN_REPEATS); "each" at every stop.
+  repeats?: "each" | "once";
 }
 
 export async function readThrough({ url, target, source, limit = 200, session, restricted = false, ready, role = "signed out", keepCookies = false, denyPermissions = false,
-  tabStops = 0, presses = [], stateLimit = 0 }: ReadThroughOptions) {
+  tabStops = 0, presses = [], stateLimit = 0, repeats = "each" }: ReadThroughOptions) {
   const reader = await createReader(process.platform, "applescript");
   const label = readerLabel();
   const browser = await chromium.launch({ headless: false, args: denyPermissions ? [] : mediaArguments("chromium") });
@@ -447,7 +449,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     let tab: { steps: TabStep[]; end: string } | null = null;
     if (tabStops > 0) {
       await open();
-      tab = await tabWalk(page, reader, { limit: tabStops });
+      tab = await tabWalk(page, reader, { limit: tabStops, repeats });
     }
     let pressed: PressResult[] = [];
     if (presses.length || stateLimit > 0) {
@@ -471,7 +473,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     const listed = async (finding: Finding): Promise<PageFinding> => ({ ...finding, count: 1, frame: page.mainFrame(),
       html: await page.locator(String(finding.targets[0])).first().evaluate((element) => (element.cloneNode(false) as Element).outerHTML.slice(0, 1200), undefined, { timeout: 1000 }).catch(() => "") });
     if (tab) {
-      run.tabHeard = tab.steps.map(({ target: where, role: kind, name, speech, retried }) => ({ target: where, role: kind, name: (name ?? "").slice(0, 120), speech: speech.slice(0, 300), ...(retried ? { retried } : {}) }));
+      run.tabHeard = tab.steps.map(({ target: where, role: kind, name, speech, retried, repeatOf }) => ({ target: where, role: kind, name: (name ?? "").slice(0, 120), speech: speech.slice(0, 300), ...(retried ? { retried } : {}), ...(repeatOf ? { repeatOf } : {}) }));
       for (const finding of tabFindings(tab.steps, { reader: label })) await recordSpeech(page, run, source, { ...await listed(finding), foundBy: `${label} at a Tab stop` });
     }
     if (pressed.length) {
@@ -484,9 +486,13 @@ export async function readThrough({ url, target, source, limit = 200, session, r
       ? `${label} gives no positions, so ${placed ?? 0} of ${items.length} items were matched to the page by their words, and those were compared with the layout: ${jumps.length} backward jumps.`
       : `It found ${jumps.length} backward jumps.`;
     const tabEnds: Record<string, string> = { "end-of-page": "every stop on the page", "left-page": "until focus left the page", limit: `the ${tabStops}-stop limit` };
-    const tabLine = tab ? ` Then ${label} listened at ${tab.steps.length} Tab stops (${tabEnds[tab.end]}).` : "";
+    const copies = tab ? tab.steps.filter((step) => step.repeatOf).length : 0;
+    const tabLine = tab ? ` Then ${label} listened at ${tab.steps.length - copies} Tab stops (${tabEnds[tab.end]}).` : "";
+    // Said wherever stops were skipped, because those copies were assumed to sound like the first one.
+    if (copies) run.review.push({ id: "listened-once-per-repeat", help: `Listening once per repeat is on (A11Y_LISTEN_REPEATS=once): ${copies} Tab ${copies === 1 ? "stop was a copy" : "stops were copies"} of a control already heard, such as the same button on each row, and ${label} was not listened to there. Turn it off to listen at every stop.`, count: copies });
+    const copyLine = copies ? ` ${copies} more Tab ${copies === 1 ? "stop was a copy" : "stops were copies"} of a control already heard and ${copies === 1 ? "was" : "were"} not listened to (A11Y_LISTEN_REPEATS=once).` : "";
     const pressLine = pressed.length ? ` It pressed ${pressed.filter(({ outcome }) => outcome === "pressed").length} controls and listened to what followed.` : "";
-    run.coverage = `${label} read ${items.length} items and stopped at ${stopped}. ${order}${tabLine}${pressLine} A person must decide whether the spoken order keeps the meaning.`;
+    run.coverage = `${label} read ${items.length} items and stopped at ${stopped}. ${order}${tabLine}${copyLine}${pressLine} A person must decide whether the spoken order keeps the meaning.`;
     run.checkpoints = speechLedger(run.checks);
     run.result = items.length > 1 ? "scan-complete" : "blocked";
     if (items.length <= 1) run.errors.push(`${label} read no content.`);
@@ -507,9 +513,11 @@ async function main() {
     "tab-stops": { type: "string", default: "60" }, "press-toggles": { type: "string", default: "0" },
     "landing-ready": { type: "string" }, "storage-state": { type: "string" }, role: { type: "string" }, "sign-in": { type: "boolean" },
     "private-evidence": { type: "boolean" }, "masked-evidence": { type: "boolean" }, "keep-cookies": { type: "boolean" }, "deny-permissions": { type: "boolean" },
+    "listen-repeats": { type: "string" },
   } });
   if (!values.url && process.env.BASE_URL) values.url = process.env.BASE_URL;
   if (!values.url) throw new Error("Pass --url, or set BASE_URL.");
+  const repeats = repeatMode(values["listen-repeats"] ?? process.env.A11Y_LISTEN_REPEATS);
   if (!["darwin", "win32"].includes(process.platform)) throw new Error("The read-through needs VoiceOver on macOS or NVDA on Windows.");
   const limit = Number(values.items);
   if (!Number.isInteger(limit) || limit < 1 || limit > 2000) throw new Error("--items must be 1–2000.");
@@ -525,7 +533,7 @@ async function main() {
   const restricted = evidenceMode(values, Boolean(session)) === "private";
   const run = await readThrough({
     url, target: url.origin + url.pathname, source, limit, session, restricted, ready: values["landing-ready"], role: values.role,
-    keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"], tabStops, stateLimit,
+    keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"], tabStops, stateLimit, repeats,
   });
   const saved = redactEvidence(run, restricted);
   await writeJson(source, saved);

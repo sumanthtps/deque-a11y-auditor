@@ -12,6 +12,7 @@ export { evidenceMode };
 import { codeOf, readJson, targetUrl, writeJson } from "./files.ts";
 import { roles, sessionForRole } from "./sign-in.ts";
 import { readThrough } from "./reading-order.ts";
+import { repeatMode } from "./heard-tab.ts";
 import { pressRules } from "./heard-press.ts";
 import { setupLine } from "./screen-readers.ts";
 import { writeHtmlReport } from "./reporting.ts";
@@ -191,6 +192,7 @@ async function main() {
     "private-evidence": { type: "boolean" }, "masked-evidence": { type: "boolean" }, "keep-cookies": { type: "boolean" }, "deny-permissions": { type: "boolean" },
     waivers: { type: "string" }, "tab-stops": { type: "string", default: "60" }, "press-toggles": { type: "string", default: "12" },
     explore: { type: "string" }, "explore-seed": { type: "string" }, "aria-baselines": { type: "string" }, "update-aria-baselines": { type: "boolean" }, "ai-judgment": { type: "boolean" },
+    "listen-repeats": { type: "string" },
   } });
   if (positionals.length > 1) throw new Error(`Give one page to start from, not ${positionals.length}: ${positionals.join(" ")}`);
   values.url ??= positionals[0];
@@ -216,6 +218,7 @@ async function main() {
   // At each page the reader reads, it also listens at each Tab stop and after pressing toggles and the
   // controls the scan found silent. 0 turns either pass off.
   const [tabStops, pressToggles] = [countOrZero(values, "tab-stops", 300), countOrZero(values, "press-toggles", 50)];
+  const repeats = repeatMode(values["listen-repeats"] ?? process.env.A11Y_LISTEN_REPEATS);
   if (values["sign-in"] && values["storage-state"]) throw new Error("Use --sign-in or --storage-state, not both.");
   if (values["signed-out"] && (values.role || values["sign-in"] || values["storage-state"])) throw new Error("--signed-out cannot be used with --role, --sign-in, or --storage-state.");
   values.role = defaultRole(values, process.env, url) ?? undefined;
@@ -242,6 +245,7 @@ async function main() {
   const kept = (text: string) => (restricted ? createHash("sha256").update(text).digest("hex").slice(0, 12) : text);
   const common = { session, ready: values["landing-ready"], role, restricted, keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"] };
   if (listen) console.log(`${readerName} will read ${readPages === 1 ? "the first page" : `up to ${readPages} pages`} after the scan. Add --no-screen-reader to skip it.`);
+  if (listen && repeats === "once") console.log(`Listening once per repeat is on (A11Y_LISTEN_REPEATS=once): copies of a control already heard, such as the same button on each row, are not listened to. The report says how many.`);
 
   const browser = await chromium.launch({ args: values["deny-permissions"] ? [] : mediaArguments("chromium") });
   let found: { pages: FoundPage[]; untested: UntestedPage[] } | undefined;
@@ -285,7 +289,7 @@ async function main() {
       const address = new URL(page.url);
       const presses = pressable(runs[index]);
       const run = await readThrough({ ...common, url: address, target: address.origin + address.pathname, source: join(folder, `spoken-${index + 1}.json`), limit: items,
-        tabStops, presses, stateLimit: interact ? pressToggles : 0 });
+        tabStops, presses, stateLimit: interact ? pressToggles : 0, repeats });
       heardDropped += applyPressVerdicts(runs[index], run, readerName!);
       heardConfirmed += runs[index].checks.filter((check: Check) => check.confirmedBy).length;
       run.case = `${runs[index].case} read by ${readerName}`;
