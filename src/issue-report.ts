@@ -62,13 +62,40 @@ function heardWords(check: Check): string[] {
 
 const checkpointName = (id: string | null | undefined) => (id ? `${id} ${speechCheckpoints[id]?.title ?? ""}`.trim() : "");
 
-async function placeRow(place: Place, index: number, title: string) {
-  const { check } = place;
+// "button "Save, close", row "Jane", column "Actions"": what it is, then where. A name may hold a comma, so
+// the split is at the first place word.
+export function elementParts(text: string) {
+  const at = text.search(/, (?=(?:row|column|under) ")/);
+  return at < 0 ? { what: text, where: "" } : { what: text.slice(0, at), where: text.slice(at + 2) };
+}
+
+// The element in a tester's words when the scan described it, with the selector small beneath for developers.
+function elementCell(check: Check) {
   const where = selector(check.selector);
-  // The first places carry a picture; the rest stay small so the report opens fast.
-  const shot = index < 24 ? await image(place, `Place ${index + 1} of ${title}${where ? `, at ${where}` : ""}`) : "";
-  return `<tr><td>${index + 1}</td><td>${shot ? zoomable(shot, `Place ${index + 1}: ${where || title}`, "mini") : '<span class="quiet">No picture</span>'}</td><td>${where ? `<code>${escape(where)}</code>` : "—"}${check.component && !hidden(check.component) ? `<br><span class="quiet">in ${escape(check.component)}</span>` : ""}</td>
-    <td>${place.pages.map(escape).join("<br>")}</td><td>${place.states.length ? place.states.map(escape).join("<br>") : "—"}</td></tr>`;
+  const plain = hidden(check.element) ? "" : String(check.element);
+  const code = where ? `<code${plain ? ' class="quiet small"' : ""}>${escape(where)}</code>` : "";
+  return plain ? `${escape(plain)}${code ? `<br>${code}` : ""}` : code || "—";
+}
+
+// One row per group of places that share markup: twelve rows of one menu button are one line, with the rows
+// they are in named, and each place's own selector folded inside it.
+async function groupRow(group: Issue["groups"][number], index: number, title: string) {
+  const [first] = group.places;
+  const { check } = first;
+  const where = selector(check.selector);
+  const label = hidden(check.element) ? "" : String(check.element);
+  const shot = index < 24 ? await image(first, `Place ${index + 1} of ${title}${label || where ? `, ${label || where}` : ""}`) : "";
+  const pages = [...new Set(group.places.flatMap((place) => place.pages))];
+  const states = [...new Set(group.places.flatMap((place) => place.states))];
+  const many = group.places.length > 1;
+  // "button with no name, row "A", column "Actions"" for each place: the part after the element's own name differs.
+  const rows = many ? group.places.map(({ check: other }) => (hidden(other.element) ? selector(other.selector) : elementParts(String(other.element)).where)).filter(Boolean) : [];
+  const element = many
+    ? `${label ? escape(elementParts(label).what) : where ? `<code>${escape(where)}</code>` : "—"}<br><span class="quiet small">${group.count} places with the same markup${rows.length ? `: ${escape(rows.slice(0, 4).join("; "))}${rows.length > 4 ? `; and ${rows.length - 4} more` : ""}` : ""}</span>
+      <details class="each"><summary class="small">Each place</summary><ol class="small">${group.places.map(({ check: other }) => `<li>${elementCell(other)}</li>`).join("")}</ol></details>`
+    : elementCell(check);
+  return `<tr><td>${index + 1}</td><td>${shot ? zoomable(shot, `Place ${index + 1}: ${label || where || title}`, "mini") : '<span class="quiet">No picture</span>'}</td><td>${element}${check.component && !hidden(check.component) ? `<br><span class="quiet">in ${escape(check.component)}</span>` : ""}</td>
+    <td>${pages.map(escape).join("<br>")}</td><td>${states.length ? states.map(escape).join("<br>") : "—"}</td></tr>`;
 }
 
 async function issueCard(issue: Issue, index: number, { pages, details, restricted }: { pages: number; details: string | null; restricted: boolean }) {
@@ -76,7 +103,7 @@ async function issueCard(issue: Issue, index: number, { pages, details, restrict
   const { check } = lead;
   const title = issue.rule?.help ?? issue.id;
   const where = selector(check.selector);
-  const shot = await image(lead, `The element with this issue, at ${where || "its place on the page"}`);
+  const shot = await image(lead, `The element with this issue: ${hidden(check.element) ? where || "its place on the page" : check.element}`);
   const said = exposed(check);
   const heard = heardWords(check);
   const summary = firstLine(check.summary);
@@ -91,7 +118,7 @@ async function issueCard(issue: Issue, index: number, { pages, details, restrict
   const number = index + 1;
   const category = issueCategory(issue);
   const facts: [string, string][] = [
-    ...(where ? [["Element", `<code>${escape(where)}</code>`] as [string, string]] : []),
+    ...(where || !hidden(check.element) ? [["Element", elementCell(check)] as [string, string]] : []),
     ...(lead.states.length ? [["Shown after pressing", lead.states.map((name) => `<code>${escape(name)}</code>`).join(" ")] as [string, string]] : []),
     ...(issue.checkpoint ? [["Checkpoint", escape(checkpointName(issue.checkpoint))] as [string, string]] : []),
     ["Found by", escape(issue.foundBy.join(", ") || "the scan")],
@@ -100,7 +127,7 @@ async function issueCard(issue: Issue, index: number, { pages, details, restrict
     ...(review ? [["AI second opinion", escape(review)] as [string, string]] : []),
   ];
   const places = [];
-  for (const [at, place] of issue.places.slice(0, 200).entries()) places.push(await placeRow(place, at, title));
+  for (const [at, group] of issue.groups.slice(0, 200).entries()) places.push(await groupRow(group, at, title));
   return `<article class="issue ${escape(issue.result)}" id="issue-${number}" data-result="${escape(issue.result)}" data-severity="${escape(issue.severity ?? "")}" data-pages="${escape(issue.pages.join("|"))}" data-found="${escape(issue.foundBy.join("|"))}" data-kind="${escape(issue.id)}" data-category="${escape(category)}" aria-labelledby="issue-${number}-title">
   <header class="issue-head">
     <p class="tags"><span class="badge ${escape(issue.result)}">${resultIcon(issue.result)}<span>${escape(resultWords[issue.result] ?? issue.result)}</span></span>${issue.severity ? `<span class="sev ${escape(issue.severity)}">${severityIcon(issue.severity)} ${escape(issue.severity)}</span>` : ""}
@@ -122,7 +149,7 @@ async function issueCard(issue: Issue, index: number, { pages, details, restrict
   </div>
   <details class="places"><summary>${icon("pin")}${issue.places.length === 1 ? "Where it is" : `All ${plural(issue.places.length, "place")}`}<span class="sr-only"> for ${escape(title)}</span></summary>
     <div class="table-wrap"><table><caption class="sr-only">Places of issue ${number}, ${escape(title)}</caption><thead><tr><th scope="col">#</th><th scope="col">Picture</th><th scope="col">Element</th><th scope="col">Page</th><th scope="col">Shown after pressing</th></tr></thead>
-    <tbody>${places.join("")}</tbody></table></div>${issue.places.length > 200 ? `<p class="quiet">And ${issue.places.length - 200} more in the evidence.</p>` : ""}</details>
+    <tbody>${places.join("")}</tbody></table></div>${issue.groups.length > 200 ? `<p class="quiet">And ${issue.groups.length - 200} more in the evidence.</p>` : ""}</details>
 </article>`;
 }
 
@@ -143,7 +170,7 @@ const styles = `
 .fix{background:var(--soft);border-radius:10px;padding:.55rem .9rem}.fix[open]{padding-bottom:.8rem}.fix ol,.fix ul{padding-left:1.3rem;margin-top:.3rem}.fix p{margin-top:.4rem}
 .links{display:flex;flex-wrap:wrap;gap:1rem}
 .places{border-top:1px solid var(--line);padding:.7rem 1.2rem}.table-wrap{overflow-x:auto}.places table{margin-top:.5rem}
-.zoom.mini{width:6.5rem}.zoom.mini img{max-height:4.5rem}
+.each{margin-top:.3rem}.each ol{padding-left:1.2rem}.zoom.mini{width:6.5rem}.zoom.mini img{max-height:4.5rem}
 main>section+section{margin-top:2.2rem}main>section>h2{font-size:1.25rem;margin-bottom:.8rem}
 .summary-note{color:var(--muted);margin-top:.9rem;max-width:80ch}.alert{background:var(--fail-bg);color:var(--fail-ink);border:1px solid #f3b8bc;border-radius:10px;padding:.8rem 1rem;margin-top:.9rem}
 .empty{background:var(--pass-bg);color:var(--pass-ink);border:1px solid #a9dcb9;border-radius:12px;padding:1rem 1.2rem}

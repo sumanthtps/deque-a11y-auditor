@@ -169,7 +169,8 @@ async function renderInstance(check: Check, step: NavStep | undefined, source: s
     <div class="facts">
       <p class="summary">${badge(check.result)}${check.change === "new" ? '<span class="badge new">New</span>' : ""}${check.ai ? '<span class="badge new">AI finding</span>' : ""}${lead ? ` ${escape(lead)}` : ""}${watch(step)}</p>
       ${details.length ? list(details, "ul") : ""}
-      ${targets.length ? `<p class="where"><span>${axe && targets.length > 1 ? "Element inside frames" : targets.length > 1 ? "Elements" : "Element"}</span> ${targets.map((target) => `<code>${escape(target)}</code>`).join(" ")}</p>` : ""}
+      ${check.element && check.element !== "Restricted evidence" ? `<p class="where"><span>Element</span> ${escape(check.element)}</p>` : ""}
+      ${targets.length ? `<p class="where"><span>${check.element && check.element !== "Restricted evidence" ? "Code" : axe && targets.length > 1 ? "Element inside frames" : targets.length > 1 ? "Elements" : "Element"}</span> ${targets.map((target) => `<code>${escape(target)}</code>`).join(" ")}</p>` : ""}
       ${check.state ? `<p class="where"><span>Shown after pressing</span> ${(check.states ?? [check.state]).map((name) => `<code>${escape(name)}</code>`).join(" ")}</p>` : ""}
       ${check.pages ? `<p class="where"><span>Found on ${check.pages.length} pages</span> ${check.pages.map((name) => `<code>${escape(name)}</code>`).join(" ")}</p>` : ""}
       ${check.frame ? `<p class="where"><span>Embedded frame</span> <code>${escape(check.frame)}</code></p>` : ""}

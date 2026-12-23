@@ -147,6 +147,9 @@ try {
     assert.equal(issues.match(/<h3[^>]*>(?:<span class="num"[^>]*>\d+<\/span> )?Buttons must have discernible text<\/h3>/g)?.length, 1, "Twelve unnamed row buttons are one issue");
     assert.match(issues, /12 places/);
     assert.match(issues, /12 places use the same markup/);
+    // Elements are named as a tester sees them, and the twelve row buttons are one line of the places table.
+    assert.ok(issues.includes("button with no name, row &quot;Frontend pairing 1&quot;, column &quot;Actions&quot;"), "The row button is named by its row and column");
+    assert.match(issues, /12 places with the same markup: row &quot;Frontend pairing \d+&quot;, column &quot;Actions&quot;; row &quot;Frontend pairing \d+&quot;/);
     assert.ok(!issues.includes("practice-password-not-real") && !issues.includes("practice.interviewer@example.com"), "No credential reaches the report");
   } finally {
     practice.closeAllConnections();

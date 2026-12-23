@@ -74,3 +74,10 @@ test("two pages with the same selector for different pictures keep both places",
   assert.equal(issue.count, 2);
   assert.deepEqual(issue.places.map(({ pages }) => pages), [["/a"], ["/b"]]);
 });
+
+test("an element's plain name splits into what it is and where, even when its name holds a comma", async () => {
+  const { elementParts } = await import("../src/issue-report.ts");
+  assert.deepEqual(elementParts('button "Save, close", row "Jane Doe", column "Actions"'), { what: 'button "Save, close"', where: 'row "Jane Doe", column "Actions"' });
+  assert.deepEqual(elementParts('link "Help" , under "Footer"'), { what: 'link "Help" ', where: 'under "Footer"' });
+  assert.deepEqual(elementParts("button with no name"), { what: "button with no name", where: "" });
+});

@@ -60,6 +60,8 @@ export interface Check {
   clearedBy?: string;
   change?: string | null;
   component?: string | null;
+  // The element as a tester would point to it: its role, its name, and the row, column or heading it sits under.
+  element?: string | null;
   pressedTarget?: string | null;
   suggestedFix?: SuggestedFix | null;
   guided?: Guided | null;
