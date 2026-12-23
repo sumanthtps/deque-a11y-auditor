@@ -161,10 +161,12 @@ async function main() {
       console.log(reader === "VoiceOver"
         ? "\nVoiceOver is not set up for the auditor yet. Once: open VoiceOver Utility (Command-Space, type VoiceOver Utility), and in General turn on \"Allow VoiceOver to be controlled with AppleScript\". The first run then asks whether your terminal may control VoiceOver: click Allow."
         : "\nNVDA is not set up for the auditor yet. Once, run: npx guidepup setup, then npx guidepup install nvda");
-      if (interactive && yes(await ask("Run without a screen reader this time? [Y/n] ", "y"))) {
+      if (!interactive) return stop(["Set it up, then run npm start again, or set A11Y_SCREEN_READER=off in .env to run without it."]);
+      // The check reads the setting the way Guidepup's setup does; if it is wrong about this computer, n tries anyway.
+      if (yes(await ask(`Run without a screen reader this time? Answer n to try ${reader} anyway. [Y/n] `, "y"))) {
         process.env.A11Y_SCREEN_READER = overrides.A11Y_SCREEN_READER = "off";
         reader = null;
-      } else return stop(["Set it up, then run npm start again."]);
+      }
     }
   } else console.log("No screen reader on this computer (VoiceOver needs a Mac, NVDA needs Windows), so the speech checks come from the page's code.");
 

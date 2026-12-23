@@ -59,7 +59,10 @@ function commandLines(text: string) {
 }
 
 export function parseCommand(line: string) {
-  let match = line.match(/(?:^|\s)npm run ([a-z0-9:-]+)(?:\s+--\s+(.*))?$/);
+  let match = line.match(/(?:^|\s)npm run cli\s+--\s+([a-z-]+)(?:\s+(.*))?$/);
+  // npm run cli -- <command> is the command line tool run from the clone.
+  if (match) return { kind: "cli", name: match[1], script: commands[match[1]] ? `${commands[match[1]].script}.ts` : null, args: match[2] ?? "" };
+  match = line.match(/(?:^|\s)npm run ([a-z0-9:-]+)(?:\s+--\s+(.*))?$/);
   if (match) return { kind: "npm", name: match[1], script: npmScripts[match[1]], args: match[2] ?? "" };
   match = line.match(/(?:^|\s)node src\/([a-z-]+\.ts)(?:\s+(.*))?$/);
   if (match && match[1] !== "cli.ts") return { kind: "node", name: match[1], script: match[1], args: match[2] ?? "" };

@@ -2,6 +2,8 @@
 
 One command finds the pages of a site, tests each one, presses what can be pressed, lets the screen reader read the pages, and writes one report that lists each issue once. No test files are needed.
 
+The easiest way in is `npm start`: it makes `.env` for you, asks for the site and the page to start from, asks before it names a site as a test site, checks the screen reader setup, says what will happen, runs this mode, and opens the report. The rest of this guide is for setting things up by hand and for every option.
+
 ## Set it up once
 
 Copy `.env.example` to `.env` in the repository folder, and fill it in:
