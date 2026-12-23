@@ -16,8 +16,8 @@ try {
   const image = page.getByRole("img", { name: "Browser viewport after step 7" });
   await image.waitFor({ state: "visible" });
   assert.ok(await image.evaluate((element: HTMLImageElement) => element.naturalWidth) > 0, "The report contains an embedded failure screenshot");
-  assert.ok(await page.getByRole("img", { name: "Element at step 5, passed" }).isVisible(), "Passed steps show their element without expanding");
-  assert.ok(await page.getByRole("img", { name: "Element at step 7, failed" }).isVisible());
+  assert.ok(await page.getByRole("button", { name: /^Element at step 5, passed/ }).isVisible(), "Passed steps show their element without expanding");
+  assert.ok(await page.getByRole("button", { name: /^Element at step 7, failed/ }).isVisible());
 
   // The report must meet the rules it reports on.
   const findings = async (target: Page) => {
@@ -42,15 +42,38 @@ try {
   assert.equal(await page.locator(".summary", { hasText: "—" }).count(), 0, "A result without a message shows no placeholder");
   const visible = () => page.locator("li[data-result]:visible").count();
   const everything = await visible();
-  await page.getByRole("button", { name: /^Failed/ }).click();
+  const result = page.getByLabel("Result", { exact: true });
+  await result.selectOption("fail");
   assert.equal(await visible(), 1);
-  assert.equal(await page.locator("#shown").innerText(), `Showing 1 of ${everything}`);
-  assert.equal(await page.getByRole("button", { name: /^Failed/ }).getAttribute("aria-pressed"), "true");
-  await page.getByRole("button", { name: /^All results/ }).click();
+  assert.equal(await page.locator("#shown").innerText(), `Showing 1 of ${everything} results`);
+  assert.equal(await page.getByRole("button", { name: "Clear filters" }).isEnabled(), true);
+  await result.selectOption("");
+  assert.equal(await visible(), everything);
+  // Screenshots open full size in a dialog, and Escape returns to the screenshot that opened it.
+  const thumbnail = page.getByRole("button", { name: /^Element at step 7, failed\W+open full size$/ });
+  await thumbnail.click();
+  const viewer = page.getByRole("dialog", { name: "Element at step 7, failed" });
+  await viewer.waitFor({ state: "visible" });
+  assert.ok(await viewer.getByRole("img", { name: "Element at step 7, failed" }).evaluate((element: HTMLImageElement) => element.naturalWidth > 0));
+  await page.keyboard.press("Escape");
+  await viewer.waitFor({ state: "hidden" });
+  assert.equal(await thumbnail.evaluate((element) => element === document.activeElement), true, "Focus returns to the screenshot");
   await page.getByLabel("Search results").fill("no such text");
   assert.equal(await visible(), 0);
   await page.getByLabel("Search results").fill("");
   assert.equal(await visible(), everything);
+
+  // The dashboard's bars filter the list: a kind of problem here, on the discovery report.
+  const dashboardPage = await browser.newPage();
+  await dashboardPage.goto(new URL("../results/discovery-fixture.html", import.meta.url).href);
+  const bar = dashboardPage.locator('button[data-set^="category:"]').first();
+  const before = await dashboardPage.locator("#shown").innerText();
+  await bar.click();
+  assert.equal(await bar.getAttribute("aria-pressed"), "true");
+  assert.notEqual(await dashboardPage.locator("#shown").innerText(), before, "A dashboard bar filters the results");
+  await bar.click();
+  assert.equal(await dashboardPage.locator("#shown").innerText(), before, "Pressing the bar again shows everything");
+  await dashboardPage.close();
 
   const [json] = await Promise.all([
     page.waitForEvent("download"),

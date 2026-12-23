@@ -74,7 +74,7 @@ try {
     const first = sets.first();
     const question = (await first.locator("legend").textContent() ?? "").replace(/^Guided check: /, "");
     assert.match(question, /\?$/);
-    await first.getByRole("radio", { name: "No", exact: true }).check();
+    await first.getByRole("radio", { name: /^No, / }).check();
     await first.getByRole("textbox", { name: "Note (optional)" }).fill("Three links say Read more");
     await first.getByRole("textbox", { name: "Note (optional)" }).press("Tab");
     assert.match(await tab.locator("#guided-total").textContent() ?? "", new RegExp(`^1 of ${count} answered`));
@@ -91,7 +91,7 @@ try {
     assert.equal(answered[0].guided!.question, question);
 
     await tab.reload();
-    assert.equal(await tab.locator("fieldset.guided").first().getByRole("radio", { name: "No", exact: true }).isChecked(), true, "the answer is kept in this browser");
+    assert.equal(await tab.locator("fieldset.guided").first().getByRole("radio", { name: /^No, / }).isChecked(), true, "the answer is kept in this browser");
 
     // The saved JSON rebuilds a report with the answer already given.
     const rebuilt = await node(["src/report.ts", "--format", "html", "--output", join(folder, "answered.html"), "--baseline", clean, saved]);

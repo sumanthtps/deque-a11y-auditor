@@ -55,7 +55,9 @@ test("the report asks each question beside its finding and keeps a saved answer,
     await writeHtmlReport(html, [{ run, source: join(folder, "run.json") }], "Guided");
     const page = await readFile(html, "utf8");
     assert.equal(page.match(/<fieldset class="guided"/g)!.length, 2);
-    assert.match(page, /<legend>Guided check: Can you tell where this link goes/);
+    assert.match(page, /<legend>(?:<svg[^>]*>.*?<\/svg>)?Guided check: Can you tell where this link goes/);
+    // Each answer is an icon with its word kept for screen readers: here No is the cross, because No means a problem.
+    assert.match(page, /<label class="choice problem"[^>]*><input type="radio" name="guided-0-0" value="no" checked>/);
     assert.match(page, /name="guided-0-0" value="no" checked/);
     assert.match(page, /value="Says &lt;Read more&gt;"/);
     assert.match(page, /Answered No on 2026-12-20: a problem to fix\./);
