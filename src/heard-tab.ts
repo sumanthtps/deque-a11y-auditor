@@ -98,7 +98,7 @@ export async function listen(reader: Reader, { ms = 4000, quietMs = 900 } = {}) 
 }
 
 // Tab stops from a marker at the top of the page, until focus comes back round, leaves the page, or the limit.
-export async function tabWalk(page: Page, reader: Reader, { limit = 60, repeats = "each" as "each" | "once" } = {}) {
+export async function tabWalk(page: Page, reader: Reader, { limit = 60, repeats = "each" as "each" | "once", progress = null as ((line: string) => void) | null } = {}) {
   await page.evaluate(axe.source);
   await page.evaluate((text: string) => {
     document.getElementById("audit-tab-start")?.remove();
@@ -137,6 +137,7 @@ export async function tabWalk(page: Page, reader: Reader, { limit = 60, repeats 
       await delay(700);
       steps.push({ ...facts, speech: "", repeatOf: copyOf });
       previous = facts.target;
+      if (progress && steps.length % 10 === 0) progress(`Tab stop ${steps.length} of up to ${limit}`);
       continue;
     }
     let speech = await listen(reader);
@@ -155,6 +156,7 @@ export async function tabWalk(page: Page, reader: Reader, { limit = 60, repeats 
     if (key && speech) heardAt.set(key, facts.target);
     steps.push({ ...facts, speech, ...(retried && { retried }) });
     previous = facts.target;
+    if (progress && steps.length % 10 === 0) progress(`Tab stop ${steps.length} of up to ${limit}`);
   }
   await page.evaluate(() => document.getElementById("audit-tab-start")?.remove());
   return { steps, end };

@@ -183,6 +183,15 @@ export function applyPressVerdicts(scan: Run, spoken: Run | null | undefined, re
   return dropped.length;
 }
 
+// A wait as people say it: "40 seconds", "3 minutes", "1 hour 10 minutes".
+export function duration(ms: number) {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 90) return `${seconds} seconds`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} minutes`;
+  return `${Math.floor(minutes / 60)} hour${minutes >= 120 ? "s" : ""}${minutes % 60 ? ` ${minutes % 60} minutes` : ""}`;
+}
+
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, allowNegative: true, options: {
     url: { type: "string" }, output: { type: "string", default: "results/auto" }, approve: { type: "boolean" },
@@ -284,12 +293,19 @@ async function main() {
   let readerProblem: string | null = null;
   let [heardDropped, heardConfirmed] = [0, 0];
   if (listen) {
+    const toRead = found.pages.slice(0, readPages).filter((_page, index) => runs[index].result !== "blocked").length;
+    const started = Date.now();
+    let done = 0;
     for (const [index, page] of found.pages.slice(0, readPages).entries()) {
       if (runs[index].result === "blocked") continue;
+      // Each page takes minutes with a screen reader, so say where the run is and, after the first page, about how long is left.
+      const left = done ? ` About ${duration(((Date.now() - started) / done) * (toRead - done))} left.` : "";
+      console.log(`${readerName} is reading page ${done + 1} of ${toRead}: ${runs[index].case}.${left}`);
       const address = new URL(page.url);
       const presses = pressable(runs[index]);
       const run = await readThrough({ ...common, url: address, target: address.origin + address.pathname, source: join(folder, `spoken-${index + 1}.json`), limit: items,
-        tabStops, presses, stateLimit: interact ? pressToggles : 0, repeats });
+        tabStops, presses, stateLimit: interact ? pressToggles : 0, repeats, progress: (line) => console.log(`  ${line}`) });
+      done += 1;
       heardDropped += applyPressVerdicts(runs[index], run, readerName!);
       heardConfirmed += runs[index].checks.filter((check: Check) => check.confirmedBy).length;
       run.case = `${runs[index].case} read by ${readerName}`;

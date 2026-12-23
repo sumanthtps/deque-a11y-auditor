@@ -402,10 +402,12 @@ export interface ReadThroughOptions {
   stateLimit?: number;
   // "once" listens at the first of a repeated control's copies only (A11Y_LISTEN_REPEATS); "each" at every stop.
   repeats?: "each" | "once";
+  // Called with a short line as each part of the pass starts, so a long run shows where it is.
+  progress?: ((line: string) => void) | null;
 }
 
 export async function readThrough({ url, target, source, limit = 200, session, restricted = false, ready, role = "signed out", keepCookies = false, denyPermissions = false,
-  tabStops = 0, presses = [], stateLimit = 0, repeats = "each" }: ReadThroughOptions) {
+  tabStops = 0, presses = [], stateLimit = 0, repeats = "each", progress = null }: ReadThroughOptions) {
   const reader = await createReader(process.platform, "applescript");
   const label = readerLabel();
   const browser = await chromium.launch({ headless: false, args: denyPermissions ? [] : mediaArguments("chromium") });
@@ -442,6 +444,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
       await waitForQuietDom(page);
     };
     await open();
+    progress?.(`reading the page, up to ${limit} items`);
     const { items, end, placed = null } = await readPage(page, reader, { limit });
     // Decided on the page that was read, because the reader's items point at its elements.
     const { findings, jumps } = await readingFindings(page, items, end, { readerName: label, positions: reader.positions !== false });
@@ -449,7 +452,8 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     let tab: { steps: TabStep[]; end: string } | null = null;
     if (tabStops > 0) {
       await open();
-      tab = await tabWalk(page, reader, { limit: tabStops, repeats });
+      progress?.(`listening at up to ${tabStops} Tab stops`);
+      tab = await tabWalk(page, reader, { limit: tabStops, repeats, progress: progress && ((line) => progress(line)) });
     }
     let pressed: PressResult[] = [];
     if (presses.length || stateLimit > 0) {
@@ -461,6 +465,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
         ...presses.map((item) => ({ selector: item.pressedTarget, label: item.label ?? `"${item.pressedTarget}"`, message: item.messageText ?? null, rule: item.rule, ref: item.ref })),
         ...toggles.filter(({ selector }) => !wanted.has(selector)),
       ];
+      if (targets.length) progress?.(`pressing ${targets.length} ${targets.length === 1 ? "control" : "controls"} and listening`);
       pressed = await pressAndListen(page, reader, targets, { open: async () => { await open(); armed = true; } });
       armed = false;
     }
@@ -534,6 +539,7 @@ async function main() {
   const run = await readThrough({
     url, target: url.origin + url.pathname, source, limit, session, restricted, ready: values["landing-ready"], role: values.role,
     keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"], tabStops, stateLimit, repeats,
+    progress: (line) => console.log(`${readerLabel()}: ${line}`),
   });
   const saved = redactEvidence(run, restricted);
   await writeJson(source, saved);

@@ -57,3 +57,11 @@ test(".env is read only by a command started from src/, and the shell wins", asy
     delete process.env.DEQUE_ENV_TEST_B;
   }
 });
+
+test("the time left while the screen reader reads is said the way people say it", async () => {
+  const { duration } = await import("../src/auto.ts");
+  assert.equal(duration(40_000), "40 seconds");
+  assert.equal(duration(200_000), "3 minutes");
+  assert.equal(duration(70 * 60_000), "1 hour 10 minutes");
+  assert.equal(duration(120 * 60_000), "2 hours");
+});
