@@ -128,13 +128,13 @@ nav button:disabled{opacity:.45;cursor:default}
   <div class="band b0"><b>Overview</b> Architecture</div>
   <div class="body">
     <h2 id="h2c">Three front doors, one core, scripted verdicts</h2>
-    <svg class="diagram fit" viewBox="0 0 1200 420" role="img" aria-label="Architecture. Stage 3 entry points, the command line tool, MCP server and GitHub Action, call the core. The core uses Playwright with Chromium. Stage 1 silent checks and stage 2 screen readers feed scripted verdicts. An optional stage 3 AI second opinion adds advisory notes. Stage 1 reports come out as HTML, Excel, JSON and ZIP.">
+    <svg class="diagram fit" viewBox="0 0 1200 420" role="img" aria-label="Architecture. Stage 3 entry points, the command line tool, MCP server and GitHub Action, call the core. The core uses Playwright with Chromium, and WebKit when VoiceOver listens. Stage 1 silent checks and stage 2 screen readers feed scripted verdicts. An optional stage 3 AI second opinion adds advisory notes. Stage 1 reports come out as HTML, Excel, JSON and ZIP.">
     <g font-size="15" font-weight="600">
       <rect x="10" y="20" width="210" height="60" rx="10" fill="#5d2bc4"/><text x="28" y="56" style="fill:#fff">Command line tool</text>
       <rect x="10" y="100" width="210" height="60" rx="10" fill="#5d2bc4"/><text x="28" y="136" style="fill:#fff">MCP server, 9 tools</text>
       <rect x="10" y="180" width="210" height="60" rx="10" fill="#5d2bc4"/><text x="28" y="216" style="fill:#fff">GitHub Action</text>
       <rect x="290" y="100" width="220" height="60" rx="10" fill="var(--panel)"/><text x="306" y="126">Core scripts</text><text x="306" y="148" font-size="12" font-weight="400">discover, auto, audit, suite…</text>
-      <rect x="580" y="100" width="200" height="60" rx="10" fill="var(--panel)"/><text x="596" y="126">Playwright</text><text x="596" y="148" font-size="12" font-weight="400">Chromium by default</text>
+      <rect x="580" y="100" width="200" height="60" rx="10" fill="var(--panel)"/><text x="596" y="126">Playwright</text><text x="596" y="148" font-size="12" font-weight="400">WebKit for VoiceOver, else Chromium</text>
       <rect x="850" y="20" width="330" height="70" rx="10" fill="#1f3fd1"/><text x="866" y="50" style="fill:#fff">Silent checks</text><text x="866" y="72" font-size="12" font-weight="400" style="fill:#fff">axe-core, sr rules, keyboard, interaction, explorer</text>
       <rect x="850" y="170" width="330" height="70" rx="10" fill="#c7361b"/><text x="866" y="200" style="fill:#fff">Screen readers</text><text x="866" y="222" font-size="12" font-weight="400" style="fill:#fff">VoiceOver (AppleScript), NVDA (Guidepup), virtual</text>
       <rect x="580" y="300" width="200" height="60" rx="10" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"/><text x="596" y="326">Scripted verdicts</text><text x="596" y="348" font-size="12" font-weight="400">pass, fail, needs review</text>
@@ -507,7 +507,7 @@ npm run sign-in -- --role candidate \
   <div class="band b3"><b>Stage 3</b> MCP</div>
   <div class="body">
     <h2 id="h12c">How an AI assistant runs an audit</h2>
-    <svg class="diagram fit" viewBox="0 0 1000 250" role="img" aria-label="How an MCP call runs. The AI assistant calls a tool over standard input and output. The MCP server checks the address or file path, then queues the run, one at a time. The run is a child process with the same script as the command line, such as the discover script for audit_page. It writes JSON, HTML and Excel reports into a new folder under results/mcp. The server reads the JSON evidence and returns counts, top findings and the report paths to the assistant.">
+    <svg class="diagram fit" viewBox="0 0 1000 250" role="img" aria-label="How an MCP call runs. The AI assistant calls a tool over standard input and output. The MCP server checks the address or file path, then queues the run, one at a time. The run is a child process with the same script as the command line, such as discover for audit_page. It writes JSON, HTML and Excel reports into a new folder under results/mcp. The server reads the JSON evidence and returns counts, top findings and the report paths to the assistant.">
     <rect x="10" y="80" width="190" height="90" rx="12" fill="var(--panel)"/><text x="28" y="116" font-size="16" font-weight="600">AI assistant</text><text x="28" y="140" font-size="13">Claude Code, Claude</text><text x="28" y="158" font-size="13">Desktop, Cursor, Codex</text>
     <rect x="260" y="80" width="210" height="90" rx="12" fill="#5d2bc4"/><text x="278" y="116" font-size="16" font-weight="600" style="fill:#fff">MCP server, 9 tools</text><text x="278" y="140" font-size="13" style="fill:#fff">checks the address or path</text><text x="278" y="158" font-size="13" style="fill:#fff">one run at a time</text>
     <rect x="530" y="80" width="210" height="90" rx="12" fill="var(--panel)" stroke="currentColor" stroke-width="1.5"/><text x="548" y="116" font-size="16" font-weight="600">Child process</text><text x="548" y="140" font-size="13">the same script as the</text><text x="548" y="158" font-size="13">command line</text>
@@ -565,7 +565,7 @@ npm run sign-in -- --role candidate \
     <g font-size="14"><text x="708" y="84" class="mono">1. npx guidepup setup</text><text x="708" y="118" class="mono">2. npx guidepup install nvda</text><text x="708" y="152">3. Keep the session visible</text><text x="728" y="172">and unlocked while it runs</text></g>
     <path d="M310 150H346M650 150H686" stroke="currentColor" stroke-width="2"/>
   </svg>
-    <p class="small">node src/cli.ts doctor, or npx with doctor, checks Node, Chromium and the reader.</p>
+    <p class="small">node src/cli.ts doctor, or npx with doctor, checks Node, Chromium, WebKit on a Mac, and the reader. The code is TypeScript; npm ci also builds dist/, which the CLI, MCP server and Action run.</p>
   </div>
 </section>
 
