@@ -179,8 +179,9 @@ export interface Run {
   interaction?: { controls: number; opened: number; inside: number; alike: number; untried: number; blocked: number };
   // A screen reader read-through (reading-order.ts): what it read, heard at Tab stops, and heard after presses.
   // Each item's words are kept whole, as the reader said them. placed is false when the item could not be put on
-  // the page: VoiceOver gave no box for it, or NVDA's words matched nothing (NVDA gives no positions).
-  heard?: { text: string; jump: boolean; number?: number; placed?: boolean }[];
+  // the page: VoiceOver gave no box for it, or NVDA's words matched nothing (NVDA gives no positions). box is its place
+  // on the reading map, in the map's pixels.
+  heard?: { text: string; jump: boolean; number?: number; placed?: boolean; box?: Box }[];
   // The full page with each item the reader read framed and numbered in the order it was read.
   readingMap?: ReadingMap;
   // Screenshots taken along the run (the page as loaded, what presses opened), and videos of the windows other

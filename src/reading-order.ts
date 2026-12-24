@@ -511,7 +511,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     const jumped = new Set(jumps.map(({ item }) => item));
     // Every word the reader said for each item, as it said it: the report shows the whole statement.
     const spokenItems = items.filter(({ text }) => text);
-    run.heard = spokenItems.map((item, index) => ({ text: item.text, jump: jumped.has(item), number: index + 1, placed: Boolean(item.box) }));
+    run.heard = spokenItems.map((item, index) => ({ text: item.text, jump: jumped.has(item), number: index + 1, placed: Boolean(item.box), ...(item.box && !restricted ? { box: { left: Math.round(item.box.left), top: Math.round(item.box.top), right: Math.round(item.box.right), bottom: Math.round(item.box.bottom) } } : {}) }));
     if (screenshots && spokenItems.length) {
       progress?.("saving the reading order map");
       await saveReadingMap(page, run, source, spokenItems.map((item) => ({ box: item.box, jump: jumped.has(item) })), { reader: label, placedBy: reader.positions === false ? "words" : "reader-boxes" })

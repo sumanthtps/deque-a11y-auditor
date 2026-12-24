@@ -10,7 +10,7 @@ import type { Check, RunEntry } from "./types.ts";
 import { speechCheckpoints } from "./speech-rules.ts";
 import { categoryIcon, categoryOf, dashboard, dashboardCss, dropdown, filterScript, icon, resultIcon, searchField, severityIcon, issueTypeList, themeCss, viewerHtml, viewerScript, zoomable } from "./report-ui.ts";
 import type { DashPanel, IssueType } from "./report-ui.ts";
-import { nearFile, pagesOf, playlistScript, readerName, runStyles, screenshotSection, speechBySelector, speechSection, videoParts, videoSection } from "./report-run.ts";
+import { nearFile, pagesOf, playlistScript, readerName, runStyles, screenshotSection, speechBySelector, speechSection, stepperScript, videoParts, videoSection } from "./report-run.ts";
 import { shortClock } from "./video.ts";
 
 const htmlEntities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -317,7 +317,44 @@ export async function writeIssueReport(output: string, { title, issues, entries,
     ["Video", parts.length ? `<a href="#video">${plural(parts.length, "part")}, ${shortClock(parts.reduce((sum, part) => sum + part.lengthMs, 0))}</a>` : videoOff ? "Off (A11Y_VIDEO=off)" : "None kept"],
     ["Screenshots", shots ? `<a href="#screenshots">${plural(shots, "picture")} of the run</a>` : media && !media.screenshots ? "Off (A11Y_SCREENSHOTS=off)" : "None kept"],
     ...(details ? [["Every step", `<a href="${escape(details)}">Full evidence</a>: each check, the Tab path, the focus map`] as [string, string]] : []),
+    ...(overview?.compared ? [["Since the last run", `${overview.pages.reduce((sum, page) => sum + (page.added ?? 0), 0)} findings new, ${overview.pages.reduce((sum, page) => sum + (page.gone ?? 0), 0)} no longer found`] as [string, string]] : []),
   ];
+  // The checkpoints, as BrowserStack's conformance summary lists WCAG criteria: each Deque checkpoint with its worst
+  // result across the pages, the issues under it, and the pages it was found on. A checkpoint no check failed still
+  // needs a person: silence is not a pass.
+  const pointWords: Record<string, string> = { fail: "Failed", "needs-review": "Check by hand", "manual-required": "Needs a person" };
+  const pointRank = ["fail", "needs-review", "manual-required"];
+  const points = new Map<string, { id: string; title: string; result: string; pages: Set<string> }>();
+  for (const { run } of entries) for (const point of run.checkpoints ?? []) {
+    if (!speechCheckpoints[point.id]) continue;
+    const known = points.get(point.id) ?? { id: point.id, title: speechCheckpoints[point.id].title, result: "manual-required", pages: new Set<string>() };
+    const result = pointRank.includes(point.result) ? point.result : "manual-required";
+    if (pointRank.indexOf(result) < pointRank.indexOf(known.result)) known.result = result;
+    if (result !== "manual-required") known.pages.add(String(run.page ?? run.case ?? ""));
+    points.set(point.id, known);
+  }
+  const byNumber = (a: string, b: string) => a.localeCompare(b, "en", { numeric: true });
+  const pointList = [...points.values()].sort((a, b) => pointRank.indexOf(a.result) - pointRank.indexOf(b.result) || byNumber(a.id, b.id));
+  const pointTotals = Object.fromEntries(pointRank.map((result) => [result, pointList.filter((point) => point.result === result).length]));
+  const issuesAt = (id: string) => issues.map((issue, index) => [issue, index + 1] as const).filter(([issue]) => issue.checkpoint === id);
+  const pointRow = (point: (typeof pointList)[number]) => `<tr><th scope="row">${escape(point.id)} ${escape(point.title)}</th><td><span class="badge ${escape(point.result)}">${resultIcon(point.result === "manual-required" ? "blocked" : point.result)}<span>${escape(pointWords[point.result])}</span></span></td>
+    <td>${issuesAt(point.id).map(([issue, number]) => `<a href="#issue-${number}">${number}<span class="sr-only">: ${escape(issue.rule?.help ?? issue.id)}</span></a>`).join(", ") || "—"}</td><td>${[...point.pages].filter(Boolean).map(escape).join("<br>") || "—"}</td></tr>`;
+  const pointHead = `<thead><tr><th scope="col">Checkpoint</th><th scope="col">Result</th><th scope="col">Issues</th><th scope="col">Found on</th></tr></thead>`;
+  const found = pointList.filter((point) => point.result !== "manual-required");
+  const open = pointList.filter((point) => point.result === "manual-required");
+  const checkpointsHtml = pointList.length ? `<section id="checkpoints" aria-labelledby="checkpoints-title"><h2 id="checkpoints-title" tabindex="-1">${icon("book")} Checkpoints</h2>
+    <p class="section-note">Each Deque checkpoint with its worst result across the pages: ${pointTotals.fail} failed, ${pointTotals["needs-review"]} to check by hand, and ${pointTotals["manual-required"]} that no check found a problem with. Those still need a person, because no problem found is not a pass.</p>
+    ${found.length ? `<div class="pages-table"><table><caption class="sr-only">Checkpoints with a problem found</caption>${pointHead}<tbody>${found.map(pointRow).join("")}</tbody></table></div>` : ""}
+    ${open.length ? `<details class="open-points"><summary>${plural(open.length, "checkpoint")} that ${open.length === 1 ? "needs" : "need"} a person</summary><div class="pages-table"><table><caption class="sr-only">Checkpoints that need a person</caption>${pointHead}<tbody>${open.map(pointRow).join("")}</tbody></table></div></details>` : ""}</section>` : "";
+  // The issues as one table, as BrowserStack's table view, and the shown ones as a CSV file.
+  const tableRows = issues.map((issue, index) => {
+    const said = statementAt(issue.places.map(({ check: other }) => other), spoken);
+    return { number: index + 1, title: issue.rule?.help ?? issue.id, result: resultWords[issue.result] ?? issue.result, severity: issue.severity ?? "", places: issue.count, pages: issue.pages.join("; "), checkpoint: issue.checkpoint ? checkpointName(issue.checkpoint) : "", found: issue.foundBy.join(", "), said };
+  });
+  const issueTable = issues.length ? `<div class="issue-table" hidden><div class="table-wrap" tabindex="0" role="region" aria-label="Every issue in one table"><table><caption class="sr-only">Every issue in one table</caption><thead><tr><th scope="col">#</th><th scope="col">Issue</th><th scope="col">Result</th><th scope="col">Severity</th><th scope="col">Places</th><th scope="col">Pages</th><th scope="col">Checkpoint</th><th scope="col">Found by</th><th scope="col">What the screen reader said</th></tr></thead>
+    <tbody>${tableRows.map((row) => `<tr data-issue="${row.number}"><td>${row.number}</td><td><a href="#issue-${row.number}" class="to-card">${escape(row.title)}</a></td><td>${escape(row.result)}</td><td>${escape(row.severity) || "—"}</td><td>${row.places}</td><td>${escape(row.pages) || "—"}</td><td>${escape(row.checkpoint) || "—"}</td><td>${escape(row.found)}</td><td class="statement">${escape(row.said) || "—"}</td></tr>`).join("")}</tbody></table></div></div>
+    <script id="issue-rows" type="application/json">${JSON.stringify(tableRows).replaceAll("<", "\\u003c")}</script>` : "";
+  const viewSwitch = issues.length ? `<div class="view-switch" role="group" aria-label="Show the issues as"><button type="button" id="view-cards" aria-pressed="true">${icon("list")}Cards</button><button type="button" id="view-table" aria-pressed="false">${icon("table")}Table</button><button type="button" id="export-csv">${icon("download")}Download shown issues (CSV)</button></div>` : "";
   const overviewHtml = `<section id="overview" aria-labelledby="overview-title"><h2 id="overview-title" tabindex="-1">${icon("info")} Overview</h2>
 <ul class="stats">
   <li class="fail">${resultIcon("fail")}<strong>${totals.results.fail}</strong> <span>${totals.results.fail === 1 ? "issue" : "issues"} to fix</span></li>
@@ -336,6 +373,7 @@ ${dashboard(panels, "issues")}</section>`;
     ["overview", "Overview", "info", null, ""],
     ...(issues.length ? [["start-title", "Start here", "pin", null, ""] as [string, string, string, null, string]] : []),
     ["issues-title", "Issues", "list", totals.issues, resultLinks ? `<ul class="sub">${resultLinks}</ul>` : ""],
+    ...(pointList.length ? [["checkpoints", "Checkpoints", "book", found.length, ""] as [string, string, string, number, string]] : []),
     ...(pagesTable ? [["pages", "Pages tested", "file", pages, ""] as [string, string, string, number, string]] : []),
     ["speech", "What the screen reader said", "speaker", readers.length ? readers.reduce((sum, page) => sum + (page.spoken!.run.heard?.length ?? 0), 0) : null, pageLinks ? `<ul class="sub">${pageLinks}</ul>` : ""],
     ["video", "Video of the whole run", "video", parts.length || null, ""],
@@ -359,8 +397,10 @@ ${dashboard(panels, "issues")}</section>`;
 ${overviewHtml}
 ${startHere}
 <section id="issues" aria-labelledby="issues-title"><h2 id="issues-title" tabindex="-1">${icon("list")} Issues, worst first</h2>
+${viewSwitch}${issueTable}
 ${issues.length ? `${grouped}<p id="no-match" class="empty" hidden>No issue matches these filters. Clear the filters to see all issues.</p>` : `<p class="empty">No issues were found. That is not a pass: many checkpoints still need a person. See the full evidence for what was tested.</p>`}
 </section>
+${checkpointsHtml}
 ${pagesTable}
 ${speechSection(runPages)}
 ${videoSection(parts, { off: videoOff })}
@@ -368,7 +408,7 @@ ${screenshotSection(runPages, { off: Boolean(media && !media.screenshots) })}
 ${overview?.notes?.length ? `<section id="notes" aria-labelledby="notes-title"><h2 id="notes-title" tabindex="-1">${icon("book")} Notes and settings</h2><ul class="notes">${overview.notes.map((note) => `<li>${escape(note)}</li>`).join("")}</ul></section>` : ""}
 </main></div>
 ${viewerHtml}
-<script>${issues.length ? filterScript(".issue", ".issue-group", "issues") : ""}${viewerScript}${playlistScript}${sectionScript}
+<script>${issues.length ? filterScript(".issue", ".issue-group", "issues") : ""}${viewerScript}${playlistScript}${stepperScript}${sectionScript}${tableScript}
 document.querySelector('#export-print').addEventListener('click', () => {
   const closed = [...document.querySelectorAll('details:not([open])')];
   closed.forEach((item) => { item.open = true; });
@@ -396,7 +436,50 @@ const sectionScript = `
 })();
 `;
 
+// Cards or one table; the table and the CSV follow the filters, row for card.
+const tableScript = `
+(() => {
+  const table = document.querySelector('.issue-table');
+  if (!table) return;
+  const cards = document.querySelector('#issues');
+  const groups = [...cards.querySelectorAll('.issue-group')];
+  const cardsButton = document.querySelector('#view-cards');
+  const tableButton = document.querySelector('#view-table');
+  const rows = JSON.parse(document.querySelector('#issue-rows').textContent);
+  const shown = () => rows.filter((row) => !document.querySelector('#issue-' + row.number)?.hidden);
+  function sync() {
+    const visible = new Set(shown().map((row) => String(row.number)));
+    for (const row of table.querySelectorAll('tr[data-issue]')) row.hidden = !visible.has(row.dataset.issue);
+  }
+  function view(asTable) {
+    table.hidden = !asTable;
+    for (const group of groups) group.classList.toggle('as-table', asTable);
+    cardsButton.setAttribute('aria-pressed', String(!asTable));
+    tableButton.setAttribute('aria-pressed', String(asTable));
+    sync();
+  }
+  cardsButton.addEventListener('click', () => view(false));
+  tableButton.addEventListener('click', () => view(true));
+  for (const link of table.querySelectorAll('.to-card')) link.addEventListener('click', () => view(false));
+  for (const type of ['input', 'change', 'click']) document.addEventListener(type, () => setTimeout(sync));
+  document.querySelector('#export-csv').addEventListener('click', () => {
+    const cell = (value) => '"' + String(value ?? '').replace(/"/g, '""') + '"';
+    const head = ['Number', 'Issue', 'Result', 'Severity', 'Places', 'Pages', 'Checkpoint', 'Found by', 'What the screen reader said'];
+    const lines = [head.map(cell).join(','), ...shown().map((row) => [row.number, row.title, row.result, row.severity, row.places, row.pages, row.checkpoint, row.found, row.said].map(cell).join(','))];
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob(['\\ufeff' + lines.join('\\r\\n') + '\\r\\n'], { type: 'text/csv' }));
+    link.download = 'issues.csv';
+    document.body.append(link);
+    link.click();
+    link.remove();
+  });
+})();
+`;
+
 const panelCss = `
+.view-switch{display:flex;flex-wrap:wrap;gap:.5rem;margin:-.2rem 0 1rem}.view-switch button[aria-pressed=true]{background:var(--accent-bg);border-color:var(--accent);color:var(--info-ink);font-weight:650}
+.issue-group.as-table{display:none}.issue-table th,.issue-table td:nth-child(-n+5){white-space:nowrap;overflow-wrap:normal}.issue-table td:nth-child(2){white-space:normal;min-width:13rem}.issue-table td:nth-child(6),.issue-table td:nth-child(7){min-width:9rem}.issue-table td.statement{min-width:20rem}.issue-table{margin-bottom:1.2rem;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);background:var(--panel)}.issue-table table{margin:0}
+.open-points{margin-top:.8rem}
 .sections .contents a{align-items:center;justify-content:flex-start;gap:.5rem}.sections .contents a .icon{color:var(--muted)}.section-name{flex:1;min-width:0}
 .sections .contents a[aria-current=true]{background:var(--accent-bg);color:var(--info-ink);font-weight:650;box-shadow:inset 3px 0 0 var(--accent)}.sections .contents a[aria-current=true] .icon{color:var(--accent)}
 .sections .sub{list-style:none;padding:0 0 .2rem 1.6rem;font-size:.84rem}.sections .sub a{padding:.15rem .5rem;color:var(--muted)}.sections .sub .dot{display:inline-block;margin:0 .4rem 0 0;vertical-align:.05em}

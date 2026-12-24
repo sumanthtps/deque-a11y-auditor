@@ -228,6 +228,8 @@ Back to the [feature index](README.md).
 - `saveReadingMap()` in `src/reading-order.ts` takes a full-page picture after the read-through and `drawReadingMap()` in `src/focus-map.ts` frames and numbers each item that has a place (red for an item read after one below or after it), with no numbers covering each other. It is saved as `spoken-N-screenshots/reading-order-map.png` and listed as `readingMap` (how many items were placed, and whether by VoiceOver's boxes or NVDA's words). `run.heard` keeps every item's words whole, its number, and `placed: false` when it could not be put on the page; `tabHeard` and `pressHeard` keep every word too.
 - `speechBySelector()` in `src/report-run.ts` matches a finding to what the reader said at the same selector (at its Tab stop or after a press), and the card shows that statement. `writeIssueReport()` (`src/issue-report.ts`) builds the panel and the sections; the pictures and videos are linked as files beside the report, so the report stays small.
 
+- Taken from BrowserStack's reports (its screen reader scan report and its automated test report, read from its public docs on Dec 24): a player that steps through the transcript (`stepperScript` in `src/report-run.ts`, with `heard[].box` for the frame on the map and the browser's `speechSynthesis` for **Read aloud**), a transcript download, a checkpoint list like its WCAG conformance view (`writeIssueReport()`, from each run's `checkpoints`), a table view of the issues with a CSV download of the ones shown (`tableScript`), and how many findings are new and no longer found since the last run in the overview.
+
 **Limitations**
 
 - A run's pictures and videos are files beside the report, so the report shows them only while the folder is kept together.

@@ -69,12 +69,21 @@ export function readerEvidence(spoken: Run, { id, title }: { id: string; title: 
   const unplaced = heard.filter((item) => item.placed === false).length;
   if (heard.length) {
     parts.push(`<h4 id="${id}-order">${icon("map")} The order ${escape(reader)} read the page</h4>`);
+    // A player for the read-through: one item at a time, with its place framed on the map, its row marked, and its
+    // words read aloud by the browser's own voice when wanted, like playing back the screen reader.
+    const steps = heard.map((item, index) => ({ n: item.number ?? index + 1, text: item.text, box: item.box ?? null, jump: item.jump }));
+    parts.push(`<div class="stepper" data-steps="${id}" role="group" aria-label="Step through what ${escape(reader)} said">
+      <div class="stepper-buttons"><button type="button" class="step-prev">${icon("chevronLeft")}Previous</button><button type="button" class="step-play" aria-pressed="false">${icon("play")}<span>Play</span></button><button type="button" class="step-next">Next${icon("chevronRight")}</button>
+      <label class="step-voice small"><input type="checkbox" class="step-speak"> Read aloud with this browser's voice</label>
+      <button type="button" class="step-download">${icon("download")}Download what ${escape(reader)} said (text)</button></div>
+      <p class="step-now"><span class="step-count">Item 0 of ${heard.length}</span> <span class="step-text">Choose Next or Play to go through the items in the order ${escape(reader)} read them.</span></p>
+      <script type="application/json" class="step-data">${JSON.stringify({ title, reader, steps }).replaceAll("<", "\\u003c")}</script></div>`);
     if (image) {
-      parts.push(`<figure class="reading-map">${zoomable(`<img src="${escape(image)}" alt="The page with each item ${escape(reader)} read framed and numbered in reading order">`, `The order ${reader} read ${title}`, "wide")}
+      parts.push(`<figure class="reading-map" data-map="${id}">${zoomable(`<img src="${escape(image)}" alt="The page with each item ${escape(reader)} read framed and numbered in reading order" data-width="${map!.width}"><span class="map-focus" hidden></span>`, `The order ${reader} read ${title}`, "wide")}
         <figcaption>${map!.placed} of ${map!.total} items are numbered in the order ${escape(reader)} read them. A red number was read after an item shown below or after it on the page. ${escape(placedWords(spoken))}${unplaced ? ` ${plural(unplaced, "item")} could not be placed; the list marks them.` : ""}</figcaption></figure>`);
     }
     parts.push(`<details class="said-list" open><summary>${icon("speaker")}Every item, with all ${escape(reader)} said (${heard.length})</summary><div class="scroll-table" tabindex="0" role="region" aria-label="What ${escape(reader)} said for each item, in reading order"><table><caption class="sr-only">What ${escape(reader)} said for each item, in reading order</caption><thead><tr><th scope="col">#</th><th scope="col">What ${escape(reader)} said</th><th scope="col">On the picture</th></tr></thead>
-      <tbody>${heard.map((item, index) => `<tr${item.jump ? ' class="jump"' : ""}><td>${item.number ?? index + 1}</td><td class="statement">${escape(item.text)}</td><td>${item.placed === false ? '<span class="badge needs-review">Not placed</span>' : item.jump ? '<span class="badge fail">Read out of order</span>' : image ? "Numbered" : "—"}</td></tr>`).join("")}</tbody></table></div></details>`);
+      <tbody data-rows="${id}">${heard.map((item, index) => `<tr${item.jump ? ' class="jump"' : ""} data-n="${item.number ?? index + 1}"><td><button type="button" class="step-go" data-n="${item.number ?? index + 1}" aria-label="Show item ${item.number ?? index + 1}">${item.number ?? index + 1}</button></td><td class="statement">${escape(item.text)}</td><td>${item.placed === false ? '<span class="badge needs-review">Not placed</span>' : item.jump ? '<span class="badge fail">Read out of order</span>' : image ? "Numbered" : "—"}</td></tr>`).join("")}</tbody></table></div></details>`);
   }
   const stops = (spoken.tabHeard ?? []).filter((stop) => !hidden(stop.speech) || stop.repeatOf);
   if (stops.length) {
@@ -161,6 +170,87 @@ export function videoSection(parts: VideoPart[], { off = false } = {}) {
   <script id="run-parts" type="application/json">${data}</script></section>`;
 }
 
+// Steps through each read-through: Previous, Next and Play move one item at a time, frame it on the map, mark its
+// row, and with "Read aloud" speak it with the browser's own voice. Download gives the words as a text file.
+export const stepperScript = `
+(() => {
+  for (const box of document.querySelectorAll('.stepper')) {
+    const id = box.dataset.steps;
+    const data = JSON.parse(box.querySelector('.step-data').textContent);
+    const steps = data.steps;
+    const map = document.querySelector('[data-map="' + id + '"]');
+    const image = map?.querySelector('img');
+    const focus = map?.querySelector('.map-focus');
+    const rows = document.querySelector('[data-rows="' + id + '"]');
+    const count = box.querySelector('.step-count');
+    const words = box.querySelector('.step-text');
+    const play = box.querySelector('.step-play');
+    const speak = box.querySelector('.step-speak');
+    const voice = 'speechSynthesis' in window;
+    if (!voice) speak.closest('label').hidden = true;
+    let at = -1;
+    let timer = null;
+    function frame() {
+      const step = steps[at];
+      if (!focus || !image) return;
+      if (!step || !step.box || !image.naturalWidth) { focus.hidden = true; return; }
+      const scale = image.clientWidth / image.naturalWidth;
+      Object.assign(focus.style, { left: (image.offsetLeft + step.box.left * scale - 3) + 'px', top: (image.offsetTop + step.box.top * scale - 3) + 'px', width: ((step.box.right - step.box.left) * scale + 6) + 'px', height: ((step.box.bottom - step.box.top) * scale + 6) + 'px' });
+      focus.classList.toggle('jump', Boolean(step.jump));
+      focus.hidden = false;
+    }
+    function show(index, { scroll = true } = {}) {
+      at = Math.max(0, Math.min(steps.length - 1, index));
+      const step = steps[at];
+      count.textContent = 'Item ' + step.n + ' of ' + steps.length + (step.box ? '' : ' (not placed on the picture)') + ':';
+      words.textContent = step.text;
+      for (const row of rows?.querySelectorAll('tr') ?? []) row.classList.toggle('current', row.dataset.n === String(step.n));
+      const row = rows?.querySelector('tr[data-n="' + step.n + '"]');
+      if (row && scroll) row.scrollIntoView({ block: 'nearest' });
+      frame();
+    }
+    function stop() {
+      clearTimeout(timer);
+      timer = null;
+      if (voice) speechSynthesis.cancel();
+      play.setAttribute('aria-pressed', 'false');
+      play.querySelector('span').textContent = 'Play';
+    }
+    function next() {
+      if (at + 1 >= steps.length) return stop();
+      show(at + 1);
+      if (speak.checked && voice) {
+        const line = new SpeechSynthesisUtterance(steps[at].text);
+        line.onend = () => { if (timer !== null) timer = setTimeout(next, 250); };
+        timer = 0;
+        speechSynthesis.speak(line);
+      } else timer = setTimeout(next, 1800);
+    }
+    play.addEventListener('click', () => {
+      if (play.getAttribute('aria-pressed') === 'true') return stop();
+      play.setAttribute('aria-pressed', 'true');
+      play.querySelector('span').textContent = 'Pause';
+      if (at + 1 >= steps.length) at = -1;
+      next();
+    });
+    box.querySelector('.step-next').addEventListener('click', () => { stop(); show(at + 1); });
+    box.querySelector('.step-prev').addEventListener('click', () => { stop(); show(at - 1); });
+    for (const button of rows?.querySelectorAll('.step-go') ?? []) button.addEventListener('click', () => { stop(); show(steps.findIndex((step) => String(step.n) === button.dataset.n), { scroll: false }); box.scrollIntoView({ block: 'nearest' }); });
+    box.querySelector('.step-download').addEventListener('click', () => {
+      const text = data.reader + ' read ' + data.title + ', in order:\\n\\n' + steps.map((step) => step.n + '. ' + step.text + (step.box ? '' : ' [not placed on the picture]') + (step.jump ? ' [read out of order]' : '')).join('\\n') + '\\n';
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      link.download = (data.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'page') + '-' + data.reader.toLowerCase() + '-transcript.txt';
+      document.body.append(link);
+      link.click();
+      link.remove();
+    });
+    addEventListener('resize', frame);
+    image?.addEventListener('load', frame);
+  }
+})();
+`;
+
 export const playlistScript = `
 (() => {
   const video = document.querySelector('#run-player');
@@ -211,7 +301,10 @@ export const runStyles = `
 .section-note{color:var(--muted);margin:-.3rem 0 1rem;max-width:85ch}
 .page-speech{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1rem 1.2rem;box-shadow:var(--shadow);display:grid;gap:.8rem;scroll-margin-top:1rem}.page-speech+.page-speech{margin-top:1rem}
 .page-speech h3{font-size:1.1rem}.page-speech h4{font-size:.98rem;display:flex;gap:.4rem;align-items:center}.page-speech h4 .icon{color:var(--accent)}
-.reading-map{display:grid;gap:.4rem}.zoom.wide img{max-height:34rem}
+.reading-map{display:grid;gap:.4rem}.reading-map .zoom{position:relative}.map-focus{position:absolute;border:3px solid #ff7a00;border-radius:4px;box-shadow:0 0 0 3px rgba(255,122,0,.35);pointer-events:none;transition:all .15s}.map-focus.jump{border-color:var(--fail)}
+.stepper{display:grid;gap:.5rem;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:.7rem .9rem;position:sticky;top:.5rem;z-index:2}.stepper-buttons{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.step-voice{display:inline-flex;gap:.35rem;align-items:center;font-weight:600}.step-play[aria-pressed=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.step-now{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9rem;white-space:pre-wrap;margin:0}.step-count{font-family:system-ui,sans-serif;font-weight:700}
+.step-go{min-width:2.2rem;padding:.1rem .4rem;font-size:.82rem}tr.current td{background:#fff3e0!important;box-shadow:inset 3px 0 0 #ff7a00}.zoom.wide img{max-height:34rem}
 .scroll-table{max-height:30rem;overflow:auto;border:1px solid var(--line);border-radius:10px;margin-top:.4rem}.scroll-table table{margin:0}.scroll-table thead th{position:sticky;top:0;z-index:1}
 .statement{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86rem;white-space:pre-wrap}
 tr.jump td{background:var(--fail-bg)}

@@ -7,7 +7,7 @@ import { historyFor, trendChart } from "./history.ts";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { shortClock, webVtt } from "./video.ts";
-import { nearFile, readerEvidence, runStyles } from "./report-run.ts";
+import { nearFile, readerEvidence, runStyles, stepperScript } from "./report-run.ts";
 import { coverageMap, loadAgreement } from "./coverage-map.ts";
 import { guidedQuestion, guidedSummary, verdictOf } from "./guided.ts";
 import { setupLine } from "./screen-readers.ts";
@@ -680,5 +680,5 @@ ${guided.asked ? `<div class="side-box"><h2 id="guided-title">${icon("question")
 <main id="findings" tabindex="-1">${dashboard(panels, "results", "Findings across every run. Choose a bar to show only those results below. Choose it again to show all.")}${comparison ? renderComparison(comparison) : ""}${overview ? renderOverview(overview, runs) : ""}${runs.map(({ body }) => body).join("\n")}${coverage}<p id="no-match" class="quiet" hidden>Nothing matches these filters. Clear the filters to see every result.</p></main></div>
 ${viewerHtml}
 <script id="evidence-json" type="application/json">${JSON.stringify(evidence, null, 2).replaceAll("<", "\\u003c")}</script>
-<script>${filterScript("li[data-result]", ".more, .rule, .group", "results")}${viewerScript}${client}</script></body></html>\n`);
+<script>${filterScript("li[data-result]", ".more, .rule, .group", "results")}${viewerScript}${client}${stepperScript}</script></body></html>\n`);
 }
