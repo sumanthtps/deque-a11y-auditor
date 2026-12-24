@@ -14,7 +14,7 @@ import { sessionForRole } from "./sign-in.ts";
 import { findJumps } from "./order.ts";
 import { writeHtmlReport } from "./reporting.ts";
 import { createReader, maximalPhrases, readerSetup } from "./screen-readers.ts";
-import { repeatMode, tabFindings, tabWalk } from "./heard-tab.ts";
+import { listenToApp, repeatMode, tabFindings, tabWalk } from "./heard-tab.ts";
 import { confirmFinding, pressAndListen, stateControls, stateFindings, unsafeSource } from "./heard-press.ts";
 import { speechLedger } from "./speech-rules.ts";
 import { waitForQuietDom } from "./speech-scan.ts";
@@ -437,7 +437,10 @@ export async function readThrough({ url, target, source, limit = 200, session, r
       return route.fallback();
     });
     const page = await context.newPage();
-    if (electron) frontApps.set(page, frontAppPattern(electron));
+    if (electron) {
+      frontApps.set(page, frontAppPattern(electron));
+      listenToApp(reader, frontAppPattern(electron));
+    }
     context.on("page", (popup) => { if (popup !== page) popup.close().catch(() => {}); });
     let firstVisit = true;
     const open = async () => {
