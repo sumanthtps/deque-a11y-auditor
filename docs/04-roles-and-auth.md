@@ -2,7 +2,7 @@
 
 The auditor audits signed-in pages from a saved session: a file with the browser's cookies and storage after someone signed in. There are two ways to make one, and a journey can use two roles at once.
 
-Use a dedicated test account for each role, with disposable data. Keep credentials in your shell, a git-ignored `.env` file, or Actions secrets, never in a file you commit. Session files go in `.auth/`, which Git ignores.
+Use a dedicated test account for each role, with disposable data. Keep credentials in your shell, a git-ignored `.env` file, or Actions secrets, never in a file you commit. Every command reads `.env` from the folder you run it in by itself (`.env.example` lists the settings), and a value set in your shell wins over the file. Session files go in `.auth/`, which Git ignores.
 
 ## The site address: BASE_URL
 
@@ -123,10 +123,10 @@ A journey can switch between roles, for example an interviewer who starts an int
 [cases/practice-two-roles.json](../cases/practice-two-roles.json) is a full example. It runs on practice pages in `fixtures/hackerrank-practice` that use the same field ids and steps as the real sign-in. To run it yourself, serve the fixtures in one terminal and run it in another, with made-up credentials:
 
 ```sh
-node test/serve-fixtures.mjs 8731
+node test/serve-fixtures.ts 8731
 BASE_URL=http://127.0.0.1:8731/hackerrank-practice HR_LOGIN_URL=login.html HR_INTERVIEWER_SESSION=.auth/practice-interviewer.json HR_INTERVIEWER_EMAIL=test@example.com HR_INTERVIEWER_PASSWORD=practice HR_CANDIDATE_NAME=Test HR_CANDIDATE_EMAIL=candidate@example.com npm run audit -- --case cases/practice-two-roles.json --browser-only
 ```
 
-`node test/verify-roles.mjs` runs the same journey in CI with fake credentials, browser only, with the virtual reader, and with VoiceOver and NVDA, and checks that no credential reaches a report or a session file.
+`node test/verify-roles.ts` runs the same journey in CI with fake credentials, browser only, with the virtual reader, and with VoiceOver and NVDA, and checks that no credential reaches a report or a session file.
 
 Limits: journey steps press keys and never type, so anything a role must type beyond its sign-in has to happen before the journey. The real HackerRank pages have not been run with these settings, because that needs a real test account: check the defaults above on the first run.

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Heard checks</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem; }
+  button, a { display: inline-block; margin: 0.25rem 0; }
+  #panel[hidden] { display: none; }
+  .toast { padding: 0.5rem; background: #eef; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Heard checks</h1>
+  <!-- Planted faults that only the screen reader's speech shows, and their fixes with ?good. -->
+  <p><button id="submit">Submit button</button></p>
+  <p><button id="search" aria-label="Find">Search</button></p>
+  <p><a id="bold" href="#bold-text" aria-pressed="true">Bold</a></p>
+  <p><a id="photo" href="#photo-page"><img alt="IMG_2041.jpg" width="40" height="40" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="></a></p>
+  <p><button id="more" aria-expanded="false" aria-controls="panel">Show more</button></p>
+  <div id="panel" hidden><p>More details about the plan.</p></div>
+  <p><button id="copy">Copy link</button></p>
+  <div id="toasts"></div>
+  <p id="bold-text">The end of the page.</p>
+</main>
+<script>
+  const good = new URLSearchParams(location.search).has("good");
+  if (good) {
+    document.getElementById("submit").textContent = "Submit";
+    document.getElementById("search").setAttribute("aria-label", "Search the site");
+    const bold = document.createElement("button");
+    bold.id = "bold";
+    bold.setAttribute("aria-pressed", "false");
+    bold.textContent = "Bold";
+    bold.addEventListener("click", () => bold.setAttribute("aria-pressed", String(bold.getAttribute("aria-pressed") !== "true")));
+    document.getElementById("bold").replaceWith(bold);
+    document.querySelector("#photo img").alt = "Portrait of Ada Lovelace";
+    document.getElementById("toasts").setAttribute("role", "status");
+  }
+  // The fault: the button is drawn again on every press, so focus is lost and the new state is never said.
+  const wire = (button) => button.addEventListener("click", () => {
+    const panel = document.getElementById("panel");
+    const open = button.getAttribute("aria-expanded") !== "true";
+    panel.hidden = !open;
+    if (good) {
+      button.setAttribute("aria-expanded", String(open));
+      return;
+    }
+    const copy = button.cloneNode(true);
+    copy.setAttribute("aria-expanded", String(open));
+    button.replaceWith(copy);
+    wire(copy);
+  });
+  wire(document.getElementById("more"));
+  document.getElementById("copy").addEventListener("click", () => {
+    const toast = document.createElement("p");
+    toast.className = "toast";
+    toast.textContent = "Link copied to your clipboard";
+    document.getElementById("toasts").replaceChildren(toast);
+  });
+</script>
+</body>
+</html>

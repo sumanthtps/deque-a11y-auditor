@@ -55,7 +55,7 @@ A11Y_AI_PROVIDER=cli:claude npm run aria-at -- --rejudge results/aria-at/nvda.js
 
 | Recipe | What it does | Where |
 | --- | --- | --- |
-| Judge speech | Decides for each expectation whether an announcement conveys it, accepting each reader's own wording, such as "tick box". The accuracy run sends a few scenarios per request, to stay within free limits | `judgeSpeech` and `judgeSpeechBatch` in `src/ai-recipes.mjs` |
+| Judge speech | Decides for each expectation whether an announcement conveys it, accepting each reader's own wording, such as "tick box". The accuracy run sends a few scenarios per request, to stay within free limits | `judgeSpeech` and `judgeSpeechBatch` in `src/ai-recipes.ts` |
 | Review an announcement | Says whether someone who cannot see the page could tell what a control is and does, lists problems, and suggests a better announcement | `reviewAnnouncement` |
 | Review a report | Runs both on the speech checks of a saved audit report and adds `aiReview` to each | `npm run ai-review -- results/nvda.json` |
 | Vision check | Looks at the focus order map around each step and its neighbours, and compares it with what was announced: visible label not in the name, visible text never announced, a move that looks out of order, an unnamed visible group | `npm run audit -- --vision`, or `npm run vision -- results/nvda.json` |

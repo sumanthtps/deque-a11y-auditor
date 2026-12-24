@@ -19,22 +19,24 @@ npx --yes github:sumanthtps/deque-a11y-auditor doctor
 npx --yes github:sumanthtps/deque-a11y-auditor discover --url https://example.com
 ```
 
-From a clone, after `npm ci` and `npx playwright install chromium`, use `node src/cli.mjs` the same way, or `npm link` once to get the `deque-a11y-auditor` and `a11y-auditor` commands.
+npm builds the tool from its TypeScript source while it installs, so the first run takes a little longer. With npm 12 or later, add `--allow-git=all` after `--yes`, because npm 12 installs a package from GitHub only when you allow it.
+
+From a clone, after `npm ci` and `npx playwright install chromium`, use `node src/cli.ts` the same way, or `npm link` once to get the `deque-a11y-auditor` and `a11y-auditor` commands. `npm ci` also builds `dist/`, which those commands run; after you change the source, `npm run build` updates it. `npm run typecheck` checks the types of the source and the tests.
 
 | Command | What it does |
 | --- | --- |
 | `discover` | Scan one page: axe-core rules, keyboard and focus checks, speech rules |
 | `audit` | Run one test case with VoiceOver, NVDA, the virtual reader, or browser only |
 | `suite` | Run every case in a suite file and merge the reports |
-| `auto` | Crawl a site and scan each page it finds |
+| `auto` | Crawl a site, press each page's controls, let VoiceOver or NVDA read the pages, and list each issue once ([automatic mode](10-automatic-mode.md)) |
 | `reading-order` | Read a page start to end with VoiceOver or NVDA |
 | `selftest` | Scan the practice site, where every page has a planted bug |
 | `compare` | Compare two runs: findings that are new, fixed, and still open ([reports guide](05-reports-and-exports.md#compare-two-runs)) |
 | `report`, `plan`, `auth`, `sign-in`, `aria-at`, `ai-review`, `vision` | As in the other guides |
 | `mcp` | Start the MCP server |
-| `doctor` | Check Node, the browser, the screen reader, and the AI settings |
+| `doctor` | Check Node, the browser, the screen reader, the AI settings, and which `.env` file was read |
 
-Each command takes the options its guide describes. The exit code is 0 when nothing failed, 1 when the run found failures, and 2 when it could not finish.
+Each command takes the options its guide describes, and reads `.env` from the folder you run it in (a value set in your shell wins). The exit code is 0 when nothing failed, 1 when the run found failures, and 2 when it could not finish.
 
 ### Putting it on npm
 
@@ -152,7 +154,7 @@ command = "npx"
 args = ["--yes", "github:sumanthtps/deque-a11y-auditor", "mcp"]
 ```
 
-Installing from GitHub on every start is slow. With a clone, point the assistant at `node` and the full path of `src/cli.mjs` with the argument `mcp` instead. Desktop apps often start servers from the root folder, so add `"env": { "A11Y_MCP_WORKSPACE": "/path/to/your/project" }` to the entry when you want `run_test_case` to read your case files.
+Installing from GitHub on every start is slow. With a clone, after `npm ci`, point the assistant at `node` and the full path of `dist/cli.js` with the argument `mcp` instead. Desktop apps often start servers from the root folder, so add `"env": { "A11Y_MCP_WORKSPACE": "/path/to/your/project" }` to the entry when you want `run_test_case` to read your case files.
 
 ### Settings
 

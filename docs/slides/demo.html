@@ -161,7 +161,7 @@ nav button:disabled{opacity:.45;cursor:default}
       <div style="display:grid;gap:16px">
         <h2 id="h3a">One page, scanned in a fixed order, with no screen reader needed</h2>
         <p class="lead">Playwright drives headless Chromium. The same scan runs for one page (<code>discover</code>), a crawled site (<code>auto</code>) and the self-test, so a result means the same thing everywhere.</p>
-        <p class="small">All steps live in <code>scanState()</code> in <code>src/discover.mjs</code>.</p>
+        <p class="small">All steps live in <code>scanState()</code> in <code>src/discover.ts</code>.</p>
       </div>
       <ol class="rail" aria-label="Scan order">
         <li>Open the page, pass the cookie notice, wait until it goes quiet</li>
@@ -200,9 +200,9 @@ nav button:disabled{opacity:.45;cursor:default}
       <div style="display:grid;gap:16px">
         <h2 id="h5a">One accessible report, ready to hand to a developer</h2>
         <ul class="lead">
-          <li>HTML that loads nothing from the network, with filters, search and downloads</li>
+          <li>Light-theme HTML that loads nothing from the network: a dashboard of clickable charts, dropdown filters, issue types by kind of problem, and screenshots that open full size</li>
           <li>Excel in Deque's 22 columns, JSON evidence, and a ZIP with screenshots</li>
-          <li>A suggested fix with a Copy button. For 8 axe rules the fix is tried in the live page and the rule run again</li>
+          <li>A suggested fix with a Copy button, and tick or cross answers for checks a person decides. For 8 axe rules the fix is tried in the live page</li>
           <li>A run video with captions of what the reader said and a chapter per step</li>
           <li>Waivers with an owner and an end date, and a trend chart per journey</li>
         </ul>
@@ -214,7 +214,7 @@ nav button:disabled{opacity:.45;cursor:default}
           <div class="bar"><span>Partly automated</span><span class="track"><span class="fill" style="width:54.5%;background:var(--s1)"></span></span><b>30</b></div>
           <div class="bar"><span>Needs a person</span><span class="track"><span class="fill" style="width:34.5%;background:var(--muted)"></span></span><b>19</b></div>
         </div>
-        <p class="small">Generated from the rule tables by <code>src/coverage-map.mjs</code>; a test fails if <code>docs/coverage.md</code> falls out of date. The report itself is scanned with axe-core and the keyboard pass in CI.</p>
+        <p class="small">Generated from the rule tables by <code>src/coverage-map.ts</code>; a test fails if <code>docs/coverage.md</code> falls out of date. The report itself is scanned with axe-core and the keyboard pass in CI.</p>
       </div>
     </div>
   </div>
@@ -271,6 +271,29 @@ nav button:disabled{opacity:.45;cursor:default}
         <h3>W3C ACT test cases caught (CI gate)</h3>
         <div class="bars" id="actbars"></div>
         <p class="small">Rules a1b64e (0 of 3) and ffbc54 (0 of 2) are gated on false alarms only. On a first run not used for tuning, the auditor found 141 of 209 ACT faults where axe-core alone found 114.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide" aria-labelledby="h6b">
+  <div class="band b1"><b>Stage 1</b> Automatic mode</div>
+  <div class="body">
+    <div class="two">
+      <div style="display:grid;gap:16px">
+        <h2 id="h6b">One command presses everything and lists each issue once</h2>
+        <pre>cp .env.example .env   # once: site, test account
+npm run auto -- /work/interviews</pre>
+        <ul class="lead">
+          <li><b>Signs in</b> as the interviewer from <code>.env</code>, and VoiceOver or NVDA reads the pages</li>
+          <li><b>Presses</b> clickable divs, tabs, switches and dropdowns, then the controls inside each menu and dialog they open</li>
+          <li><b>Never presses</b> Delete, Send or Sign out, and blocks every request that could change data</li>
+        </ul>
+      </div>
+      <div style="display:grid;gap:14px">
+        <div class="card c1"><div class="num t1">14 of 14</div><p>planted problems found on a practice web app page whose problems show only after pressing things. Before this change: 7 of 14.</p></div>
+        <div class="card c1"><div class="num t1">40 → 15</div><p>findings merged into issues: one element found by several checks, or one component on 12 rows, is one issue with every place listed.</p></div>
+        <p class="small">Measured on fixtures/hackerrank-practice/interviews.html, Dec 21. Each issue shows a picture, what a screen reader gets, the control pressed to show it, and the fix.</p>
       </div>
     </div>
   </div>
@@ -373,18 +396,32 @@ npm run sign-in -- --role candidate \
       <div style="display:grid;gap:16px">
         <h2 id="h8a">It agrees with what people heard</h2>
         <p class="lead">W3C ARIA-AT has people run test pages with real screen readers and judge each expectation. The auditor replays every Tab and Shift+Tab scenario with a final human result and checks its own capture the same way.</p>
-        <p class="small">Run of December 20, 2026, must and should assertions. VoiceOver in Safari varies between runs (95.0% to 98.9%), so its CI floor is set lower. CI fails below <code>accuracy-thresholds.json</code>.</p>
+        <p class="small">Runs of December 20 and 22, 2026, must and should assertions. Safari used to swing between 95.0% and 98.9%; with Option+Tab it scored 98.9% on every run. CI fails below <code>accuracy-thresholds.json</code>.</p>
       </div>
       <div class="card" style="display:grid;gap:14px">
         <h3>Verdicts that match the person, from the automated capture</h3>
         <div class="bars">
           <div class="bar"><span>NVDA, Chrome<br><span class="small">315 assertions</span></span><span class="track"><span class="fill" style="width:100%;background:var(--s2)"></span></span><b>100%</b></div>
           <div class="bar"><span>VoiceOver, Safari<br><span class="small">281 assertions</span></span><span class="track"><span class="fill" style="width:98.9%;background:var(--s2)"></span></span><b>98.9%</b></div>
+          <div class="bar"><span>VoiceOver, WebKit<br><span class="small">281 assertions</span></span><span class="track"><span class="fill" style="width:98.9%;background:var(--s2)"></span></span><b>98.9%</b></div>
           <div class="bar"><span>VoiceOver, Chromium<br><span class="small">281 assertions</span></span><span class="track"><span class="fill" style="width:96.8%;background:var(--s2)"></span></span><b>96.8%</b></div>
         </div>
-        <p class="small">Words of the human output also captured: 100%, 97% and 94.5%. In Chromium, VoiceOver leaves out some group names that Safari speaks, which explains most of the gap.</p>
+        <p class="small">Words of the human output also captured: 100%, 97.3% (Safari and WebKit) and 94.5%. In Chromium, VoiceOver leaves out group names and adds "collapsed" to menu buttons, so VoiceOver audits run in Playwright's WebKit, which speaks like Safari.</p>
       </div>
     </div>
+  </div>
+</section>
+
+<section class="slide" aria-labelledby="h8b">
+  <div class="band b2"><b>Stage 2</b> New on December 22</div>
+  <div class="body">
+    <h2 id="h8b">It listens at every Tab stop and after every press</h2>
+    <div class="grid3">
+      <div class="card c2"><h3>Tab stops</h3><p>After reading a page, VoiceOver or NVDA presses Tab through it and listens at each stop. It flags a visible label or name it did not say, a state it did not say, a role said twice (“Submit button, button”), and file names in the speech (“IMG 2041 dot jpg”).</p></div>
+      <div class="card c2"><h3>Presses</h3><p>It presses the controls the scan guessed were silent, and toggles. If the reader announced the change, the guess is dropped; if it stayed silent, it becomes a failure with what it said. A toggle's new state, such as expanded, must be said.</p></div>
+      <div class="card c2"><h3>Setup and NVDA order</h3><p>Every report records the OS, the screen reader version and its speech settings, and a comparison says when they changed. NVDA's reading is placed on the page by its words, so backward jumps are found with NVDA too.</p></div>
+    </div>
+    <p class="small">On ARIA-AT's correct examples these checks raised 0 false alarms with NVDA (91 scenarios) and 1 with VoiceOver in Safari (83), on an assertion people dispute. On planted faults NVDA and VoiceOver each found all five and stayed silent on the fixed page. Verdict agreement is unchanged: NVDA 100%, VoiceOver in Safari 98.9%.</p>
   </div>
 </section>
 
@@ -470,7 +507,7 @@ npm run sign-in -- --role candidate \
   <div class="band b3"><b>Stage 3</b> MCP</div>
   <div class="body">
     <h2 id="h12c">How an AI assistant runs an audit</h2>
-    <svg class="diagram fit" viewBox="0 0 1000 250" role="img" aria-label="How an MCP call runs. The AI assistant calls a tool over standard input and output. The MCP server checks the address or file path, then queues the run, one at a time. The run is a child process with the same script as the command line, such as discover.mjs for audit_page. It writes JSON, HTML and Excel reports into a new folder under results/mcp. The server reads the JSON evidence and returns counts, top findings and the report paths to the assistant.">
+    <svg class="diagram fit" viewBox="0 0 1000 250" role="img" aria-label="How an MCP call runs. The AI assistant calls a tool over standard input and output. The MCP server checks the address or file path, then queues the run, one at a time. The run is a child process with the same script as the command line, such as the discover script for audit_page. It writes JSON, HTML and Excel reports into a new folder under results/mcp. The server reads the JSON evidence and returns counts, top findings and the report paths to the assistant.">
     <rect x="10" y="80" width="190" height="90" rx="12" fill="var(--panel)"/><text x="28" y="116" font-size="16" font-weight="600">AI assistant</text><text x="28" y="140" font-size="13">Claude Code, Claude</text><text x="28" y="158" font-size="13">Desktop, Cursor, Codex</text>
     <rect x="260" y="80" width="210" height="90" rx="12" fill="#5d2bc4"/><text x="278" y="116" font-size="16" font-weight="600" style="fill:#fff">MCP server, 9 tools</text><text x="278" y="140" font-size="13" style="fill:#fff">checks the address or path</text><text x="278" y="158" font-size="13" style="fill:#fff">one run at a time</text>
     <rect x="530" y="80" width="210" height="90" rx="12" fill="var(--panel)" stroke="currentColor" stroke-width="1.5"/><text x="548" y="116" font-size="16" font-weight="600">Child process</text><text x="548" y="140" font-size="13">the same script as the</text><text x="548" y="158" font-size="13">command line</text>
@@ -504,7 +541,7 @@ npm run sign-in -- --role candidate \
     <h2 id="h13a">A working branch for each stage</h2>
     <div class="grid3">
       <div class="card c1"><h3><code>stage-1-silent-checks-and-reports</code></h3><ul><li>Install veraPDF in CI so linked PDFs are checked there</li><li>More clean practice pages to measure false alarms</li><li>SARIF export for GitHub code scanning</li></ul></div>
-      <div class="card c2"><h3><code>stage-2-screen-readers-and-accuracy</code></h3><ul><li>Run the sign-in on the real HackerRank pages with a test account</li><li>Real-site journeys in the suite (2 sample cases today)</li><li>Run the suite in Safari as well as Chromium</li><li>Arrow-key and browse-mode ARIA-AT scenarios</li></ul></div>
+      <div class="card c2"><h3><code>stage-2-screen-readers-and-accuracy</code></h3><ul><li>Run the sign-in on the real HackerRank pages with a test account</li><li>Real-site journeys in the suite (2 sample cases today)</li><li>Arrow-key and browse-mode ARIA-AT scenarios</li></ul></div>
       <div class="card c3"><h3><code>stage-3-ai-and-integrations</code></h3><ul><li>Publish to npm and tag v1, which needs your npm account</li><li>Grow judgment fixtures to 30 cases per kind</li><li>Resolve host names before the MCP address check</li></ul></div>
     </div>
     <p class="small">Stage 1 and stage 3 start from main at e83a59d. The stage 2 branch brought the sign-in work back to main as pull request #12 on December 21.</p>
@@ -528,7 +565,7 @@ npm run sign-in -- --role candidate \
     <g font-size="14"><text x="708" y="84" class="mono">1. npx guidepup setup</text><text x="708" y="118" class="mono">2. npx guidepup install nvda</text><text x="708" y="152">3. Keep the session visible</text><text x="728" y="172">and unlocked while it runs</text></g>
     <path d="M310 150H346M650 150H686" stroke="currentColor" stroke-width="2"/>
   </svg>
-    <p class="small">node src/cli.mjs doctor, or npx with doctor, checks Node, Chromium and the reader.</p>
+    <p class="small">node src/cli.ts doctor, or npx with doctor, checks Node, Chromium and the reader.</p>
   </div>
 </section>
 
@@ -580,7 +617,7 @@ npm run sign-in -- --role candidate \
 npx --yes github:sumanthtps/deque-a11y-auditor discover --url https://example.com
 npx --yes github:sumanthtps/deque-a11y-auditor auto --url https://example.com --max-pages 20
 npx --yes github:sumanthtps/deque-a11y-auditor selftest</pre>
-    <p class="lead">Node 24.2 or later. Real VoiceOver needs VoiceOver Utility's “Allow VoiceOver to be controlled with AppleScript” setting; the setup guide in <code>docs/01-setup.md</code> has the steps.</p>
+    <p class="lead">Node 24.2 or later. Real VoiceOver needs VoiceOver Utility's “Allow VoiceOver to be controlled with AppleScript” setting; the setup guide in <code>docs/01-setup.md</code> has the steps. The first <code>npx</code> run builds the tool from its TypeScript source; npm 12 or later also needs <code>--allow-git=all</code>.</p>
   </div>
 </section>
 

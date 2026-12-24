@@ -5,10 +5,11 @@
   "type": "module",
   "description": "Automated screen reader audits with VoiceOver and NVDA, plus axe-core, keyboard and focus checks, as a command line tool, an MCP server, and a GitHub Action.",
   "bin": {
-    "deque-a11y-auditor": "src/cli.mjs",
-    "a11y-auditor": "src/cli.mjs"
+    "deque-a11y-auditor": "dist/cli.js",
+    "a11y-auditor": "dist/cli.js"
   },
   "files": [
+    "dist/",
     "src/",
     "cases/",
     "fixtures/",
@@ -21,25 +22,28 @@
     "node": ">=24.2"
   },
   "scripts": {
-    "audit": "node src/audit.mjs",
-    "test": "node --test test/*.test.mjs",
-    "verify:browser": "node test/verify-fixture.mjs --browser-only && node test/verify-discovery.mjs && node test/verify-report.mjs && node test/verify-suite.mjs && node test/verify-speech.mjs && node test/verify-interact.mjs && node test/verify-keyboard.mjs && node test/verify-auto.mjs && node test/verify-consent.mjs && node test/verify-reading-order.mjs && node test/verify-accuracy.mjs && node test/verify-sequence.mjs && node test/verify-video.mjs && node test/verify-compare.mjs && node test/verify-report-a11y.mjs && node test/verify-roles.mjs && node test/verify-roles.mjs --virtual",
-    "verify:native": "node test/verify-fixture.mjs && node test/verify-reading-order.mjs --native && node test/verify-video.mjs --native && node test/verify-roles.mjs --native",
-    "plan": "node src/plan.mjs",
-    "suite": "node src/suite.mjs",
-    "report": "node src/report.mjs",
-    "compare": "node src/compare.mjs",
-    "auth": "node src/auth.mjs",
-    "sign-in": "node src/sign-in.mjs",
-    "auto": "node src/auto.mjs",
-    "discover": "node src/discover.mjs",
-    "reading-order": "node src/reading-order.mjs",
-    "aria-at": "node src/aria-at.mjs",
-    "ai-review": "node src/ai-review.mjs",
-    "vision": "node src/vision.mjs",
-    "selftest": "node src/selftest.mjs",
-    "mcp": "node src/mcp-server.mjs",
-    "cli": "node src/cli.mjs"
+    "audit": "node src/audit.ts",
+    "test": "node --test test/*.test.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "verify:browser": "node test/verify-fixture.ts --browser-only && node test/verify-discovery.ts && node test/verify-report.ts && node test/verify-suite.ts && node test/verify-speech.ts && node test/verify-interact.ts && node test/verify-keyboard.ts && node test/verify-auto.ts && node test/verify-consent.ts && node test/verify-reading-order.ts && node test/verify-heard.ts && node test/verify-accuracy.ts && node test/verify-sequence.ts && node test/verify-video.ts && node test/verify-compare.ts && node test/verify-report-a11y.ts && node test/verify-roles.ts && node test/verify-roles.ts --virtual",
+    "verify:native": "node test/verify-fixture.ts && node test/verify-reading-order.ts --native && node test/verify-heard.ts --native && node test/verify-video.ts --native && node test/verify-roles.ts --native",
+    "plan": "node src/plan.ts",
+    "suite": "node src/suite.ts",
+    "report": "node src/report.ts",
+    "compare": "node src/compare.ts",
+    "auth": "node src/auth.ts",
+    "sign-in": "node src/sign-in.ts",
+    "auto": "node src/auto.ts",
+    "discover": "node src/discover.ts",
+    "reading-order": "node src/reading-order.ts",
+    "aria-at": "node src/aria-at.ts",
+    "ai-review": "node src/ai-review.ts",
+    "vision": "node src/vision.ts",
+    "selftest": "node src/selftest.ts",
+    "mcp": "node src/mcp-server.ts",
+    "cli": "node src/cli.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "2.0.96",
@@ -54,6 +58,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@guidepup/setup": "0.30.0"
+    "@guidepup/setup": "0.30.0",
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2"
   }
 }

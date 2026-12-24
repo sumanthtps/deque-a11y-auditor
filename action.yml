@@ -64,6 +64,7 @@ runs:
     - name: Install the auditor
       shell: bash
       working-directory: ${{ github.action_path }}
+      # npm ci also builds dist/ (the prepare script), which the steps below run.
       run: npm ci --no-audit --no-fund
 
     - name: Install the browser
@@ -71,6 +72,8 @@ runs:
       working-directory: ${{ github.action_path }}
       run: |
         if [ "$RUNNER_OS" = "Linux" ]; then npx playwright install --with-deps chromium; else npx playwright install chromium; fi
+        # VoiceOver runs use WebKit, whose speech matches Safari's.
+        if [ "$RUNNER_OS" = "macOS" ]; then npx playwright install webkit; fi
 
     - name: Set up the screen reader
       if: (runner.os == 'macOS' || runner.os == 'Windows') && (inputs.reader == 'native' || inputs.command == 'reading-order')
@@ -89,7 +92,7 @@ runs:
       id: run
       shell: bash
       env:
-        AUDITOR: ${{ github.action_path }}/src/cli.mjs
+        AUDITOR: ${{ github.action_path }}/dist/cli.js
         COMMAND: ${{ inputs.command }}
         PAGE_URL: ${{ inputs.url }}
         CASE_FILE: ${{ inputs.case }}
@@ -131,8 +134,8 @@ runs:
           auto)
             need url "$PAGE_URL"
             args=(--url "$PAGE_URL" --output "$OUTPUT")
-            if [ "$READER" = "native" ] && [ "$RUNNER_OS" = "macOS" ]; then args+=(--voiceover); fi
-            if [ "$READER" = "native" ] && [ "$RUNNER_OS" = "Windows" ]; then args+=(--nvda); fi
+            # auto listens with VoiceOver or NVDA by itself on a Mac or Windows machine; here only when asked.
+            if [ "$READER" = "native" ] && [ "$RUNNER_OS" = "macOS" ]; then args+=(--voiceover); elif [ "$READER" = "native" ] && [ "$RUNNER_OS" = "Windows" ]; then args+=(--nvda); else args+=(--no-screen-reader); fi
             report="$OUTPUT/index.html" ;;
           reading-order)
             need url "$PAGE_URL"

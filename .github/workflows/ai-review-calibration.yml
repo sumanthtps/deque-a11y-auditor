@@ -5,8 +5,8 @@ name: AI reviewer calibration
 on:
   pull_request:
     paths:
-      - src/pr-review.mjs
-      - src/ai-models.mjs
+      - src/pr-review.ts
+      - src/ai-models.ts
       - test/review-calibration/**
       - .github/workflows/ai-review-calibration.yml
   schedule:
@@ -45,4 +45,4 @@ jobs:
           for spec in $(echo "$A11Y_REVIEW_MODELS" | tr ',' ' '); do
             case "$spec" in ollama:*) ollama pull "${spec#ollama:}" ;; esac
           done
-      - run: node src/pr-review.mjs --calibrate test/review-calibration
+      - run: node src/pr-review.ts --calibrate test/review-calibration
