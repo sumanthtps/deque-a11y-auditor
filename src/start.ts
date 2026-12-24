@@ -59,6 +59,7 @@ export function plan(env: NodeJS.ProcessEnv, { reader }: { reader: string | null
     reader && on("A11Y_SCREEN_READER")
       ? `${reader} reads the first ${read === "all" ? "pages" : `${read} ${read === "1" ? "page" : "pages"}`} out loud, presses Tab through them and listens. This takes a few minutes a page: leave the keyboard and mouse alone until it says it is done.`
       : "No screen reader this time: the speech checks come from the page's code only.",
+    `${(env.A11Y_VIDEO ?? "all").trim().toLowerCase() === "off" ? "No video (A11Y_VIDEO=off)" : "Record a video of the whole run"} and ${(env.A11Y_SCREENSHOTS ?? "on").trim().toLowerCase() === "off" ? "no screenshots of the run (A11Y_SCREENSHOTS=off)" : "take screenshots of each page and of what each press opens"}.`,
     `Write the report to ${output}/index.html and open it.`,
   ];
   return steps.map((step, index) => `  ${index + 1}. ${step}`);

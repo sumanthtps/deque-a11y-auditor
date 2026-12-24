@@ -18,6 +18,8 @@ import { pressRules } from "./heard-press.ts";
 import { setupLine } from "./screen-readers.ts";
 import { writeHtmlReport } from "./reporting.ts";
 import { issueList } from "./issues.ts";
+import { videoSettings } from "./video.ts";
+import { screenshotSetting } from "./run-media.ts";
 import { writeIssueReport } from "./issue-report.ts";
 import { writeViolations } from "./violations.ts";
 import { loadWaivers } from "./verdicts.ts";
@@ -174,7 +176,7 @@ export function applyPressVerdicts(scan: Run, spoken: Run | null | undefined, re
     } else if (heard.verdict === "silent") {
       check.heard = [heard.speech];
       check.confirmedBy = readerName;
-      check.summary = `${check.summary} ${readerName} said "${heard.speech.slice(0, 120)}" after the press, and nothing about it.`;
+      check.summary = `${check.summary} ${readerName} said "${heard.speech}" after the press, and nothing about it.`;
       check.result = "fail";
       check.issueType = "Violation";
     }
@@ -403,7 +405,8 @@ async function main() {
   const issues = issueList(entries);
   const report = join(folder, "index.html");
   await writeIssueReport(report, {
-    title, issues, entries, overview, details: "details.html", workbook: "violations.xlsx", restricted,
+    title, issues, entries, overview, details: "details.html", workbook: "violations.xlsx", restricted, bundle: "details-excel-and-screenshots.zip",
+    media: { video: videoSettings().mode, screenshots: screenshotSetting() },
     meta: [new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC", session ? `signed in as the ${role}` : "signed out", plural(found.pages.length, "page"), listen && !readerProblem ? `read by ${readerName}` : "no screen reader", `${evidence} evidence`].join(" · "),
   });
   // Saved last, so an interrupted run does not replace the earlier record.

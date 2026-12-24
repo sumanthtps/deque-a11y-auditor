@@ -4,10 +4,12 @@ import { clock, videoSettings, videoTracks, webVtt } from "../src/video.ts";
 import { asCheck } from "./helpers.ts";
 
 test("video settings come from the environment, with safe defaults and clear errors", () => {
-  assert.deepEqual(videoSettings({}), { mode: "off", size: { width: 960, height: 540 }, fps: 10, quality: 70, overlays: "auto" });
+  assert.deepEqual(videoSettings({}), { mode: "all", size: { width: 960, height: 540 }, fps: 10, quality: 70, overlays: "auto" });
   const set = videoSettings({ A11Y_VIDEO: "Failures", A11Y_VIDEO_SIZE: "1280x720", A11Y_VIDEO_FPS: "5", A11Y_VIDEO_QUALITY: "40", A11Y_VIDEO_OVERLAYS: "off" });
   assert.deepEqual(set, { mode: "failures", size: { width: 1280, height: 720 }, fps: 5, quality: 40, overlays: "off" });
   assert.equal(videoSettings({ A11Y_VIDEO: "off" }, { video: "all" }).mode, "all", "the command line wins");
+  assert.equal(videoSettings({ A11Y_VIDEO: "off" }).mode, "off", "A11Y_VIDEO=off turns every video off");
+  assert.equal(videoSettings({ A11Y_VIDEO: "" }).mode, "all", "an empty value in .env keeps the default");
   assert.throws(() => videoSettings({ A11Y_VIDEO: "yes" }), /off, failures, all/);
   assert.throws(() => videoSettings({ A11Y_VIDEO_SIZE: "4000x3000" }), /1920x1080/);
   assert.throws(() => videoSettings({ A11Y_VIDEO_FPS: "60" }), /1 to 30/);

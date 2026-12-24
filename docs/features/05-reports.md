@@ -135,28 +135,30 @@ Back to the [feature index](README.md).
 
 ## 6. Run video with captions of what the reader said, fully configurable
 
-**What it does.** Records a video of the page while each audit runs, with captions of what the screen reader said and a chapter per step, embedded in the report with "Watch at 0:12" buttons on each finding and step.
+**What it does.** Records a video of the page while each audit runs, with captions of what the screen reader said and a chapter per step, embedded in the report with "Watch at 0:12" buttons on each finding and step. It is on by default. In `auto` every window of the run is recorded: the page scan, the window that presses controls (and the keyboard explorer's, with `--explore`), and the screen reader's read-through, and the issue report plays them in order as **Video of the whole run**.
 
 **How it is implemented** (`src/video.ts`)
 
-- `videoSettings()` reads `A11Y_VIDEO` (`off`, `failures`, `all`) or `--video`, `A11Y_VIDEO_SIZE` (`small` 640x360, `medium` 960x540, `large` 1280x720, or `WIDTHxHEIGHT` up to 1920x1080), `A11Y_VIDEO_FPS` (1 to 30), `A11Y_VIDEO_QUALITY` (10 to 100), and `A11Y_VIDEO_OVERLAYS` (`on`, `off`, `auto`). In CI these come from repository variables or the manual run inputs, defaulting to all runs at medium size.
+- `videoSettings()` reads `A11Y_VIDEO` (`all`, the default, `failures`, or `off`) or `--video`, `A11Y_VIDEO_SIZE` (`small` 640x360, `medium` 960x540, `large` 1280x720, or `WIDTHxHEIGHT` up to 1920x1080), `A11Y_VIDEO_FPS` (1 to 30), `A11Y_VIDEO_QUALITY` (10 to 100), and `A11Y_VIDEO_OVERLAYS` (`on`, `off`, `auto`). In CI these come from repository variables or the manual run inputs, defaulting to all runs at medium size.
 - `startVideo()` uses Playwright's `page.screencast.start()` to write a WebM file. Step titles can be drawn on the video as chapter overlays; `auto` turns them off with a real screen reader, so the reader never reads them out. With redaction, a full-page blur overlay with no text is shown.
 - Each finding and step records the time it happened (`videoAt`). `finishVideo()` deletes the video if only failures are kept and the run passed; otherwise `videoTracks()` builds caption cues from what was heard per step and chapter cues per step (or per phase for a page scan: markup, Tab order, keyboard checks, skip link, zoom), and writes them as `.captions.vtt` and `.chapters.vtt` beside the video, with the same tracks embedded in the report.
-- With `--private-evidence` or a signed-in session, no video is recorded and the report says so.
+- `startClip()` and `finishClip()` record the other windows: `probeInteractions()` (`src/interact.ts`) and `explore()` (`src/explorer.ts`) take a `watch` that starts a recording when their page opens and stops it before it closes, with a chapter for each part a press opened, and `readThrough()` (`src/reading-order.ts`) records the reader's window with a chapter for reading, the Tab stops and the presses. Each is listed on the run as `clips` (kind, label, file, length, chapters).
+- `videoParts()` and `videoSection()` in `src/report-run.ts` put every video in run order, page by page, into one player in the issue report; it plays the next part when one ends, and lists the parts and their chapters. Captions go in as `data:` tracks, because a browser does not load a `.vtt` file beside a report opened from disk.
+- With `--private-evidence` or a signed-in session without masked evidence, no video is recorded and the report says so.
 
 **What it uses.** Playwright's screencast API, WebVTT.
 
 **Limitations**
 
-- Videos are the largest files a run makes, which is why they are off by default locally.
-- In a page scan, the interaction check and keyboard explorer run in a separate window that is not recorded; the chapter says so.
+- Videos are the largest files a run makes: at medium size, about 1 MB a minute. `A11Y_VIDEO=off` turns them off.
+- The parts are separate files played one after another, not one joined video.
+- The video does not hide typed text the way masked screenshots do.
 - The whole run is recorded and then deleted for a passing run in `failures` mode, so recording time is spent either way.
 - Captions show what the reader said per step, not word-by-word timing.
 - The video shows the browser page only, not the screen reader's own caption panel or the rest of the desktop.
 
 **Possible improvements**
 
-- Record the interaction check and explorer windows too, as their own videos.
 - Trim the video to the parts around failures in `failures` mode.
 - Add an audio track from the real reader on macOS, where it can be captured, so people can hear the run.
 
@@ -215,3 +217,19 @@ Back to the [feature index](README.md).
 - Ask page-level questions for checkpoints that are "Test by hand", such as captions for every video and the page title of every page.
 - Let a "problem" answer raise a failure in a rebuilt report, behind an option, for teams that want a person's verdict to count.
 - Measure how often people's answers agree with the AI judgment checks for the same rules.
+
+## Run screenshots, the reading order map, and the report's sections panel
+
+**What it does.** `auto` takes a screenshot of each page as it loaded and of each part a press opened (up to 40 a page), and saves a full-page picture with each item the screen reader read framed and numbered in reading order. The issue report has a **Report sections** panel (Overview, Start here, Issues, Pages tested, What the screen reader said, Video of the whole run, Screenshots of the run, Notes and settings, and the files beside the report) that marks the part in view, and every statement the reader made is shown whole: on each issue card at its element, and page by page in **What the screen reader said**.
+
+**How it is implemented**
+
+- `takeRunShot()` in `src/run-media.ts` writes a JPEG (quality 70, pages cut at 9000 pixels tall) into `page-N-screenshots/run/` with the evidence masks, and lists it on the run as `screenshots`. `A11Y_SCREENSHOTS=off` turns these off; restricted evidence takes none. `scanState()` (`src/discover.ts`) takes the page shot before the markup scan and a shot after each part a press opened.
+- `saveReadingMap()` in `src/reading-order.ts` takes a full-page picture after the read-through and `drawReadingMap()` in `src/focus-map.ts` frames and numbers each item that has a place (red for an item read after one below or after it), with no numbers covering each other. It is saved as `spoken-N-screenshots/reading-order-map.png` and listed as `readingMap` (how many items were placed, and whether by VoiceOver's boxes or NVDA's words). `run.heard` keeps every item's words whole, its number, and `placed: false` when it could not be put on the page; `tabHeard` and `pressHeard` keep every word too.
+- `speechBySelector()` in `src/report-run.ts` matches a finding to what the reader said at the same selector (at its Tab stop or after a press), and the card shows that statement. `writeIssueReport()` (`src/issue-report.ts`) builds the panel and the sections; the pictures and videos are linked as files beside the report, so the report stays small.
+
+**Limitations**
+
+- A run's pictures and videos are files beside the report, so the report shows them only while the folder is kept together.
+- NVDA gives no positions: an item whose words match no single element on the page is listed as not placed.
+- A finding is matched to a statement only when the scan and the reader name the element by the same selector.

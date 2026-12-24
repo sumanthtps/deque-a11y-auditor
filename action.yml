@@ -25,8 +25,8 @@ inputs:
     description: Folder for the reports, relative to the workspace.
     default: a11y-results
   video:
-    description: "Video of each run: off, failures, or all."
-    default: failures
+    description: "Video of each run: all, failures, or off."
+    default: all
   args:
     description: More options for the command, separated by spaces or new lines, as in the guides (for example --max-tabs 60 --explore 100). Quotes are not supported, and the options that choose where reports go are set by the output input instead.
     default: ""

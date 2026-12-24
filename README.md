@@ -136,7 +136,8 @@ Environment variables, all optional:
 | `A11Y_PLAN_MODEL`, `A11Y_JUDGE_MODEL` | none | older names for the model, still read |
 | `A11Y_VISION_MODEL` | none | the vision model for AI judgment checks on images, such as `qwen2.5vl:3b`; without one, alt text is not judged, because a text model cannot see the picture |
 | `A11Y_VERAPDF` | `verapdf` | path to the veraPDF command, for checking linked PDFs |
-| `A11Y_VIDEO` | `off` | video of each run: `off`, `failures` (keep it only when the run did not pass), or `all`; `--video` on `audit` and `suite` does the same |
+| `A11Y_VIDEO` | `all` | video of each run: `all`, `failures` (keep it only when the run did not pass), or `off`; `--video` on `audit` and `suite` does the same. `auto` records every window: the page scan, the window that presses controls, and the screen reader's read-through |
+| `A11Y_SCREENSHOTS` | `on` | screenshots of the run in `auto`: each page as it loaded and what each press opened; `off` keeps only the picture of each issue's element |
 | `A11Y_VIDEO_SIZE` | `medium` | `small` (640x360), `medium` (960x540), `large` (1280x720), or `WIDTHxHEIGHT` up to 1920x1080; `--video-size` does the same |
 | `A11Y_VIDEO_FPS` | `10` | frames a second, 1 to 30 |
 | `A11Y_VIDEO_QUALITY` | `70` | picture quality of each frame, 10 to 100 |
@@ -217,16 +218,19 @@ The model gets a view cut from the map around each step and its neighbours, size
 
 ## Video of each run
 
-Set `A11Y_VIDEO=all` (or `--video all`) and each audit records a video of the page while it runs, so you can watch what was tested again later:
+Every run records a video of the page while it runs, so you can watch what was tested again later. `A11Y_VIDEO=off` in `.env` (or `--video off`) turns it off:
 
 ```sh
-A11Y_VIDEO=all npm run audit                      # every run
+npm run audit                                      # every run, with its video
 A11Y_VIDEO=failures A11Y_VIDEO_SIZE=small npm run suite   # only runs that did not pass, smaller files
+A11Y_VIDEO=off npm run auto                        # no video
 ```
+
+- **The whole run.** `auto` records every window it uses: each page's scan, the separate window that presses buttons, tabs and menus, and the screen reader's read-through. The issue report plays them one after another as **Video of the whole run**, with a list of parts and chapters to jump to.
 
 - **Captions** show what the screen reader said at each step, and **chapters** mark each step (a page scan has a chapter for each phase: markup, Tab order, keyboard checks, skip link, zoom). Both are embedded in the report and also saved as `.vtt` files beside the video.
 - **In the report**, the video plays with captions, and a list of every step has a time button. Each finding and each journey step has a **Watch at 0:12** button that plays the video from that moment.
-- **Size.** Videos are the largest files a run makes, so they are off by default locally. Choose the size, frame rate, and quality with the variables in [Settings](#settings). The video is a WebM file beside the report; keep them together.
+- **Size.** Videos are the largest files a run makes: at the default medium size, a minute of video is about 1 MB. Choose the size, frame rate, and quality with the variables in [Settings](#settings). The video is a WebM file beside the report; keep them together.
 - **Private pages.** With `--private-evidence` or a signed-in session no video is recorded, and the report says so. With `--redact-screenshots` the video is blurred, as the screenshots are pixelated.
 - **In CI**, every audited run is recorded at medium size by default and uploaded with the reports; the merged report per reader has the videos beside it. Change it with the `A11Y_VIDEO` variables, or when you start the workflow by hand.
 

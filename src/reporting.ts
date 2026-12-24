@@ -7,6 +7,7 @@ import { historyFor, trendChart } from "./history.ts";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { writeFile } from "node:fs/promises";
 import { shortClock, webVtt } from "./video.ts";
+import { nearFile, readerEvidence, runStyles } from "./report-run.ts";
 import { coverageMap, loadAgreement } from "./coverage-map.ts";
 import { guidedQuestion, guidedSummary, verdictOf } from "./guided.ts";
 import { setupLine } from "./screen-readers.ts";
@@ -355,13 +356,20 @@ async function renderRun({ run, source }: RunEntry, index: number, history: Hist
   const coverage = run.checkpoints ?? [];
   const manual = coverage.filter(({ result }) => ["manual-required", "not-tested"].includes(result)).length;
   const videoHtml = videoSection(run, source, prefix, outputDir);
+  // The other windows of the run (presses, the screen reader) and the pictures taken along the way, as files beside the report.
+  const clips = (run.clips ?? []).filter((clip) => nearFile(clip.file));
+  const clipsHtml = clips.length ? `<section class="group" id="${prefix}-clips"><h3 tabindex="-1">More video of this run</h3><ul class="clips">${clips.map((clip) => `<li><p><strong>${escape(clip.label)}</strong> <span class="quiet small">${shortClock(clip.lengthMs)}, ${(clip.bytes / 1048576).toFixed(1)} MB</span></p><video controls preload="metadata" width="640" src="${escape(nearFile(clip.file))}"></video>${clip.chapters.length > 1 ? `<ol class="small">${clip.chapters.map((chapter) => `<li>${shortClock(chapter.start)} ${escape(chapter.text)}</li>`).join("")}</ol>` : ""}</li>`).join("")}</ul></section>` : "";
+  const shots = (run.screenshots ?? []).filter((shot) => nearFile(shot.file) && shot.kind !== "reading");
+  const shotsHtml = shots.length ? `<section class="group" id="${prefix}-shots"><h3 tabindex="-1">Screenshots of this run</h3><ul class="gallery">${shots.map((shot) => `<li><figure>${zoomable(`<img loading="lazy" src="${escape(nearFile(shot.file))}" alt="${escape(shot.label)}">`, shot.label)}<figcaption>${escape(shot.label)}</figcaption></figure></li>`).join("")}</ul></section>` : "";
+  if (clips.length) contents.push({ anchor: `${prefix}-clips`, title: "More video", count: clips.length });
+  if (shots.length) contents.push({ anchor: `${prefix}-shots`, title: "Screenshots", count: shots.length });
   if (videoHtml) contents.push({ anchor: `${prefix}-video`, title: "Video of the run", count: run.video?.chapters?.length ?? 0 });
   if (journey.length) contents.push({ anchor: `${prefix}-journey`, title: "Keyboard journey", count: journey.length });
   if (stops.length) contents.push({ anchor: `${prefix}-stops`, title: "Keyboard path", count: stops.length });
   if (maps.length) contents.push({ anchor: `${prefix}-map`, title: "Focus order map", count: maps.length });
   if (lists) contents.push({ anchor: `${prefix}-lists`, title: "Screen reader lists", count: lists.headings.length + lists.links.length + lists.fields.length + lists.landmarks.length });
   const heard = Array.isArray(run.heard) ? run.heard as { text: string; jump?: boolean }[] : [];
-  if (heard.length) contents.push({ anchor: `${prefix}-heard`, title: `Order read by ${run.screenReader === "nvda" ? "NVDA" : "VoiceOver"}`, count: heard.length });
+  if (heard.length || run.tabHeard?.length) contents.push({ anchor: `${prefix}-heard`, title: `What ${run.screenReader === "nvda" ? "NVDA" : "VoiceOver"} said`, count: heard.length + (run.tabHeard?.length ?? 0) });
   contents.push({ anchor: `${prefix}-coverage`, title: "Checkpoint coverage", count: coverage.length });
   // Runs of one journey share a title, so the landmark name carries the run number too.
   const body = `<section class="run" id="${prefix}" aria-label="${escape(run.case)}, run ${index + 1}">
@@ -378,7 +386,9 @@ async function renderRun({ run, source }: RunEntry, index: number, history: Hist
     ${journey.length ? `<section class="group" id="${prefix}-journey"><h3 tabindex="-1">Keyboard journey</h3><ol class="journey">${journeyHtml}</ol></section>` : ""}
     ${stops.length ? `<section class="group" id="${prefix}-stops"><h3 tabindex="-1">Keyboard path</h3><p class="quiet">Each Tab stop in order. These are recorded, not judged.</p><ol class="stops">${stopsHtml}</ol></section>` : ""}
     ${mapsHtml ? `<section class="group" id="${prefix}-map"><h3 tabindex="-1">Focus order map</h3><p class="quiet">The whole page with every focused element framed and numbered. A new map starts when the page or an open dialog changes.${run.vision?.model ? ` The vision check (${escape(run.vision.model)}) looked at ${escape(run.vision.steps)} steps; its findings are advisory.` : run.vision?.skipped ? ` The vision check was skipped: ${escape(run.vision.skipped)}` : ""}</p>${mapsHtml}</section>` : ""}
-    ${heard.length ? `<section class="group" id="${prefix}-heard"><h3 tabindex="-1">Order read by ${run.screenReader === "nvda" ? "NVDA" : "VoiceOver"}</h3><p class="quiet">Every item in the order it was spoken. Items marked Jump sit above or before the previous item on the page.</p><ol class="heard">${heard.map(({ text, jump }) => `<li>${jump ? `${badge("needs-review").replace(">Needs review</span>", ">Jump</span>")} ` : ""}${escape(text)}</li>`).join("")}</ol></section>` : ""}
+    ${heard.length || run.tabHeard?.length || run.pressHeard?.length ? `<section class="group page-speech" id="${prefix}-heard"><h3 tabindex="-1">What ${run.screenReader === "nvda" ? "NVDA" : "VoiceOver"} said</h3><p class="quiet">Every item in the order it was spoken, numbered on the page, and what was said at each Tab stop and after each press, word for word.</p>${readerEvidence(run, { id: `${prefix}-said`, title: run.page ?? run.case ?? "the page" })}</section>` : ""}
+    ${clipsHtml}
+    ${shotsHtml}
     ${!findings.length && !navigation.length ? "<p>No steps were recorded.</p>" : ""}
     ${pending.length ? `<section class="group"><h3>Checks that did not run</h3>${pending.map((check: Check) => renderCheck(check, titles)).join("")}</section>` : ""}
     <section class="group" id="${prefix}-coverage"><h3 tabindex="-1">Checkpoint coverage</h3>
@@ -645,8 +655,8 @@ async function writeReport(output: string, entries: RunEntry[], title: string, {
   ] : [];
   await writeText(output, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>${escape(title)}</title><style>${themeCss}${dashboardCss}${styles}</style></head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: 'self' file:; media-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>${escape(title)}</title><style>${themeCss}${dashboardCss}${styles}${runStyles}.clips{list-style:none;padding:0;display:grid;gap:1rem}.clips video{max-width:100%;border-radius:8px;background:#000}</style></head>
 <body><a class="skip" href="#findings">Skip to the results</a>
 <header class="top"><div class="top-inner"><div><p class="eyebrow">Screen reader audit: full evidence</p><h1>${escape(title)}</h1>
 <p class="meta">${escape([`${runs.length} ${runs.length === 1 ? "run" : "runs"}`, `${issueCount} ${issueCount === 1 ? "issue" : "issues"} from ${findings.length} ${findings.length === 1 ? "finding" : "findings"}`, firstRun?.startedAt && `${firstRun.startedAt.slice(0, 16).replace("T", " ")} UTC`].filter(Boolean).join(" · "))}</p>

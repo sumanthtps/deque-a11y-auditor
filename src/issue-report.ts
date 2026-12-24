@@ -10,6 +10,8 @@ import type { Check, RunEntry } from "./types.ts";
 import { speechCheckpoints } from "./speech-rules.ts";
 import { categoryIcon, categoryOf, dashboard, dashboardCss, dropdown, filterScript, icon, resultIcon, searchField, severityIcon, issueTypeList, themeCss, viewerHtml, viewerScript, zoomable } from "./report-ui.ts";
 import type { DashPanel, IssueType } from "./report-ui.ts";
+import { nearFile, pagesOf, playlistScript, readerName, runStyles, screenshotSection, speechBySelector, speechSection, videoParts, videoSection } from "./report-run.ts";
+import { shortClock } from "./video.ts";
 
 const htmlEntities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escape = (value: unknown) => String(value ?? "").replace(/[&<>"']/g, (char) => htmlEntities[char]);
@@ -73,13 +75,16 @@ export function elementParts(text: string) {
 function elementCell(check: Check) {
   const where = selector(check.selector);
   const plain = hidden(check.element) ? "" : String(check.element);
-  const code = where ? `<code${plain ? ' class="quiet small"' : ""}>${escape(where)}</code>` : "";
+  // Many selectors (one element found at several places) fold after the first, so the card stays short.
+  const all = where.split(", ");
+  const shown = all.length > 2 ? `${all[0]}` : where;
+  const code = where ? `<code${plain ? ' class="quiet small"' : ""}>${escape(shown)}</code>${all.length > 2 ? `<details class="each"><summary class="small">All ${all.length} selectors</summary><ol class="small">${all.map((item) => `<li><code>${escape(item)}</code></li>`).join("")}</ol></details>` : ""}` : "";
   return plain ? `${escape(plain)}${code ? `<br>${code}` : ""}` : code || "—";
 }
 
 // One row per group of places that share markup: twelve rows of one menu button are one line, with the rows
 // they are in named, and each place's own selector folded inside it.
-async function groupRow(group: Issue["groups"][number], index: number, title: string) {
+async function groupRow(group: Issue["groups"][number], index: number, title: string, spoken: ReturnType<typeof speechBySelector> | null = null) {
   const [first] = group.places;
   const { check } = first;
   const where = selector(check.selector);
@@ -95,10 +100,19 @@ async function groupRow(group: Issue["groups"][number], index: number, title: st
       <details class="each"><summary class="small">Each place</summary><ol class="small">${group.places.map(({ check: other }) => `<li>${elementCell(other)}</li>`).join("")}</ol></details>`
     : elementCell(check);
   return `<tr><td>${index + 1}</td><td>${shot ? zoomable(shot, `Place ${index + 1}: ${label || where || title}`, "mini") : '<span class="quiet">No picture</span>'}</td><td>${element}${check.component && !hidden(check.component) ? `<br><span class="quiet">in ${escape(check.component)}</span>` : ""}</td>
-    <td>${pages.map(escape).join("<br>")}</td><td>${states.length ? states.map(escape).join("<br>") : "—"}</td></tr>`;
+    <td>${pages.map(escape).join("<br>")}</td><td>${states.length ? states.map(escape).join("<br>") : "—"}</td>${spoken ? `<td class="statement">${escape(statementAt(group.places.map(({ check: other }) => other), spoken)) || '<span class="quiet">Not heard</span>'}</td>` : ""}</tr>`;
 }
 
-async function issueCard(issue: Issue, index: number, { pages, details, restricted }: { pages: number; details: string | null; restricted: boolean }) {
+// The first thing a reader said at any of these elements, whole, for the list of places.
+function selectorsOf(checks: Check[]) {
+  return checks.flatMap((check) => { try { const list: unknown = JSON.parse(check.selector ?? "[]"); return Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : []; } catch { return []; } });
+}
+function statementAt(checks: Check[], spoken: ReturnType<typeof speechBySelector>) {
+  for (const target of selectorsOf(checks)) { const said = spoken.get(target); if (said?.length) return `${said[0].reader}: ${said[0].speech}`; }
+  return "";
+}
+
+async function issueCard(issue: Issue, index: number, { pages, details, restricted, spoken }: { pages: number; details: string | null; restricted: boolean; spoken: ReturnType<typeof speechBySelector> }) {
   const { lead } = issue;
   const { check } = lead;
   const title = issue.rule?.help ?? issue.id;
@@ -106,6 +120,9 @@ async function issueCard(issue: Issue, index: number, { pages, details, restrict
   const shot = await image(lead, `The element with this issue: ${hidden(check.element) ? where || "its place on the page" : check.element}`);
   const said = exposed(check);
   const heard = heardWords(check);
+  // What a real screen reader said at this element, whole: at its Tab stop or after it was pressed, at any of its places.
+  const selectors = selectorsOf(issue.places.map(({ check: other }) => other));
+  const statements = [...new Map(selectors.flatMap((target) => spoken.get(target) ?? []).map((item) => [`${item.when}|${item.speech}`, item])).values()].slice(0, 4);
   const summary = firstLine(check.summary);
   const also = lead.also.filter((other) => !hidden(other.summary));
   const pageWords = issue.pages.length === pages ? (pages > 1 ? "on every page tested" : "") : `on ${plural(issue.pages.length, "page")}`;
@@ -133,7 +150,8 @@ async function issueCard(issue: Issue, index: number, { pages, details, restrict
   ];
   const factList = (label: string, items: [string, string][]) => (items.length ? `<section class="fact-group" aria-label="${escape(label)}, issue ${number}"><h5>${escape(label)}</h5><dl class="facts-list">${items.map(([name, value]) => `<dt>${escape(name)}</dt><dd>${value}</dd>`).join("")}</dl></section>` : "");
   const places = [];
-  for (const [at, group] of issue.groups.slice(0, 200).entries()) places.push(await groupRow(group, at, title));
+  const anyHeard = issue.places.some(({ check: other }) => selectorsOf([other]).some((target) => spoken.has(target)));
+  for (const [at, group] of issue.groups.slice(0, 200).entries()) places.push(await groupRow(group, at, title, anyHeard ? spoken : null));
   return `<article class="issue ${escape(issue.result)}" id="issue-${number}" data-result="${escape(issue.result)}" data-severity="${escape(issue.severity ?? "")}" data-pages="${escape(issue.pages.join("|"))}" data-found="${escape(issue.foundBy.join("|"))}" data-kind="${escape(issue.id)}" data-category="${escape(category)}" aria-labelledby="issue-${number}-title">
   <header class="issue-head">
     <h4 id="issue-${number}-title"><span class="num" aria-hidden="true">${number}</span> <span>${escape(title)}</span></h4>
@@ -144,8 +162,9 @@ async function issueCard(issue: Issue, index: number, { pages, details, restrict
     ${shot ? `<figure class="shot">${zoomable(shot, `${title}${where ? `: ${where}` : ""}`)}<figcaption class="small">The element, outlined in red. Select to enlarge.</figcaption></figure>` : ""}
     <div class="facts">
       ${summary ? `<p class="lead">${escape(summary)}</p>` : ""}
-      ${heard.length ? `<p class="speech heard">${icon("speaker")}<span class="label">Heard</span> ${heard.map((words) => `<q>${escape(words)}</q>`).join(" ")}</p>` : ""}
-      ${said ? `<p class="speech">${icon("speaker")}<span class="label">A screen reader gets</span> <code>${escape(said)}</code></p>` : ""}
+      ${statements.map((item) => `<p class="said">${icon("speaker")}<span><span class="label">${escape(item.reader)} said ${escape(item.when)}</span><br><q>${escape(item.speech)}</q></span></p>`).join("")}
+      ${heard.length && !statements.length ? `<p class="speech heard">${icon("speaker")}<span class="label">Heard</span> ${heard.map((words) => `<q>${escape(words)}</q>`).join(" ")}</p>` : ""}
+      ${said ? `<p class="speech">${icon("speaker")}<span class="label">Name and role given to screen readers</span> <code>${escape(said)}</code></p>` : ""}
       ${looksAlike.length ? `<p class="note">${icon("info")} ${looksAlike.map((group) => `${group.count} places use the same markup`).join(", ")}, so one fix in the shared component covers them.</p>` : ""}
       <div class="fact-groups">${factList("Where", whereFacts)}${factList("How it was found", evidence)}</div>
       <div class="fix-row">
@@ -156,7 +175,7 @@ async function issueCard(issue: Issue, index: number, { pages, details, restrict
     </div>
   </div>
   <details class="places"><summary>${icon("pin")}${issue.places.length === 1 ? "Where it is" : `All ${plural(issue.places.length, "place")}`}<span class="sr-only"> for ${escape(title)}</span></summary>
-    <div class="table-wrap"><table><caption class="sr-only">Places of issue ${number}, ${escape(title)}</caption><thead><tr><th scope="col">#</th><th scope="col">Picture</th><th scope="col">Element</th><th scope="col">Page</th><th scope="col">Shown after pressing</th></tr></thead>
+    <div class="table-wrap"><table><caption class="sr-only">Places of issue ${number}, ${escape(title)}</caption><thead><tr><th scope="col">#</th><th scope="col">Picture</th><th scope="col">Element</th><th scope="col">Page</th><th scope="col">Shown after pressing</th>${anyHeard ? '<th scope="col">What the screen reader said</th>' : ""}</tr></thead>
     <tbody>${places.join("")}</tbody></table></div>${issue.groups.length > 200 ? `<p class="quiet">And ${issue.groups.length - 200} more in the evidence.</p>` : ""}</details>
 </article>`;
 }
@@ -207,14 +226,20 @@ export interface IssueReportOptions {
   ran?: string;
   meta?: string;
   restricted?: boolean;
+  // The ZIP of the Excel file and every screenshot, beside the report.
+  bundle?: string | null;
+  // What the run kept: A11Y_VIDEO (all, failures or off) and A11Y_SCREENSHOTS (on or off), for the notes.
+  media?: { video: string; screenshots: boolean } | null;
 }
 
-export async function writeIssueReport(output: string, { title, issues, entries, overview = null, details = null, workbook = null, ran = "", meta = "", restricted = false }: IssueReportOptions) {
+export async function writeIssueReport(output: string, { title, issues, entries, overview = null, details = null, workbook = null, ran = "", meta = "", restricted = false, bundle = null, media = null }: IssueReportOptions) {
+  const runPages = pagesOf(entries);
+  const spoken = speechBySelector(entries);
   const totals = issueTotals(issues);
   const raw = entries.reduce((total, { run }) => total + (run.checks ?? []).filter((check: Check) => check.rule).length, 0);
   const pages = overview?.pages?.length ?? new Set(entries.map(({ run }) => run.page ?? run.case)).size;
   const cards: string[] = [];
-  for (const [index, issue] of issues.entries()) cards.push(await issueCard(issue, index, { pages, details, restricted }));
+  for (const [index, issue] of issues.entries()) cards.push(await issueCard(issue, index, { pages, details, restricted, spoken }));
   // The cards under a heading for each result, worst first, each heading saying what to do with them.
   const groupWords: Record<string, string> = {
     fail: "Confirmed problems. Fix these first, worst first.",
@@ -239,9 +264,20 @@ export async function writeIssueReport(output: string, { title, issues, entries,
   const kinds = ["fail", "needs-review", "advisory", "waived"].filter((kind) => totals.results[kind]);
   const blocked = entries.filter(({ run }) => run.result === "blocked");
   const onPage = (name: string, result: string) => issues.filter((issue) => issue.result === result && issue.pages.includes(name)).length;
-  const pagesTable = overview?.pages?.length ? `<section id="pages" aria-labelledby="pages-title"><h2 id="pages-title" tabindex="-1">Pages</h2>
-    <div class="pages-table"><table><caption class="sr-only">Issues on each page</caption><thead><tr><th scope="col">Page</th><th scope="col">Must fix</th><th scope="col">Check by hand</th>${overview.compared ? '<th scope="col">New</th><th scope="col">No longer found</th>' : ""}<th scope="col">Notes</th></tr></thead>
-    <tbody>${overview.pages.map((page) => `<tr><th scope="row">${escape(page.name)}${page.title ? `<br><span class="quiet">${escape(page.title)}</span>` : ""}</th><td>${onPage(page.name, "fail")}</td><td>${onPage(page.name, "needs-review")}</td>${overview.compared ? `<td>${page.added ?? "—"}</td><td>${page.gone ?? "—"}</td>` : ""}<td>${page.result === "blocked" ? "Could not be fully tested. See the evidence." : escape([...(page.behavior ?? [])].join(" ")) || "—"}</td></tr>`).join("")}</tbody></table></div>
+  const shotOf = (name: string) => runPages.find((page) => page.name === name)?.scan.run.screenshots?.find((shot) => shot.kind === "page");
+  const readOf = (name: string) => runPages.find((page) => page.name === name)?.spoken?.run;
+  const pagesTable = overview?.pages?.length ? `<section id="pages" aria-labelledby="pages-title"><h2 id="pages-title" tabindex="-1">${icon("file")} Pages tested</h2>
+    <p class="section-note">Each page the run tested, with how many issues are on it. The picture is the page as it loaded.</p>
+    <div class="pages-table"><table><caption class="sr-only">Issues on each page</caption><thead><tr><th scope="col">Page</th><th scope="col">Picture</th><th scope="col">Must fix</th><th scope="col">Check by hand</th>${overview.compared ? '<th scope="col">New</th><th scope="col">No longer found</th>' : ""}<th scope="col">Screen reader</th><th scope="col">Notes</th></tr></thead>
+    <tbody>${overview.pages.map((page, index) => {
+      const shot = shotOf(page.name);
+      const reader = readOf(page.name);
+      return `<tr id="page-${index + 1}"><th scope="row">${escape(page.name)}${page.title ? `<br><span class="quiet">${escape(page.title)}</span>` : ""}${details ? `<br><a class="small" href="${escape(details)}#run-${index + 1}">Full evidence<span class="sr-only"> for ${escape(page.name)}</span></a>` : ""}</th>
+      <td>${shot && nearFile(shot.file) ? zoomable(`<img loading="lazy" src="${escape(nearFile(shot.file))}" alt="${escape(shot.label)}">`, shot.label, "mini") : '<span class="quiet">None</span>'}</td>
+      <td>${onPage(page.name, "fail")}</td><td>${onPage(page.name, "needs-review")}</td>${overview.compared ? `<td>${page.added ?? "—"}</td><td>${page.gone ?? "—"}</td>` : ""}
+      <td>${reader ? `<a href="#speech-${index + 1}">${escape(readerName(reader))}: ${reader.heard?.length ?? 0} items, ${reader.tabHeard?.length ?? 0} Tab stops</a>` : '<span class="quiet">Not read</span>'}</td>
+      <td>${page.result === "blocked" ? "Could not be fully tested. See the evidence." : escape([...(page.behavior ?? [])].join(" ")) || "—"}</td></tr>`;
+    }).join("")}</tbody></table></div>
     ${overview.untested?.length ? `<details><summary>${plural(overview.untested.length, "page")} found but not tested</summary><ul>${overview.untested.map(({ url, reason }) => `<li>${escape(url)}: ${escape(reason)}</li>`).join("")}</ul></details>` : ""}</section>` : "";
   // The sidebar: dropdowns for result, severity, page and the check that found it, and the issue types by kind.
   const count = (values: string[]) => [...values.reduce((map, value) => map.set(value, (map.get(value) ?? 0) + 1), new Map<string, number>())];
@@ -254,14 +290,14 @@ export async function writeIssueReport(output: string, { title, issues, entries,
     if (known) known.count += 1;
     else typeOf.set(issue.id, { kind: issue.id, title: issue.rule?.help ?? issue.id, category: issueCategory(issue), count: 1, result: issue.result });
   }
-  const filters = issues.length ? `<div class="side-box"><h2 id="filter-title">${icon("filter")} Filter issues</h2>
+  const filters = issues.length ? `<div class="filter-body">
     ${searchField("Search issues")}
     ${dropdown("result", "Result", kinds.map((kind): [string, string] => [kind, `${resultWords[kind]} (${totals.results[kind]})`]))}
     ${dropdown("severity", "Severity", severityOptions)}
     ${dropdown("pages", "Page", pageOptions)}
     ${dropdown("found", "Found by", foundOptions)}
-    <div class="filter-foot"><p id="shown" role="status"></p><button type="button" id="clear-filters" disabled>${icon("reset")}Clear filters</button></div></div>
-    ${issueTypeList([...typeOf.values()], resultWords)}` : "";
+    <div class="filter-foot"><p id="shown" role="status"></p><button type="button" id="clear-filters" disabled>${icon("reset")}Clear filters</button></div></div>` : "";
+  const typesBox = issues.length ? issueTypeList([...typeOf.values()], resultWords) : "";
   // The dashboard charts, from the same counts as the dropdowns.
   const byCategory = count(issues.map(issueCategory));
   const panels: DashPanel[] = [
@@ -271,19 +307,18 @@ export async function writeIssueReport(output: string, { title, issues, entries,
     { title: "Found by", icon: "search", key: "found", rows: count(issues.flatMap((issue) => issue.foundBy)).sort(([, a], [, b]) => b - a).map(([name, total]) => ({ value: name, label: name, count: total, icon: /voiceover|nvda/i.test(name) ? icon("speaker") : "" })) },
     ...(pageOptions.length > 1 ? [{ title: "By page", icon: "file", key: "pages", rows: count(issues.flatMap((issue) => issue.pages)).sort(([, a], [, b]) => b - a).slice(0, 12).map(([name, total]) => ({ value: name, label: name, count: total })) }] : []),
   ];
-  const contents = [["summary-title", "Summary"], ...(issues.length ? [["start-title", "Start here"], ["dash-title", "Charts"]] : []), ["issues-title", "Issues", totals.issues], ...(pagesTable ? [["pages-title", "Pages", pages]] : []), ...(overview?.notes?.length ? [["notes-title", "Notes", overview.notes.length]] : [])] as [string, string, number?][];
-  await writeText(output, `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>${escape(title)}</title><style>${themeCss}${dashboardCss}${styles}</style></head>
-<body><a class="skip" href="#issues-title">Skip to the issues</a>
-<header class="top"><div class="top-inner"><div><p class="eyebrow">Screen reader audit</p><h1>${escape(title)}</h1>${meta ? `<p class="meta">${escape(meta)}</p>` : ""}</div>
-<p class="actions">${details ? `<a class="primary" href="${escape(details)}">${icon("file")}Full evidence: steps, video, Tab path</a>` : ""}${workbook ? `<a href="${escape(workbook)}" download>${icon("table")}Excel</a>` : ""}<button type="button" id="export-print">${icon("print")}Print / Save as PDF</button></p></div></header>
-<div class="layout">
-<aside class="side" aria-label="Filters and issue types">${filters}
-<nav class="side-box" aria-labelledby="contents-title"><h2 id="contents-title">${icon("list")} On this page</h2><ul class="contents">${contents.map(([id, name, total]) => `<li><a href="#${id}"><span>${escape(name)}</span>${total === undefined ? "" : ` <span class="count">${total}</span>`}</a></li>`).join("")}</ul></nav></aside>
-<main id="main">
-<section aria-labelledby="summary-title"><h2 id="summary-title" class="sr-only">Summary</h2>
+  const parts = videoParts(runPages);
+  const shots = runPages.reduce((sum, page) => sum + (page.scan.run.screenshots?.length ?? 0) + (page.spoken?.run.screenshots?.length ?? 0), 0);
+  const readers = runPages.filter((page) => page.spoken);
+  const videoOff = media?.video === "off";
+  // The facts of the run in one place, so nobody has to hunt through the notes for them.
+  const facts: [string, string][] = [
+    ["Screen reader", readers.length ? `<a href="#speech">${escape(readerName(readers[0].spoken!.run))} read ${plural(readers.length, "page")}</a>` : "None on this run"],
+    ["Video", parts.length ? `<a href="#video">${plural(parts.length, "part")}, ${shortClock(parts.reduce((sum, part) => sum + part.lengthMs, 0))}</a>` : videoOff ? "Off (A11Y_VIDEO=off)" : "None kept"],
+    ["Screenshots", shots ? `<a href="#screenshots">${plural(shots, "picture")} of the run</a>` : media && !media.screenshots ? "Off (A11Y_SCREENSHOTS=off)" : "None kept"],
+    ...(details ? [["Every step", `<a href="${escape(details)}">Full evidence</a>: each check, the Tab path, the focus map`] as [string, string]] : []),
+  ];
+  const overviewHtml = `<section id="overview" aria-labelledby="overview-title"><h2 id="overview-title" tabindex="-1">${icon("info")} Overview</h2>
 <ul class="stats">
   <li class="fail">${resultIcon("fail")}<strong>${totals.results.fail}</strong> <span>${totals.results.fail === 1 ? "issue" : "issues"} to fix</span></li>
   <li class="needs-review">${resultIcon("needs-review")}<strong>${totals.results["needs-review"]}</strong> <span>to check by hand</span></li>
@@ -291,21 +326,82 @@ export async function writeIssueReport(output: string, { title, issues, entries,
   <li>${icon("file")}<strong>${pages}</strong> <span>${pages === 1 ? "page" : "pages"} tested</span></li>
 </ul>
 <p class="summary-note">${escape(`${plural(totals.issues, "issue")} at ${plural(totals.places, "place")}, from ${plural(raw, "finding")}: an element found by several checks, or one component on several pages or rows, is listed once.${ran ? ` ${ran}` : ""}`)}</p>
-${blocked.length ? `<p class="alert"><strong>${plural(blocked.length, "run")} could not finish.</strong> ${escape(blocked.map(({ run }) => `${run.page ?? run.case}: ${(run.errors ?? [])[0] ?? "blocked"}`).join(" "))}</p>` : ""}</section>
+${blocked.length ? `<p class="alert"><strong>${plural(blocked.length, "run")} could not finish.</strong> ${escape(blocked.map(({ run }) => `${run.page ?? run.case}: ${(run.errors ?? [])[0] ?? "blocked"}`).join(" "))}</p>` : ""}
+<dl class="run-facts">${facts.map(([name, value]) => `<div><dt>${escape(name)}</dt><dd>${value}</dd></div>`).join("")}</dl>
+${dashboard(panels, "issues")}</section>`;
+  // The panel: every section of the report with its count, the issues by result, and each page under what the reader said.
+  const resultLinks = ["fail", "needs-review", "advisory", "waived"].filter((kind) => totals.results[kind]).map((kind) => `<li><a href="#group-${kind}"><span><span class="dot ${kind}" aria-hidden="true"></span>${escape(resultWords[kind])}</span><span class="count">${totals.results[kind]}</span></a></li>`).join("");
+  const pageLinks = runPages.length > 1 || readers.length ? runPages.map((page) => `<li><a href="#speech-${page.number}"><span>${escape(page.name)}</span>${page.spoken ? `<span class="count">${page.spoken.run.heard?.length ?? 0}</span>` : ""}</a></li>`).join("") : "";
+  const sections: [string, string, string, string | number | null, string][] = [
+    ["overview", "Overview", "info", null, ""],
+    ...(issues.length ? [["start-title", "Start here", "pin", null, ""] as [string, string, string, null, string]] : []),
+    ["issues-title", "Issues", "list", totals.issues, resultLinks ? `<ul class="sub">${resultLinks}</ul>` : ""],
+    ...(pagesTable ? [["pages", "Pages tested", "file", pages, ""] as [string, string, string, number, string]] : []),
+    ["speech", "What the screen reader said", "speaker", readers.length ? readers.reduce((sum, page) => sum + (page.spoken!.run.heard?.length ?? 0), 0) : null, pageLinks ? `<ul class="sub">${pageLinks}</ul>` : ""],
+    ["video", "Video of the whole run", "video", parts.length || null, ""],
+    ["screenshots", "Screenshots of the run", "image", shots || null, ""],
+    ...(overview?.notes?.length ? [["notes", "Notes and settings", "book", overview.notes.length, ""] as [string, string, string, number, string]] : []),
+  ];
+  const panel = `<nav class="side-box sections" aria-labelledby="sections-title"><h2 id="sections-title">${icon("list")} Report sections</h2>
+    <ul class="contents">${sections.map(([id, name, symbol, total, sub]) => `<li><a href="#${id}" data-section="${id}">${icon(symbol)}<span class="section-name">${escape(name)}</span>${total === null ? "" : `<span class="count">${total}</span>`}</a>${sub}</li>`).join("")}</ul>
+    <h3>Files beside this report</h3><ul class="contents files">${details ? `<li><a href="${escape(details)}">${icon("file")}<span class="section-name">Full evidence: every step</span></a></li>` : ""}${workbook ? `<li><a href="${escape(workbook)}" download>${icon("table")}<span class="section-name">Excel</span></a></li>` : ""}${bundle ? `<li><a href="${escape(bundle)}" download>${icon("download")}<span class="section-name">Excel and screenshots (ZIP)</span></a></li>` : ""}</ul></nav>`;
+  const filterPanel = filters ? `<details class="side-box filter-panel" open><summary><h2 id="filter-title">${icon("filter")} Filter issues</h2></summary>${filters}</details>` : "";
+  await writeText(output, `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: 'self' file:; media-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>${escape(title)}</title><style>${themeCss}${dashboardCss}${styles}${runStyles}${panelCss}</style></head>
+<body><a class="skip" href="#issues-title">Skip to the issues</a>
+<header class="top"><div class="top-inner"><div><p class="eyebrow">Screen reader audit</p><h1>${escape(title)}</h1>${meta ? `<p class="meta">${escape(meta)}</p>` : ""}</div>
+<p class="actions">${details ? `<a class="primary" href="${escape(details)}">${icon("file")}Full evidence: every step</a>` : ""}${workbook ? `<a href="${escape(workbook)}" download>${icon("table")}Excel</a>` : ""}<button type="button" id="export-print">${icon("print")}Print / Save as PDF</button></p></div></header>
+<div class="layout">
+<aside class="side" aria-label="Report sections and filters">${panel}${filterPanel}${typesBox}</aside>
+<main id="main">
+${overviewHtml}
 ${startHere}
-${dashboard(panels, "issues")}
-<section aria-labelledby="issues-title"><h2 id="issues-title" tabindex="-1">${icon("list")} Issues, worst first</h2>
+<section id="issues" aria-labelledby="issues-title"><h2 id="issues-title" tabindex="-1">${icon("list")} Issues, worst first</h2>
 ${issues.length ? `${grouped}<p id="no-match" class="empty" hidden>No issue matches these filters. Clear the filters to see all issues.</p>` : `<p class="empty">No issues were found. That is not a pass: many checkpoints still need a person. See the full evidence for what was tested.</p>`}
 </section>
 ${pagesTable}
-${overview?.notes?.length ? `<section aria-labelledby="notes-title"><h2 id="notes-title" tabindex="-1">Notes</h2><ul class="notes">${overview.notes.map((note) => `<li>${escape(note)}</li>`).join("")}</ul></section>` : ""}
+${speechSection(runPages)}
+${videoSection(parts, { off: videoOff })}
+${screenshotSection(runPages, { off: Boolean(media && !media.screenshots) })}
+${overview?.notes?.length ? `<section id="notes" aria-labelledby="notes-title"><h2 id="notes-title" tabindex="-1">${icon("book")} Notes and settings</h2><ul class="notes">${overview.notes.map((note) => `<li>${escape(note)}</li>`).join("")}</ul></section>` : ""}
 </main></div>
 ${viewerHtml}
-<script>${issues.length ? filterScript(".issue", ".issue-group", "issues") : ""}${viewerScript}
+<script>${issues.length ? filterScript(".issue", ".issue-group", "issues") : ""}${viewerScript}${playlistScript}${sectionScript}
 document.querySelector('#export-print').addEventListener('click', () => {
   const closed = [...document.querySelectorAll('details:not([open])')];
   closed.forEach((item) => { item.open = true; });
+  for (const image of document.querySelectorAll('img[loading=lazy]')) image.loading = 'eager';
   window.print();
   closed.forEach((item) => { item.open = false; });
 });</script></body></html>\n`);
 }
+
+// The panel marks the section in view, so a reader always knows where they are in a long report.
+const sectionScript = `
+(() => {
+  const links = [...document.querySelectorAll('.sections a[data-section]')];
+  const sections = links.map((link) => [link, document.getElementById(link.dataset.section)?.closest('main > section') ?? document.getElementById(link.dataset.section)]).filter(([, section]) => section);
+  let waiting = false;
+  function mark() {
+    waiting = false;
+    let current = sections[0];
+    for (const entry of sections) if (entry[1].getBoundingClientRect().top <= 140) current = entry;
+    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) current = sections.at(-1);
+    for (const [link] of sections) { if (link === current?.[0]) link.setAttribute('aria-current', 'true'); else link.removeAttribute('aria-current'); }
+  }
+  addEventListener('scroll', () => { if (!waiting) { waiting = true; requestAnimationFrame(mark); } }, { passive: true });
+  mark();
+})();
+`;
+
+const panelCss = `
+.sections .contents a{align-items:center;justify-content:flex-start;gap:.5rem}.sections .contents a .icon{color:var(--muted)}.section-name{flex:1;min-width:0}
+.sections .contents a[aria-current=true]{background:var(--accent-bg);color:var(--info-ink);font-weight:650;box-shadow:inset 3px 0 0 var(--accent)}.sections .contents a[aria-current=true] .icon{color:var(--accent)}
+.sections .sub{list-style:none;padding:0 0 .2rem 1.6rem;font-size:.84rem}.sections .sub a{padding:.15rem .5rem;color:var(--muted)}.sections .sub .dot{display:inline-block;margin:0 .4rem 0 0;vertical-align:.05em}
+.sections .files a{color:var(--accent)}
+.filter-panel>summary{width:100%}.filter-panel>summary h2{display:inline;font-size:.95rem}.filter-panel[open]>summary{margin-bottom:.6rem}main>section{scroll-margin-top:1rem}
+.run-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.6rem;margin:1rem 0}.run-facts>div{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:.55rem .8rem}
+.run-facts dt{font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:650}.run-facts dd{margin:0;font-size:.92rem;overflow-wrap:anywhere}
+`;
