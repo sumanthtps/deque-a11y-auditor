@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { observe } from "./audit.ts";
 import { heardFindings } from "./heard-checks.ts";
 import { maximalPhrases } from "./screen-readers.ts";
+import { withoutHints } from "./speech-words.ts";
 import type { Page } from "playwright";
 import type { ExposedStates, HeardStep } from "./heard-checks.ts";
 import type { Finding, Reader } from "./types.ts";
@@ -17,11 +18,30 @@ export interface FocusedFacts extends Omit<HeardStep, "role"> {
   frame?: boolean;
   target: string;
   tag?: string;
+  classes?: string;
+  type?: string;
   states?: ExposedStates;
 }
 
-// One Tab stop with what the reader said there.
-export type TabStep = FocusedFacts & { speech: string; retried?: boolean };
+// One Tab stop with what the reader said there. repeatOf: with listening once per repeat, the earlier stop
+// this one copies (same markup and name apart from numbers), so the reader was not listened to here.
+export type TabStep = FocusedFacts & { speech: string; retried?: boolean; repeatOf?: string };
+
+// Two Tab stops that are copies of one control, such as the menu button on each row of a table: the same tag,
+// role, classes, type and states, and the same name once numbers are taken out.
+export function repeatKey(facts: FocusedFacts) {
+  if (facts.frame) return null;
+  const states = Object.entries(facts.states ?? {}).filter(([, value]) => value !== undefined && value !== false).map(([key]) => key).sort().join(",");
+  return [facts.tag, facts.role, facts.classes ?? "", facts.type ?? "", (facts.name ?? "").replace(/\d+/g, "#").toLowerCase(), states].join("|");
+}
+
+// Listening once per repeat: "each" (the default) listens at every stop; "once" listens at the first copy of
+// a repeated control and presses past the rest. Off by default because it assumes the copies sound the same.
+export function repeatMode(value: string | undefined | null) {
+  const mode = (value ?? "each").trim().toLowerCase();
+  if (!["each", "once"].includes(mode)) throw new Error("A11Y_LISTEN_REPEATS (or --listen-repeats) must be each or once.");
+  return mode as "each" | "once";
+}
 
 // What the browser exposes for the focused element. Runs in the page, with axe-core loaded.
 export function focusedFacts(): FocusedFacts | null {
@@ -49,7 +69,7 @@ export function focusedFacts(): FocusedFacts | null {
       ? clean([...(element.labels ?? [])].map((label) => label.innerText).join(" "))
       : ["button", "link", "tab", "menuitem", "switch", "checkbox", "radio", "option"].includes(role) ? clean(element.innerText) : "";
     return {
-      target: window.axe.utils.getSelector(element), tag: element.localName, role, name: clean(text.accessibleText(element)), states, visible: visible.slice(0, 200),
+      target: window.axe.utils.getSelector(element), tag: element.localName, classes: [...element.classList].sort().join("."), type: attribute("type") ?? "", role, name: clean(text.accessibleText(element)), states, visible: visible.slice(0, 200),
       popup: ["true", "menu", "listbox"].includes(attribute("aria-haspopup") ?? ""),
     };
   } finally {
@@ -66,15 +86,19 @@ async function browserInFront(reader: Reader) {
   if (app && !/chrom|webkit|playwright|safari/i.test(app)) throw new Error("Another app came to the front, so the screen reader pass stopped and nothing it heard was saved. Keep the browser window in front while the screen reader speaks.");
 }
 
-// Listens until the reader has spoken and then stayed quiet, or until the time runs out.
+// Listens until the reader has spoken and then stayed quiet, or until the time runs out. VoiceOver's usage
+// hint ("You are currently on a checkbox. To select…") says nothing about the control, so it is dropped:
+// a capture of the hint alone counts as silence, which a Tab stop retries and a press leaves undecided,
+// instead of reading as "the reader spoke but left the state out".
 export async function listen(reader: Reader, { ms = 4000, quietMs = 900 } = {}) {
   const { actual } = await observe(() => reader.spokenPhraseLog(), () => false, ms, { quietMs });
   await browserInFront(reader);
-  return maximalPhrases(actual ?? []).filter((phrase) => !phrase.toLowerCase().includes(markerText.toLowerCase())).join(" ").replace(/\s+/g, " ").trim();
+  const phrases = maximalPhrases(actual ?? []).filter((phrase) => !phrase.toLowerCase().includes(markerText.toLowerCase()));
+  return phrases.map((phrase) => withoutHints(phrase)).join(" ").replace(/\s+/g, " ").trim();
 }
 
 // Tab stops from a marker at the top of the page, until focus comes back round, leaves the page, or the limit.
-export async function tabWalk(page: Page, reader: Reader, { limit = 60 } = {}) {
+export async function tabWalk(page: Page, reader: Reader, { limit = 60, repeats = "each" as "each" | "once", progress = null as ((line: string) => void) | null } = {}) {
   await page.evaluate(axe.source);
   await page.evaluate((text: string) => {
     document.getElementById("audit-tab-start")?.remove();
@@ -90,10 +114,12 @@ export async function tabWalk(page: Page, reader: Reader, { limit = 60 } = {}) {
   const seen = new Set<string>();
   let end = "limit";
   let previous = "#audit-tab-start";
+  // With repeats "once": the stop where each kind of repeated control was first heard.
+  const heardAt = new Map<string, string>();
   while (steps.length < limit) {
     await reader.clearSpokenPhraseLog();
     await reader.press(page, "Tab", true);
-    let speech = await listen(reader);
+    // Where focus went is read before listening; the log keeps everything said since the key, so nothing is lost.
     const facts = await page.evaluate(focusedFacts).catch(() => null);
     if (!facts) {
       end = "left-page";
@@ -104,6 +130,17 @@ export async function tabWalk(page: Page, reader: Reader, { limit = 60 } = {}) {
       break;
     }
     seen.add(facts.target);
+    const key = repeats === "once" ? repeatKey(facts) : null;
+    const copyOf = key ? heardAt.get(key) : undefined;
+    if (copyOf) {
+      // A copy of a control already heard: wait only long enough that its speech does not run into the next stop.
+      await delay(700);
+      steps.push({ ...facts, speech: "", repeatOf: copyOf });
+      previous = facts.target;
+      if (progress && steps.length % 10 === 0) progress(`Tab stop ${steps.length} of up to ${limit}`);
+      continue;
+    }
+    let speech = await listen(reader);
     // Every Tab moves focus, so silence usually means the reader missed the key. Go back and press it again.
     let retried = false;
     if (!speech && !facts.frame) {
@@ -116,8 +153,10 @@ export async function tabWalk(page: Page, reader: Reader, { limit = 60 } = {}) {
       const again = await page.evaluate(focusedFacts).catch(() => null);
       if (again?.target !== facts.target) speech = "";
     }
+    if (key && speech) heardAt.set(key, facts.target);
     steps.push({ ...facts, speech, ...(retried && { retried }) });
     previous = facts.target;
+    if (progress && steps.length % 10 === 0) progress(`Tab stop ${steps.length} of up to ${limit}`);
   }
   await page.evaluate(() => document.getElementById("audit-tab-start")?.remove());
   return { steps, end };
@@ -127,7 +166,7 @@ export async function tabWalk(page: Page, reader: Reader, { limit = 60 } = {}) {
 export function tabFindings(steps: TabStep[], { reader = "The screen reader" } = {}) {
   const findings: Finding[] = [];
   for (const step of steps) {
-    if (step.frame) continue;
+    if (step.frame || step.repeatOf) continue;
     if (!step.speech) {
       findings.push({ rule: "sr-tab-silent", targets: [step.target], summary: `Focus moved to ${step.name ? `"${step.name.slice(0, 60)}"` : `a ${step.role}`}, but ${reader} said nothing, even when Tab was pressed again.`, heard: [] });
       continue;

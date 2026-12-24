@@ -60,6 +60,8 @@ export interface Check {
   clearedBy?: string;
   change?: string | null;
   component?: string | null;
+  // The element as a tester would point to it: its role, its name, and the row, column or heading it sits under.
+  element?: string | null;
   pressedTarget?: string | null;
   suggestedFix?: SuggestedFix | null;
   guided?: Guided | null;
@@ -177,7 +179,7 @@ export interface Run {
   interaction?: { controls: number; opened: number; inside: number; alike: number; untried: number; blocked: number };
   // A screen reader read-through (reading-order.ts): what it read, heard at Tab stops, and heard after presses.
   heard?: { text: string; jump: boolean }[];
-  tabHeard?: { target: string; role?: string | null; name: string; speech: string; retried?: boolean }[];
+  tabHeard?: { target: string; role?: string | null; name: string; speech: string; retried?: boolean; repeatOf?: string }[];
   pressHeard?: { target: string; label?: string; rule?: string; ref?: unknown; verdict?: string | null; outcome: string; speech: string }[];
   [extra: string]: unknown;
 }

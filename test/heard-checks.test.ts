@@ -99,3 +99,19 @@ test("silence after a press counts only when the reader was heard speaking at th
   assert.deepEqual(stateFindings([toggle]), []);
   assert.deepEqual(stateFindings([asPress({ ...toggle, focusSpeech: "Show more collapsed button" })]).map(({ rule }) => rule), ["sr-change-not-heard"]);
 });
+
+test("listening once per repeat treats the same button on each row as one control, and is off unless asked for", async () => {
+  const { repeatKey, repeatMode, tabFindings } = await import("../src/heard-tab.ts");
+  const row = (number: number, name = "") => ({ target: `tr:nth-child(${number}) .kebab`, tag: "button", classes: "kebab", type: "button", role: "button", name, states: {}, visible: "" });
+  assert.equal(repeatKey(row(1)), repeatKey(row(12)));
+  assert.equal(repeatKey(row(1, "Edit interview 1")), repeatKey(row(2, "Edit interview 2")), "Numbers in the name do not make a copy different");
+  assert.notEqual(repeatKey(row(1, "Edit")), repeatKey(row(1, "Delete")), "Different names are different controls");
+  assert.notEqual(repeatKey(row(1)), repeatKey({ ...row(1), states: { expanded: true } }), "A different state is listened to");
+  assert.equal(repeatKey({ target: "iframe", frame: true }), null);
+  assert.equal(repeatMode(undefined), "each");
+  assert.equal(repeatMode(" ONCE "), "once");
+  assert.throws(() => repeatMode("sometimes"), /each or once/);
+  // A stop that was skipped as a copy is not reported as silent.
+  assert.deepEqual(tabFindings([{ ...row(2), speech: "", repeatOf: "tr:nth-child(1) .kebab" }]), []);
+  assert.equal(tabFindings([{ ...row(2), speech: "" }])[0]?.rule, "sr-tab-silent");
+});

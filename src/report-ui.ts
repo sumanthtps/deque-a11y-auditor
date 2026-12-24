@@ -325,7 +325,8 @@ export interface DashPanel {
 export function dashboard(panels: DashPanel[], noun: string, intro = "") {
   const shown = panels.filter((panel) => panel.rows.length);
   if (!shown.length) return "";
-  return `<section class="dashboard" aria-labelledby="dash-title"><h2 id="dash-title">${icon("layout")} Dashboard</h2>
+  // Folded by default, so the report opens on the issues themselves; the counts are in the summary above it.
+  return `<section class="dashboard" aria-labelledby="dash-title"><h2 id="dash-title" class="sr-only">Charts</h2><details class="dash-fold"><summary>${icon("layout")} <span>Charts</span> <span class="quiet small">by ${escape(shown.map((panel) => panel.title.replace(/^By /, "").toLowerCase()).join(", "))}</span></summary>
     <p class="quiet small">${escape(intro || `Choose a bar to show only those ${noun} below. Choose it again to show all.`)}</p>
     <div class="dash-grid">${shown.map((panel) => {
       const most = Math.max(...panel.rows.map((row) => row.count), 1);
@@ -334,11 +335,11 @@ export function dashboard(panels: DashPanel[], noun: string, intro = "") {
         const inner = `<span class="bar-label">${row.icon ?? ""}<span>${escape(row.label)}</span></span><span class="bar-track" aria-hidden="true"><span class="bar-fill${row.tone ? ` ${escape(row.tone)}` : ""}" style="width:${Math.max(4, Math.round((row.count / most) * 100))}%"></span></span><span class="bar-count">${row.count}<span class="sr-only"> ${escape(row.count === 1 ? noun.replace(/s$/, "") : noun)}</span></span>`;
         return `<li>${live ? `<button type="button" class="bar-row" data-set="${escape(panel.key)}:${escape(row.value)}" aria-pressed="false" title="${escape(`${row.label}: ${row.count}`)}">${inner}</button>` : `<span class="bar-row">${inner}</span>`}</li>`;
       }).join("")}</ul></div>`;
-    }).join("")}</div></section>`;
+    }).join("")}</div></details></section>`;
 }
 
 export const dashboardCss = `
-.dashboard{margin:1.6rem 0 2rem}main>.dashboard:first-child{margin-top:0}.dashboard>h2{font-size:1.25rem;display:flex;align-items:center;gap:.45rem}.dashboard>h2 .icon{color:var(--accent)}.dashboard>p{margin:.2rem 0 .8rem}
+.dashboard{margin:.8rem 0 1.4rem}main>.dashboard:first-child{margin-top:0}.dash-fold>summary{cursor:pointer;display:inline-flex;align-items:center;gap:.4rem;font-weight:650;padding:.35rem .7rem;border:1px solid var(--line);border-radius:8px;background:var(--panel)}.dash-fold>summary .icon{color:var(--accent)}.dash-fold[open]>summary{margin-bottom:.6rem}.dashboard>h2{font-size:1.25rem;display:flex;align-items:center;gap:.45rem}.dashboard>h2 .icon{color:var(--accent)}.dashboard>p{margin:.2rem 0 .8rem}
 .dash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.9rem;align-items:start}
 .dash-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:.9rem 1rem;box-shadow:var(--shadow);min-width:0}
 .dash-panel h3{font-size:.95rem;display:flex;align-items:center;gap:.4rem;margin-bottom:.5rem}.dash-panel h3 .icon{color:var(--accent)}

@@ -233,6 +233,17 @@ function appendCheck(report: Run, step: Step, index: number, type: CheckType, re
 // VoiceOver's usage hints ("You are currently on a button. To click…") say nothing about the control.
 export const onlyHints = (phrases: string[] | undefined) => !phrases?.length || phrases.every((phrase: string) => /^\s*You are currently (?:on|in)\b/i.test(phrase));
 
+// How a step that heard nothing, or only VoiceOver's usage hint, listens again. After Tab, focus goes back
+// and the key is pressed once more. After any other key (Space on a checkbox, Enter on a toggle) the key is
+// not pressed again, because that would undo what it did: focus leaves the control and comes back, so the
+// reader announces it, with its new state, once more. That is only done when focus stayed on the control,
+// since a key that moved focus may have opened something that leaving would close.
+export function hintRetry(key: string, priorTarget: unknown, focusTarget: unknown): "key" | "focus" | null {
+  if (/^(Shift\+)?Tab$/.test(key)) return priorTarget ? "key" : "focus";
+  if (key && priorTarget && JSON.stringify(priorTarget) === JSON.stringify(focusTarget)) return "focus";
+  return null;
+}
+
 async function measureSpeech(reader: Reader, matcher: (phrases: string[]) => boolean, ms: number, quietMs = defaultTiming.quietMs, ready: (() => Promise<boolean>) | null = null) {
   return observe(() => reader.spokenPhraseLog(), matcher, ms, { quietMs, ready });
 }
@@ -321,12 +332,13 @@ async function runStep(page: Page, reader: Reader | null, step: Step, index: num
       // once more. A journey's first Tab has no earlier focus to go back to, so focus leaves the control and
       // comes back to it instead, which makes the reader announce it again.
       let speechRetried: string | null = null;
-      if (reader && !error && expectedFocusReached && !speech?.matches && onlyHints(speech?.actual) && /^(Shift\+)?Tab$/.test(key)) {
+      const retry = hintRetry(key, priorTarget, focusTarget);
+      if (reader && !error && expectedFocusReached && !speech?.matches && onlyHints(speech?.actual) && retry) {
         const measureAgain = (): Promise<SpeechOutcome> => measureSpeech(reader, (phrases: string[]) => matchesControlSpeech(phrases, control), timing.speechMs, timing.quietMs)
           .then((value) => ({ speech: value }), (reason: unknown) => ({ error: reason }));
-        if (priorTarget) {
-          await locate(page, priorTarget).focus({ timeout: timing.focusMs }).catch(() => {});
-          if (await stableFocus(page, priorTarget, timing)) {
+        if (retry === "key") {
+          await locate(page, priorTarget!).focus({ timeout: timing.focusMs }).catch(() => {});
+          if (await stableFocus(page, priorTarget!, timing)) {
             speechRetried = "key";
             await delay(timing.settleMs);
             await reader.clearSpokenPhraseLog();

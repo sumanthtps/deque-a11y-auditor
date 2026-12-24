@@ -12,6 +12,8 @@ export { evidenceMode };
 import { codeOf, readJson, targetUrl, writeJson } from "./files.ts";
 import { roles, sessionForRole } from "./sign-in.ts";
 import { readThrough } from "./reading-order.ts";
+import { repeatMode } from "./heard-tab.ts";
+import { envLines } from "./env.ts";
 import { pressRules } from "./heard-press.ts";
 import { setupLine } from "./screen-readers.ts";
 import { writeHtmlReport } from "./reporting.ts";
@@ -129,6 +131,7 @@ export function defaultRole(values: Values, env: NodeJS.ProcessEnv = process.env
   if (values.role) return String(values.role);
   if (values["storage-state"]) return null;
   if (url && env.BASE_URL && new URL(env.BASE_URL).host !== url.host) return null;
+  if (env.A11Y_ROLE === "signed-out") return null;
   if (env.A11Y_ROLE) return env.A11Y_ROLE;
   return env.HR_INTERVIEWER_EMAIL && env.HR_INTERVIEWER_PASSWORD ? "interviewer" : null;
 }
@@ -182,22 +185,54 @@ export function applyPressVerdicts(scan: Run, spoken: Run | null | undefined, re
   return dropped.length;
 }
 
+// Every setting of auto can live in .env, so the command can be just npm run auto. What the command line
+// says wins. A11Y_PAGE is the page to start from, A11Y_ROLE is interviewer, candidate, or signed-out,
+// A11Y_SCREEN_READER and A11Y_PRESS_CONTROLS are on or off, and A11Y_MAX_PAGES, A11Y_READ_PAGES, and
+// A11Y_OUTPUT set those options.
+export function applyEnvOptions(values: Record<string, string | boolean | undefined>, env: NodeJS.ProcessEnv = process.env) {
+  values.url ??= env.A11Y_PAGE || undefined;
+  values.output ??= env.A11Y_OUTPUT || "results/auto";
+  values["max-pages"] ??= env.A11Y_MAX_PAGES || "20";
+  values["read-pages"] ??= env.A11Y_READ_PAGES || "5";
+  const onOff = (name: string) => {
+    const value = env[name]?.trim().toLowerCase();
+    if (value && !["on", "off"].includes(value)) throw new Error(`${name} must be on or off.`);
+    return value;
+  };
+  if (values["screen-reader"] === undefined && onOff("A11Y_SCREEN_READER") === "off") values["screen-reader"] = false;
+  if (values["look-only"] === undefined && onOff("A11Y_PRESS_CONTROLS") === "off") values["look-only"] = true;
+  if (env.A11Y_ROLE && !["interviewer", "candidate", "signed-out"].includes(env.A11Y_ROLE)) throw new Error("A11Y_ROLE must be interviewer, candidate, or signed-out.");
+  if (env.A11Y_ROLE === "signed-out" && !values.role && !values["storage-state"] && !values["sign-in"]) values["signed-out"] = true;
+  return values;
+}
+
+// A wait as people say it: "40 seconds", "3 minutes", "1 hour 10 minutes".
+export function duration(ms: number) {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 90) return `${seconds} seconds`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} minutes`;
+  return `${Math.floor(minutes / 60)} hour${minutes >= 120 ? "s" : ""}${minutes % 60 ? ` ${minutes % 60} minutes` : ""}`;
+}
+
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, allowNegative: true, options: {
-    url: { type: "string" }, output: { type: "string", default: "results/auto" }, approve: { type: "boolean" },
-    "max-pages": { type: "string", default: "20" }, "per-section": { type: "string", default: "3" }, "read-pages": { type: "string", default: "5" },
+    url: { type: "string" }, output: { type: "string" }, approve: { type: "boolean" },
+    "max-pages": { type: "string" }, "per-section": { type: "string", default: "3" }, "read-pages": { type: "string" },
     "look-only": { type: "boolean" }, "submit-empty-forms": { type: "boolean" }, voiceover: { type: "boolean" }, nvda: { type: "boolean" }, "screen-reader": { type: "boolean" }, items: { type: "string", default: "200" },
     role: { type: "string" }, "signed-out": { type: "boolean" }, "storage-state": { type: "string" }, "sign-in": { type: "boolean" }, "landing-ready": { type: "string" }, "test-site": { type: "string" },
     "private-evidence": { type: "boolean" }, "masked-evidence": { type: "boolean" }, "keep-cookies": { type: "boolean" }, "deny-permissions": { type: "boolean" },
     waivers: { type: "string" }, "tab-stops": { type: "string", default: "60" }, "press-toggles": { type: "string", default: "12" },
     explore: { type: "string" }, "explore-seed": { type: "string" }, "aria-baselines": { type: "string" }, "update-aria-baselines": { type: "boolean" }, "ai-judgment": { type: "boolean" },
+    "listen-repeats": { type: "string" },
   } });
   if (positionals.length > 1) throw new Error(`Give one page to start from, not ${positionals.length}: ${positionals.join(" ")}`);
   values.url ??= positionals[0];
+  applyEnvOptions(values);
   const waivers = await loadWaivers(values.waivers ?? "a11y-waivers.json");
   const explore = exploreOptions(values);
   const aiJudgment = values["ai-judgment"] ? await judgmentModels() : null;
-  const folder = resolve(values.output);
+  const folder = resolve(values.output ?? "results/auto");
   const [observedFile, approvedFile] = [join(folder, "observed.json"), join(folder, "approved.json")];
   if (values.approve) {
     const observed = await load(observedFile);
@@ -206,8 +241,11 @@ async function main() {
     console.log(`Approved the behavior of ${Object.keys(observed.pages).length} pages recorded on ${observed.at}. Later runs report what differs.`);
     return;
   }
+  for (const line of envLines()) console.log(line);
+  const { HR_INTERVIEWER_EMAIL: email, HR_INTERVIEWER_PASSWORD: password } = process.env;
+  if (Boolean(email) !== Boolean(password) && !values.role && !values["signed-out"]) console.log(`${email ? "HR_INTERVIEWER_PASSWORD" : "HR_INTERVIEWER_EMAIL"} is not set, so auto does not sign in as the interviewer.`);
   if (!values.url && process.env.BASE_URL) values.url = process.env.BASE_URL;
-  if (!values.url) throw new Error("Give the page to start from (npm run auto -- /some/page), or set BASE_URL in .env, or pass --approve to accept the behavior that was last recorded.");
+  if (!values.url) throw new Error("Set A11Y_PAGE (or BASE_URL) in .env to say where to start, or give the page on the command line (npm run auto -- /some/page), or pass --approve to accept the behavior that was last recorded.");
   const readerName = chosenReader(values);
   const listen = Boolean(readerName);
   const url = targetUrl(values.url);
@@ -216,6 +254,7 @@ async function main() {
   // At each page the reader reads, it also listens at each Tab stop and after pressing toggles and the
   // controls the scan found silent. 0 turns either pass off.
   const [tabStops, pressToggles] = [countOrZero(values, "tab-stops", 300), countOrZero(values, "press-toggles", 50)];
+  const repeats = repeatMode(values["listen-repeats"] ?? process.env.A11Y_LISTEN_REPEATS);
   if (values["sign-in"] && values["storage-state"]) throw new Error("Use --sign-in or --storage-state, not both.");
   if (values["signed-out"] && (values.role || values["sign-in"] || values["storage-state"])) throw new Error("--signed-out cannot be used with --role, --sign-in, or --storage-state.");
   values.role = defaultRole(values, process.env, url) ?? undefined;
@@ -231,7 +270,7 @@ async function main() {
   if (interact) requireTestSite(signsIn, values["test-site"], url.href);
   if (!values["storage-state"] && values.role) {
     if (!roles.includes(values.role)) throw new Error(`--role must be ${roles.join(" or ")} to sign in by itself, or pass --storage-state with a saved session.`);
-    console.log(`Signing in as the ${values.role} (from ${values.role === "interviewer" ? "HR_INTERVIEWER_EMAIL and HR_INTERVIEWER_PASSWORD" : "HR_CANDIDATE_NAME and HR_CANDIDATE_EMAIL"}). Add --signed-out to scan as a visitor.`);
+    console.log(`Signing in as the ${values.role} (from ${values.role === "interviewer" ? "HR_INTERVIEWER_EMAIL and HR_INTERVIEWER_PASSWORD" : "HR_CANDIDATE_NAME and HR_CANDIDATE_EMAIL"}). A11Y_ROLE=signed-out in .env scans as a visitor.`);
     values["storage-state"] = await sessionForRole(values.role, { url: url.href });
   }
   const session = values["storage-state"];
@@ -241,7 +280,9 @@ async function main() {
   // Restricted runs keep only a fingerprint of names and addresses, which is enough to notice a change.
   const kept = (text: string) => (restricted ? createHash("sha256").update(text).digest("hex").slice(0, 12) : text);
   const common = { session, ready: values["landing-ready"], role, restricted, keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"] };
-  if (listen) console.log(`${readerName} will read ${readPages === 1 ? "the first page" : `up to ${readPages} pages`} after the scan. Add --no-screen-reader to skip it.`);
+  console.log(`Starting at ${url.href}, ${session ? `signed in as the ${role}` : "signed out"}, ${interact ? "pressing controls" : "pressing nothing"}, report in ${values.output}.`);
+  if (listen) console.log(`${readerName} will read ${readPages === 1 ? "the first page" : `up to ${readPages} pages`} after the scan. A11Y_SCREEN_READER=off in .env skips it.`);
+  if (listen && repeats === "once") console.log(`Listening once per repeat is on (A11Y_LISTEN_REPEATS=once): copies of a control already heard, such as the same button on each row, are not listened to. The report says how many.`);
 
   const browser = await chromium.launch({ args: values["deny-permissions"] ? [] : mediaArguments("chromium") });
   let found: { pages: FoundPage[]; untested: UntestedPage[] } | undefined;
@@ -280,12 +321,19 @@ async function main() {
   let readerProblem: string | null = null;
   let [heardDropped, heardConfirmed] = [0, 0];
   if (listen) {
+    const toRead = found.pages.slice(0, readPages).filter((_page, index) => runs[index].result !== "blocked").length;
+    const started = Date.now();
+    let done = 0;
     for (const [index, page] of found.pages.slice(0, readPages).entries()) {
       if (runs[index].result === "blocked") continue;
+      // Each page takes minutes with a screen reader, so say where the run is and, after the first page, about how long is left.
+      const left = done ? ` About ${duration(((Date.now() - started) / done) * (toRead - done))} left.` : "";
+      console.log(`${readerName} is reading page ${done + 1} of ${toRead}: ${runs[index].case}.${left}`);
       const address = new URL(page.url);
       const presses = pressable(runs[index]);
       const run = await readThrough({ ...common, url: address, target: address.origin + address.pathname, source: join(folder, `spoken-${index + 1}.json`), limit: items,
-        tabStops, presses, stateLimit: interact ? pressToggles : 0 });
+        tabStops, presses, stateLimit: interact ? pressToggles : 0, repeats, progress: (line) => console.log(`  ${line}`) });
+      done += 1;
       heardDropped += applyPressVerdicts(runs[index], run, readerName!);
       heardConfirmed += runs[index].checks.filter((check: Check) => check.confirmedBy).length;
       run.case = `${runs[index].case} read by ${readerName}`;
@@ -341,7 +389,7 @@ async function main() {
   const alike = runs.reduce((total, run) => total + (run.interaction?.alike ?? 0), 0);
   const notes = [
     ...(interact ? [`Pressed ${pressed} controls, including clickable divs, tabs, switches, and the controls inside menus and dialogs they opened, and scanned ${opened} menus, dialogs, and panels that appeared. Controls named like Delete, Send, Sign out, or Pay were never pressed, and every request that could change data was blocked.${alike ? ` ${alike} controls that look like one already pressed (the same button on every row) were not pressed again.` : ""}`] : ["Nothing was pressed (--look-only), so content behind menus, tabs, and dialogs is untested."]),
-    ...(listen ? [readerProblem ? `${readerName} could not read the pages: ${readerProblem} Run npx deque-a11y-auditor doctor for the setup steps.` : `${readerName} read ${plural(read.length, "page")}${found.pages.length > read.length ? ` of ${found.pages.length}; add --read-pages all to read every page` : ""}${tabStops ? `, listened at up to ${tabStops} Tab stops on each` : ""}${interact && pressToggles ? `, and pressed up to ${pressToggles} toggles on each and the controls the scan found silent, listening to what followed` : ""}.${heardDropped ? ` ${heardDropped} scan ${heardDropped === 1 ? "finding was" : "findings were"} dropped because ${readerName} did announce the change.` : ""}${heardConfirmed ? ` ${heardConfirmed} ${heardConfirmed === 1 ? "was" : "were"} confirmed because ${readerName} stayed silent.` : ""}${read[0]?.readerSetup ? ` Setup: ${setupLine(read[0].readerSetup)}.` : ""}`]
+    ...(listen ? [readerProblem ? `${readerName} could not read the pages: ${readerProblem} Run npx deque-a11y-auditor doctor for the setup steps.` : `${readerName} read ${plural(read.length, "page")}${found.pages.length > read.length ? ` of ${found.pages.length}; set A11Y_READ_PAGES=all in .env (or add --read-pages all) to read every page` : ""}${tabStops ? `, listened at up to ${tabStops} Tab stops on each` : ""}${interact && pressToggles ? `, and pressed up to ${pressToggles} toggles on each and the controls the scan found silent, listening to what followed` : ""}.${heardDropped ? ` ${heardDropped} scan ${heardDropped === 1 ? "finding was" : "findings were"} dropped because ${readerName} did announce the change.` : ""}${heardConfirmed ? ` ${heardConfirmed} ${heardConfirmed === 1 ? "was" : "were"} confirmed because ${readerName} stayed silent.` : ""}${read[0]?.readerSetup ? ` Setup: ${setupLine(read[0].readerSetup)}.` : ""}`]
       : [process.platform === "darwin" || process.platform === "win32" ? "No screen reader was used (--no-screen-reader)." : "No screen reader was used: VoiceOver needs a Mac and NVDA needs Windows."]),
     ...(evidence === "private" ? ["Evidence is private: page names, text, and code are replaced with fingerprints. For readable evidence on a test account, add --masked-evidence or set A11Y_EVIDENCE=masked in .env."] : []),
     ...(approved ? [] : ["No behavior has been approved yet. Check the Tab order and announcements once, then run with --approve to be told when they change."]),

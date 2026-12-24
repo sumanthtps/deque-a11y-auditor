@@ -124,10 +124,17 @@ try {
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, ".env"), [
       `BASE_URL=http://${host}/hackerrank-practice/`, "HR_LOGIN_URL=login.html", "HR_INTERVIEWER_EMAIL=practice.interviewer@example.com",
-      "HR_INTERVIEWER_PASSWORD=practice-password-not-real", `HR_INTERVIEWER_SESSION=${join(folder, "interviewer.json")}`, `A11Y_TEST_SITE=${host}`, "A11Y_EVIDENCE=masked", ""].join("\n"));
-    const child = spawn(process.execPath, [new URL("../src/auto.ts", import.meta.url).pathname, "interviews.html", "--output", join(temporary, "app"), "--max-pages", "1", "--keep-cookies", "--no-screen-reader"],
-      { cwd: folder, stdio: "inherit", env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:HR_|A11Y_|BASE_URL)/.test(name))) });
+      "HR_INTERVIEWER_PASSWORD=practice-password-not-real", `HR_INTERVIEWER_SESSION=${join(folder, "interviewer.json")}`, `A11Y_TEST_SITE=${host}`, "A11Y_EVIDENCE=masked",
+      "A11Y_PAGE=interviews.html", `A11Y_OUTPUT=${join(temporary, "app")}`, "A11Y_MAX_PAGES=1", "A11Y_SCREEN_READER=off", ""].join("\n"));
+    // Every setting is in .env, so the command has no page and no options but one the file does not cover.
+    const child = spawn(process.execPath, [new URL("../src/auto.ts", import.meta.url).pathname, "--keep-cookies"],
+      { cwd: folder, stdio: ["ignore", "pipe", "inherit"], env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:HR_|A11Y_|BASE_URL)/.test(name))) });
+    let said = "";
+    child.stdout!.on("data", (chunk) => { said += chunk; process.stdout.write(chunk); });
     const [code] = await once(child, "close");
+    assert.match(said, /Settings from .*\.env: .*A11Y_PAGE.*HR_INTERVIEWER_PASSWORD/, "auto says which settings it read from .env");
+    assert.match(said, /Starting at http:\/\/[^ ]+\/hackerrank-practice\/interviews\.html, signed in as the interviewer/);
+    assert.ok(!said.includes("practice-password-not-real") && !said.includes("practice.interviewer@example.com"), "No value from .env is printed");
     assert.equal(code, 1, "The practice app has failures");
     const result = await readJson<Run>(join(temporary, "app", "page-1.json"));
     const has = (id: string, test: (check: Check) => boolean = () => true) => result.checks.some((check: Check) => check.id === id && test(check));
@@ -144,9 +151,12 @@ try {
     // Kept for the report accessibility check (verify-report-a11y.ts). Its images are inside the file.
     await mkdir("results/auto-practice", { recursive: true });
     await writeFile("results/auto-practice/index.html", issues);
-    assert.equal(issues.match(/<h3[^>]*>(?:<span class="num"[^>]*>\d+<\/span> )?Buttons must have discernible text<\/h3>/g)?.length, 1, "Twelve unnamed row buttons are one issue");
+    assert.equal(issues.match(/<h4[^>]*>(?:<span class="num"[^>]*>\d+<\/span> )?<span>Buttons must have discernible text<\/span><\/h4>/g)?.length, 1, "Twelve unnamed row buttons are one issue");
     assert.match(issues, /12 places/);
     assert.match(issues, /12 places use the same markup/);
+    // Elements are named as a tester sees them, and the twelve row buttons are one line of the places table.
+    assert.ok(issues.includes("button with no name, row &quot;Frontend pairing 1&quot;, column &quot;Actions&quot;"), "The row button is named by its row and column");
+    assert.match(issues, /12 places with the same markup: row &quot;Frontend pairing \d+&quot;, column &quot;Actions&quot;; row &quot;Frontend pairing \d+&quot;/);
     assert.ok(!issues.includes("practice-password-not-real") && !issues.includes("practice.interviewer@example.com"), "No credential reaches the report");
   } finally {
     practice.closeAllConnections();

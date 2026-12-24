@@ -80,6 +80,65 @@ async function placeOf(locator: Locator | null) {
   }, undefined, { timeout: 1000 }).catch(() => null);
 }
 
+// The element in a tester's words, such as: button "Delete", row "Jane Doe", column "Actions". The selector
+// stays in the evidence for developers; this is what a person looks for on the page.
+export async function elementLabel(locator: Locator | null) {
+  if (!locator || !await locator.count().catch(() => 0)) return null;
+  return locator.evaluate(describeElement, undefined, { timeout: 1000 }).catch(() => null);
+}
+
+// Runs in the page, so it uses nothing from outside itself.
+export function describeElement(element: Element) {
+  const clean = (text: string | null | undefined, most = 40) => {
+    const flat = (text ?? "").replace(/\s+/g, " ").trim();
+    return flat.length > most ? `${flat.slice(0, most - 1)}…` : flat;
+  };
+  const byId = (ids: string | null) => (ids ?? "").split(/\s+/).map((id) => element.ownerDocument.getElementById(id)?.textContent ?? "").join(" ");
+  const input = element as HTMLInputElement;
+  const tag = element.localName;
+  const type = (element.getAttribute("type") ?? "").toLowerCase();
+  const implicit: Record<string, string> = {
+    a: element.hasAttribute("href") ? "link" : "", button: "button", select: "combo box", textarea: "text field", img: "image", svg: "graphic",
+    h1: "heading", h2: "heading", h3: "heading", h4: "heading", h5: "heading", h6: "heading", dialog: "dialog", nav: "navigation", main: "main",
+    form: "form", table: "table", ul: "list", ol: "list", li: "list item", iframe: "frame", video: "video", audio: "audio", html: "page", body: "page",
+  };
+  const inputRoles: Record<string, string> = { checkbox: "checkbox", radio: "radio button", button: "button", submit: "button", reset: "button", image: "button", range: "slider", search: "search field", file: "file picker" };
+  const ariaWords: Record<string, string> = { menuitem: "menu item", menuitemcheckbox: "menu item", menuitemradio: "menu item", textbox: "text field", combobox: "combo box", searchbox: "search field", tabpanel: "tab panel", listbox: "list box", img: "image", alertdialog: "dialog", gridcell: "cell", columnheader: "column header", rowheader: "row header" };
+  const given = (element.getAttribute("role") ?? "").split(/\s+/)[0] ?? "";
+  const role = (ariaWords[given] ?? given) || (tag === "input" ? inputRoles[type] ?? "text field" : implicit[tag] ?? "");
+  if (role === "page") return "the page";
+  const label = (tag === "input" || tag === "select" || tag === "textarea") && input.id
+    ? element.ownerDocument.querySelector(`label[for="${CSS.escape(input.id)}"]`)?.textContent : element.closest("label")?.textContent;
+  // Controls, links, headings and the like are named by their text. A box with no role of its own (a div) has
+  // no name, so it is described by the start of what it holds instead.
+  const textual = role && !["text field", "combo box", "search field", "list", "table", "form", "navigation", "main", "dialog", "region", "group"].includes(role);
+  const name = clean(element.getAttribute("aria-label") || byId(element.getAttribute("aria-labelledby")) || label || element.getAttribute("alt")
+    || element.getAttribute("title") || (textual ? element.textContent : "") || element.getAttribute("placeholder"));
+  const holds = !name && !textual ? clean((element.querySelector("h1,h2,h3,h4,h5,h6,[role=heading],legend,label")?.textContent) || element.textContent) : "";
+  const what = name ? `${role || tag} "${name}"` : holds ? `${role || tag} holding "${holds}"` : `${role || tag} with no name`;
+  // Where it is: its table row and column, or else the heading it sits under.
+  const where: string[] = [];
+  const cell = element.closest("td,th,[role=cell],[role=gridcell]");
+  const row = cell?.closest("tr,[role=row]");
+  if (cell && row) {
+    const cells = [...row.querySelectorAll(":scope > td, :scope > th, :scope > [role=cell], :scope > [role=gridcell], :scope > [role=rowheader]")];
+    const header = row.querySelector(":scope > th[scope=row], :scope > [role=rowheader]")
+      ?? cells.find((other) => other !== cell && !other.contains(element) && clean(other.textContent));
+    if (header && !header.contains(element)) where.push(`row "${clean(header.textContent)}"`);
+    const table = row.closest("table,[role=table],[role=grid]");
+    const at = cells.indexOf(cell);
+    const heads = table ? [...table.querySelectorAll("thead tr:first-child > th, [role=row]:first-child > [role=columnheader]")] : [];
+    if (at >= 0 && heads[at] && clean(heads[at].textContent)) where.push(`column "${clean(heads[at].textContent)}"`);
+  } else {
+    const scope = element.closest("dialog,[role=dialog],[role=alertdialog],section,article,form,main") ?? element.ownerDocument.body;
+    const headings = [...scope.querySelectorAll("h1,h2,h3,h4,h5,h6,[role=heading]")].filter((heading) => heading !== element && !heading.contains(element)
+      && (heading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING));
+    const heading = headings.at(-1);
+    if (heading && clean(heading.textContent)) where.push(`under "${clean(heading.textContent)}"`);
+  }
+  return clean([what, ...where].join(", "), 160);
+}
+
 // The shared part of the page a finding sits in, such as the site header or a named form. A problem in a
 // part that every page shares is fixed once, so the report says which part it is.
 async function componentOf(locator: Locator | null) {
@@ -111,8 +170,8 @@ async function recordFinding(page: Page, run: Run, output: string, { key, result
   const evidence = { number, key, startedAt: new Date().toISOString(), result, durationMs: 0, ...videoAt(run) };
   await captureStep(page, evidence, { locator, run, report: output, viewport: result === "fail" && !placed.has(run) });
   run.navigation.push(evidence);
-  const component = await componentOf(locator);
-  run.checks.push({ step: number, key, result, ...check, ...(component && { component }), ...(placed.has(run) ? { place: await placeOf(locator) } : {}) });
+  const [component, element] = [await componentOf(locator), await elementLabel(locator)];
+  run.checks.push({ step: number, key, result, ...check, ...(component && { component }), ...(element && { element }), ...(placed.has(run) ? { place: await placeOf(locator) } : {}) });
 }
 
 export async function recordSpeech(page: Page, run: Run, output: string, finding: PageFinding) {
@@ -120,7 +179,7 @@ export async function recordSpeech(page: Page, run: Run, output: string, finding
   const { fix, verify, result: usual, checkpoint: usualCheckpoint } = speechRules[rule];
   const { result = usual, checkpoint = usualCheckpoint } = finding;
   await recordFinding(page, run, output, {
-    id: rule, state: finding.state, key: `${rule.startsWith("kb-") ? "Keyboard" : "Screen reader"} ${rule}`, result, foundBy: finding.foundBy ?? "Screen reader scan", selector: JSON.stringify(targets),
+    id: rule, state: finding.state, key: `${rule.startsWith("kb-") ? "Keyboard" : "Screen reader"} ${rule}`, result, foundBy: finding.foundBy ?? "Page scan", selector: JSON.stringify(targets),
     locator: typeof targets[0] === "string" ? frame.locator(targets[0]).first() : null,
     frame: frame === page.mainFrame() ? undefined : frame.url().split(/[?#]/)[0],
     checkpoint, count, summary, sourceCode: html, computed, fix, verify, ...(finding.sequence ? { sequence: finding.sequence } : {}),
@@ -188,8 +247,8 @@ async function scanPage(page: Page, run: Run, output: string) {
   }));
   const advisories = results.violations.filter(({ tags }) => tags.includes("best-practice")).length;
   const count = (result: string) => speech.findings.filter((finding) => finding.result === result).length;
-  run.coverage = `Axe-core ${results.testEngine.version} found ${results.violations.length - advisories} failing rules, ${advisories} best-practice advisories, and ${results.incomplete.length} rules requiring review in this state. The screen reader scan added ${count("fail")} failures, ${count("advisory")} advisories, and ${count("needs-review")} items for a person to confirm. The navigation trace shows browser keyboard focus and accessible labels. Real screen reader announcements require a separate native run.`;
-  if (speech.failed) run.errors.push(`The screen reader scan did not run on this page. ${speech.skipped[0]}`);
+  run.coverage = `Axe-core ${results.testEngine.version} found ${results.violations.length - advisories} failing rules, ${advisories} best-practice advisories, and ${results.incomplete.length} rules requiring review in this state. The page scan added ${count("fail")} failures, ${count("advisory")} advisories, and ${count("needs-review")} items for a person to confirm. The navigation trace shows browser keyboard focus and accessible labels. Real screen reader announcements require a separate native run.`;
+  if (speech.failed) run.errors.push(`The page scan (the speech rules, which need no screen reader) did not run on this page. ${speech.skipped[0]}`);
   if (speech.skipped.length) review(run).push({ id: "screen-reader-scan", help: `Some frames could not be inspected. ${speech.skipped.join(" ")}`, count: speech.skipped.length });
   if (speech.inventory.length) {
     review(run).push({ id: "text-alternatives", help: "Compare each text with its image or frame. Only a person can tell whether it matches.", count: speech.inventory.length, targets: speech.inventory });

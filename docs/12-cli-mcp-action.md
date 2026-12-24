@@ -34,7 +34,7 @@ From a clone, after `npm ci` and `npx playwright install chromium`, use `node sr
 | `compare` | Compare two runs: findings that are new, fixed, and still open ([reports guide](05-reports-and-exports.md#compare-two-runs)) |
 | `report`, `plan`, `auth`, `sign-in`, `aria-at`, `ai-review`, `vision` | As in the other guides |
 | `mcp` | Start the MCP server |
-| `doctor` | Check Node, the browser, the screen reader, the AI settings, and which `.env` file was read |
+| `doctor` | Check Node, the browser, whether VoiceOver can be controlled with AppleScript (Mac) or NVDA is installed (Windows), the AI settings, which `.env` file was read, and `.env` settings that do not work together. `doctor --sign-in` also signs in as the interviewer from `.env`, in a browser, to show that the account works |
 
 Each command takes the options its guide describes, and reads `.env` from the folder you run it in (a value set in your shell wins). The exit code is 0 when nothing failed, 1 when the run found failures, and 2 when it could not finish.
 

@@ -200,8 +200,8 @@ nav button:disabled{opacity:.45;cursor:default}
     <div class="two">
       <div style="display:grid;gap:16px">
         <h2 id="h6b">One command presses everything and lists each issue once</h2>
-        <pre>cp .env.example .env   # once: site, test account
-npm run auto -- /work/interviews</pre>
+        <pre>cp .env.example .env   # once: site, page, test account
+npm run auto</pre>
         <ul class="lead">
           <li><b>Signs in</b> as the interviewer from <code>.env</code>, and VoiceOver or NVDA reads the pages</li>
           <li><b>Presses</b> clickable divs, tabs, switches and dropdowns, then the controls inside each menu and dialog they open</li>
@@ -216,6 +216,41 @@ npm run auto -- /work/interviews</pre>
     </div>
   </div>
 </section>
+  <section class="slide" aria-labelledby="h6c">
+    <div class="band b1"><b>Stage 1</b> New on December 23</div>
+    <div class="body">
+      <h2 id="h6c">Faster to set up, quicker to read, steadier on a Mac</h2>
+      <div class="grid3">
+        <div class="card c1"><h3>Set up</h3><p>Every <code>auto</code> setting can live in <code>.env</code>, so the run is <code>npm run auto</code>, and it prints which settings it read, never their values. <code>doctor</code> now checks the VoiceOver AppleScript setting, NVDA, <code>.env</code> settings that clash, and with <code>--sign-in</code> the interviewer sign-in.</p></div>
+        <div class="card c1"><h3>Read the report</h3><p>It opens on the issues, with the charts folded. Elements are named the way a tester finds them, such as <code>button with no name, row "Frontend pairing 1", column "Actions"</code>. The same button on 12 rows is one line. Both pages give the same issue count, and the screenshot ZIP sits beside the report instead of inside it.</p></div>
+        <div class="card c1"><h3>Screen readers</h3><p>A step where VoiceOver spoke only its usage hint listens again after any key, without pressing it twice. Long runs say which page the reader is on and about how long is left. <code>A11Y_LISTEN_REPEATS=once</code> listens once per repeated control: faster, off by default, and the report says when it was on.</p></div>
+      </div>
+      <p class="small">Measured from CI on Dec 23: listening costs about 7 seconds per control with NVDA. Found by "Page scan" now names the scan that reads the page's code with no screen reader.</p>
+    </div>
+  </section>
+  <section class="slide" aria-labelledby="h6d">
+    <div class="band b1"><b>Stage 1</b> New on December 24</div>
+    <div class="body">
+      <div class="two">
+        <div style="display:grid;gap:16px">
+          <h2 id="h6d">One command to start, and a report that says where to begin</h2>
+<pre>git clone https://github.com/sumanthtps/deque-a11y-auditor.git
+cd deque-a11y-auditor
+npm ci
+npm start</pre>
+          <ul class="lead">
+            <li><b>Asks</b> for the site and start page, and saves them in <code>.env</code></li>
+            <li><b>Checks</b> the browser, the test site and the VoiceOver or NVDA setup, and says how to fix each</li>
+            <li><b>Says what happens next</b>, runs, and opens the report</li>
+          </ul>
+        </div>
+        <div style="display:grid;gap:14px">
+          <div class="card c1"><h3>Start here</h3><p>The report opens on the issue to begin with, three lines on how to read it, and every issue in one list that jumps to its card.</p></div>
+          <div class="card c1"><h3>Cards a tester can scan</h3><p>Grouped under Must fix, Check by hand and Best practice. Title first; a Where box (element, page, control pressed) and a How it was found box (checks, AI verdicts). Nothing was removed: the fix, code change and every place are a click away.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
 
 <section class="slide" aria-labelledby="h7a">
   <div class="band b2"><b>Stage 2</b> Real screen readers</div>

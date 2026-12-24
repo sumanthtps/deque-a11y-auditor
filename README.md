@@ -4,78 +4,72 @@ Checks how a web page sounds to a screen reader user. The auditor drives a real 
 
 Its accuracy is measured against W3C ARIA-AT, where people recorded what screen readers actually said: see [accuracy and limits](docs/guides/12-accuracy-and-limits.md).
 
-## Five-minute quick start
+## Start here
 
-You need Node.js 24.2 or later and Git.
-
-### Any computer: browser only (no screen reader)
+You need Node.js 24.2 or later and Git. Then, on a Mac, Windows or Linux computer:
 
 ```sh
 git clone https://github.com/sumanthtps/deque-a11y-auditor.git
 cd deque-a11y-auditor
 npm ci
-npx playwright install chromium
-npm run audit -- --browser-only
+npm start
 ```
 
-Open `results/browser-only.html`. Browser-only mode checks keyboard focus and the page itself, and draws the focus order map. Speech checks show as blocked, because nothing was spoken.
+`npm start` is the one command to remember. It checks what a run needs and asks for what is missing, one question at a time:
 
-### macOS with VoiceOver
+1. **The browser.** If Playwright's Chromium is not installed, it offers to install it (`npx playwright install chromium`).
+2. **The site.** If there is no `.env` file, it makes one from `.env.example` and asks for the site's address and the page to start from. Your answers are saved in `.env`, which `.gitignore` keeps out of git.
+3. **A test site.** If `.env` has a test account, the run signs in and presses buttons, which can change data. It asks whether the site is a test site before it does, and otherwise checks the pages without pressing anything.
+4. **The screen reader.** On a Mac it checks that VoiceOver can be controlled with AppleScript; on Windows, that NVDA is installed. If not, it says how to set it up and offers to run without a screen reader this time.
 
-One-time setup:
+Then it prints what will happen, runs the automatic mode (`npm run auto`), and opens the report, `results/auto/index.html`, in your browser. Run `npm start` again at any time; once everything is in place it asks nothing.
+
+Only test sites you own or have permission to test.
+
+### One-time screen reader setup
+
+**macOS, VoiceOver:**
 
 1. Open **VoiceOver Utility**: press Command-Space, type `VoiceOver Utility`, and press Return. It is also in Applications > Utilities.
 2. In the **General** category, turn on **Allow VoiceOver to be controlled with AppleScript**.
-3. Turn VoiceOver on once with Command-F5, close its welcome window if one shows, and turn it off again with Command-F5, so the window does not appear during an audit.
-4. Run the audit below. The first time, macOS asks whether your terminal (for example "Terminal" or "Visual Studio Code") may control "VoiceOver". Click **Allow** (**OK** on older macOS).
+3. Turn VoiceOver on once with Command-F5, close its welcome window if one shows, and turn it off again with Command-F5, so the window does not appear during a run.
+4. Run `npm start`. The first time, macOS asks whether your terminal (for example "Terminal" or "Visual Studio Code") may control "VoiceOver". Click **Allow** (**OK** on older macOS).
 
 If you clicked **Don't Allow**, open **System Settings > Privacy & Security > Automation**, find your terminal or editor in the list, and turn on **VoiceOver** under it. An app appears in that list only after it has asked once.
 
-The audit itself needs no Accessibility permission: the default driver only reads VoiceOver through AppleScript, and the keys go to the browser through Playwright. Accessibility is needed only for [Safari runs and `--mac-driver guidepup`](docs/01-setup.md#when-macos-needs-accessibility-permission).
+The run needs no Accessibility permission: the default driver only reads VoiceOver through AppleScript, and the keys go to the browser through Playwright. Accessibility is needed only for [Safari runs and `--mac-driver guidepup`](docs/01-setup.md#when-macos-needs-accessibility-permission). While VoiceOver reads, leave the keyboard and mouse alone and keep the desktop visible.
 
-VoiceOver audits run in Playwright's WebKit, which shares Safari's engine, so VoiceOver says what it says in Safari. macOS may also ask whether your terminal may control "System Events", which brings the WebKit window to the front; click **Allow**.
-
-Then run:
+**Windows, NVDA:**
 
 ```sh
-npm ci
-npx playwright install chromium webkit
-npm run audit
-```
-
-Open `results/voiceover.html`. VoiceOver starts by itself and talks while the audit runs, so keep the desktop visible.
-
-### Windows with NVDA
-
-```sh
-npm ci
-npx playwright install chromium
 npx guidepup setup
 npx guidepup install nvda
-npm run audit
 ```
 
-Open `results/nvda.html`. Keep the Windows session unlocked while it runs.
+Keep the Windows session unlocked while NVDA reads.
 
-### Your own page
+**Linux** has no screen reader for the auditor. `npm start` runs the page checks only, and says so.
+
+### Signed-in pages
+
+Add the test account to `.env` and run `npm start` again:
 
 ```sh
-npm run auto -- https://staging.example.com/              # no test file: finds pages, presses controls, reads them
-npm run audit -- --url https://staging.example.com/ --case cases/your-journey.json
+HR_INTERVIEWER_EMAIL=interviewer@yoursite.com
+HR_INTERVIEWER_PASSWORD="put it in quotes if it has a # or spaces"
 ```
 
-Only audit sites you own or have permission to test. [Writing a journey](docs/02-authoring.md) explains the case file.
+The run then signs in as the interviewer (email page, then password page) before it starts. Every other choice is a line in `.env` too, such as `A11Y_ROLE=signed-out`, `A11Y_SCREEN_READER=off` or `A11Y_MAX_PAGES=5`: [automatic mode](docs/10-automatic-mode.md) lists them all. `npm run cli -- doctor` checks the setup without running anything, and `npm run cli -- doctor --sign-in` also tries the sign-in.
 
-### Signed-in pages: interviewer and candidate
-
-Put the site and the test accounts in a `.env` file once, and every command reads it by itself. A value set in your shell wins over the file, and `.env` is in `.gitignore`:
+### Other ways to run
 
 ```sh
-cp .env.example .env          # then fill in BASE_URL, HR_INTERVIEWER_EMAIL, HR_INTERVIEWER_PASSWORD, A11Y_TEST_SITE
-npm run auto -- /your/interviewer/page
+npm run audit -- --browser-only                                   # the bundled practice journey, no screen reader: results/browser-only.html
+npm run audit                                                      # the same journey with VoiceOver (Mac, also needs: npx playwright install webkit) or NVDA (Windows)
+npm run audit -- --url https://staging.yoursite.com/ --case cases/your-journey.json   # your own keyboard journey
 ```
 
-With the interviewer's email and password set, `auto` signs in as the interviewer (email page, then password page), presses controls on the test site named in `A11Y_TEST_SITE`, and lets VoiceOver or NVDA read the pages. [Automatic mode](docs/10-automatic-mode.md) lists the options, such as `--signed-out` and `--no-screen-reader`. The other commands sign in with `--sign-in`:
+[Writing a journey](docs/02-authoring.md) explains the case file. Other commands sign in with `--sign-in`:
 
 ```sh
 npm run sign-in -- --role interviewer                          # saves .auth/interviewer.json, reused while it works
