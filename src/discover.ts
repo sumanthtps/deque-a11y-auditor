@@ -400,7 +400,7 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
     if (!state.actions.length) {
       for (const finding of await keyboardMarkup(page)) await recordSpeech(page, run, source, finding);
       video?.phase("Keyboard checks: order, focus, traps");
-      const pass = await keyboardPass(page, { limit: Math.max(tabLimit, 400) });
+      const pass = await keyboardPass(page, { limit: Math.max(tabLimit, 400), wraps: browserName === "electron" });
       for (const finding of pass.findings) await recordSpeech(page, run, source, finding);
       if (pass.end !== "page-changed") {
         video?.phase("Skip link");

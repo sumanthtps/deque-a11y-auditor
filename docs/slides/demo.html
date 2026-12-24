@@ -358,6 +358,20 @@ npm run sign-in -- --role candidate \
   </div>
 </section>
 
+<section class="slide" aria-labelledby="h8c">
+  <div class="band b2"><b>Stage 2</b> New on December 24</div>
+  <div class="body">
+    <h2 id="h8c">Electron desktop apps, with the same checks and readers</h2>
+<pre>npm run auto -- --electron ../your-app</pre>
+    <div class="grid3">
+      <div class="card c2"><h3>How it runs</h3><p>Playwright starts the app and the auditor tests its first window like a page: the scan, the keyboard checks, the presses, and VoiceOver or NVDA reading the window and listening at its Tab stops. Each pass starts a fresh copy of the app with an empty profile.</p></div>
+      <div class="card c2"><h3>Measured</h3><p>All 25 practice pages opened inside an Electron window: 30 of 30 planted bugs caught, the right fix for 13 of 13, and no false alarm on the clean pages (Linux, Electron 45.8.2). A practice app with five planted bugs: five of five found.</p></div>
+      <div class="card c2"><h3>Not yet</h3><p>Other windows, native menus, the menu bar and operating system dialogs. Native Mac and Windows apps come next, through the macOS accessibility API and Windows UI Automation, which is what VoiceOver and NVDA read.</p></div>
+    </div>
+    <p class="small">A packaged app is <code>A11Y_ELECTRON_EXECUTABLE</code> in <code>.env</code>. In an app window Tab goes from the last control back to the first, so the keyboard check does not report that as a trap.</p>
+  </div>
+</section>
+
 <section class="slide" aria-labelledby="h9a">
   <div class="band b2"><b>Stage 2</b> In CI</div>
   <div class="body">

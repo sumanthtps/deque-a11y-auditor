@@ -9,7 +9,7 @@ One file per feature area. For every feature, each file explains what it does, h
 | [Page checks](03-page-checks.md) | axe-core rules and an ACT rules gate; 200% zoom and 320 px reflow; live regions and silent changes; skip links, landmarks and headings; form errors; pressing every control; Voice Control names, high contrast focus, language and right-to-left; sign-in fields and CAPTCHA alternatives; accessibility tree snapshots; linked PDFs with veraPDF; screen reader topics from the KT sessions |
 | [AI](04-ai.md) | Free AI second opinion with batching, caching and parallel calls; vision check; rubric for each checkpoint; AI judgment checks for alt text, labels, link purpose and headings |
 | [Reports](05-reports.md) | Accessible HTML report, plus Excel and JSON; suggested fixes, reasons and waivers; findings grouped by component; trend chart; coverage map; run video with captions; comparing two runs (new, fixed, still open); guided yes or no checks |
-| [CI and ways to run it](06-ci-and-ways-to-run-it.md) | Changed-only audits and a nightly sweep; sharding; practice site self-test; AI review on each pull request; MCP server (with run comparison and sign-in), command line tool and GitHub Action |
+| [CI and ways to run it](06-ci-and-ways-to-run-it.md) | Changed-only audits and a nightly sweep; sharding; practice site self-test, in a browser and inside Electron; AI review on each pull request; MCP server (with run comparison and sign-in), command line tool and GitHub Action; Electron desktop apps |
 
 ## Corrections to the original feature list
 
