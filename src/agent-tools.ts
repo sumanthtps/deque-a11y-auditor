@@ -19,6 +19,7 @@ const longCommands = new Set<Command>(["start", "read", "scan", "end"]);
 // The child process that holds one session, and the commands sent to it.
 export class SessionClient {
   private child: ChildProcess | null = null;
+  private exited: Promise<void> = Promise.resolve();
   private next = 1;
   private waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   private log = "";
@@ -44,6 +45,7 @@ export class SessionClient {
     // The child's output is kept here, never passed on: in the MCP server, stdout carries the MCP messages.
     const child = fork(scriptPath("agent-session"), [], { cwd: this.options.cwd, stdio: ["ignore", "pipe", "pipe", "ipc"] });
     const keep = (chunk: unknown) => { this.log = (this.log + chunk).slice(-20_000); };
+    this.exited = new Promise<void>((done) => child.once("exit", () => done()));
     child.stdout?.on("data", keep);
     child.stderr?.on("data", keep);
     child.on("message", (message: { id: number; ok: boolean; value?: unknown; error?: string }) => {
@@ -82,6 +84,18 @@ export class SessionClient {
     } else if (!this.open) {
       return Promise.reject(new Error("No session is open. Start one with start_session."));
     }
+    // A session is over only when its process has gone, with the screen reader stopped and the lock free,
+    // so the next start_session never finds the last one still closing.
+    if (command === "end") return this.request<T>(command, args).then(async (value) => {
+      await Promise.race([this.exited, new Promise((done) => setTimeout(done, 15_000).unref())]);
+      if (this.open) this.kill();
+      await this.exited;
+      return value;
+    });
+    return this.request<T>(command, args);
+  }
+
+  private request<T>(command: Command, args: Record<string, unknown>): Promise<T> {
     const id = this.next++;
     const ms = longCommands.has(command) ? this.options.longMs ?? 15 * 60_000 : this.options.commandMs ?? 90_000;
     return new Promise<T>((resolve, reject) => {
