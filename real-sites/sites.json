@@ -1,0 +1,9 @@
+[
+  { "key": "govuk", "kind": "government", "url": "https://www.gov.uk/" },
+  { "key": "bbc-news", "kind": "news", "url": "https://www.bbc.com/news" },
+  { "key": "mdn", "kind": "docs", "url": "https://developer.mozilla.org/en-US/docs/Web/HTML" },
+  { "key": "wikipedia", "kind": "reference", "url": "https://en.wikipedia.org/wiki/Screen_reader" },
+  { "key": "ikea", "kind": "shop", "url": "https://www.ikea.com/us/en/" },
+  { "key": "todomvc", "kind": "web app", "url": "https://todomvc.com/examples/react/dist/" },
+  { "key": "w3c-bad", "kind": "known-bad demo (W3C BAD, issues documented)", "url": "https://www.w3.org/WAI/demos/bad/before/home.html" }
+]
