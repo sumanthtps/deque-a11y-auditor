@@ -541,7 +541,12 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
       const request = route.request();
       if (armed && (!["GET", "HEAD", "OPTIONS"].includes(request.method()) || request.isNavigationRequest())) {
         stats.blocked++;
-        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigations++;
+        // A request for a new window has no frame yet, and asking for it throws.
+        if (request.isNavigationRequest()) {
+          try {
+            if (request.frame() === page.mainFrame()) navigations++;
+          } catch { /* a new window, which is closed at once */ }
+        }
         // An aborted navigation replaces the page with a browser error. An empty 204 response leaves it in place.
         return request.isNavigationRequest() ? route.fulfill({ status: 204 }) : route.abort();
       }
