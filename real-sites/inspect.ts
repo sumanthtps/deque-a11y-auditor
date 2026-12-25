@@ -72,3 +72,22 @@ for (const [index, item] of pages.entries()) {
   console.log(`${name}: ${facts.error ?? "ok"}`);
 }
 await browser.close();
+
+// Print a compact digest of every page to the log.
+import { readdirSync } from "node:fs";
+for (const file of readdirSync(outDir).filter((name) => name.endsWith(".json")).sort()) {
+  const f = JSON.parse(readFileSync(join(outDir, file), "utf8"));
+  const d = f.dom ?? {};
+  console.log(`\n######## ${file} ${f.url} -> ${f.finalUrl} ${f.error ?? ""}`);
+  console.log(`title="${d.title}" lang=${d.lang} viewport="${d.viewport}" dupIds=${JSON.stringify(d.dupIds)} posTabindex=${JSON.stringify(d.positiveTabindex)}`);
+  console.log(`headings: ${(d.headings ?? []).slice(0, 40).join(" | ")}`);
+  console.log(`landmarks: ${(d.landmarks ?? []).join(", ")}`);
+  console.log(`iframes: ${JSON.stringify(d.iframes)} media: ${JSON.stringify(d.autoplayMedia)} clickableNoRole: ${JSON.stringify(d.clickableNoRole)}`);
+  console.log(`images (${(d.images ?? []).length}):`);
+  for (const i of d.images ?? []) console.log(`  ${i.tag} alt=${i.alt === null ? "MISSING" : JSON.stringify(i.alt)} role=${i.role} label=${JSON.stringify(i.label)} hidden=${i.hidden ?? false} inLink=${i.inLink} w=${i.w} src=${i.src} @ ${i.path}`);
+  const ax = f.ax ?? [];
+  console.log(`ax controls (${ax.length}), no name: ${f.axNoName}`);
+  for (const n of ax) if (n.role !== "option") console.log(`  ${n.role} "${String(n.name).slice(0, 80)}" from=${n.nameFrom} ${JSON.stringify(n.props)}`);
+  console.log(`tab path:`);
+  for (const [k, t] of (f.tabs ?? []).entries()) console.log(`  ${k + 1}: ${t ? `${t.tag} "${t.text}" outline=${t.outline} shadow=${t.shadow} onScreen=${t.onScreen}` : "(body/none)"}`);
+}

@@ -27,26 +27,3 @@ jobs:
           name: inspect
           path: results/inspect
           if-no-files-found: ignore
-
-  voiceover:
-    runs-on: macos-15-intel
-    timeout-minutes: 170
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - run: npm ci
-      - run: npx playwright install chromium
-      - name: Set up the screen reader
-        shell: bash
-        run: for try in 1 2 3; do npx guidepup setup --ci && exit 0; echo "guidepup setup failed (try $try), retrying"; sleep 20; done; exit 1
-      - run: node real-sites/run.ts voiceover 22 --max-pages 4 --read-pages 2
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: real-sites-macOS
-          path: results/real-sites
-          if-no-files-found: ignore
