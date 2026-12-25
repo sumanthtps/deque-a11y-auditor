@@ -1,6 +1,6 @@
 import axe from "axe-core";
 import { acceptCookies, grantPermissions } from "./consent.ts";
-import { waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
+import { advertSelector, waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
 import type { Browser, BrowserContextOptions, ElementHandle, Page } from "playwright";
 import type { PageFinding } from "./discover.ts";
 
@@ -569,8 +569,10 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
       await page.evaluate(axe.source);
       armed = true;
     };
-    const report: Report = async (rule, element, summary, options = {}) =>
-      record(page, { rule, summary, count: 1, frame: page.mainFrame(), ...await describe(element), ...options } as PageFinding);
+    const report: Report = async (rule, element, summary, options = {}) => {
+      if (element && await element.evaluate((node, selector) => node instanceof Element && Boolean(node.closest(selector)), advertSelector).catch(() => false)) return;
+      return record(page, { rule, summary, count: 1, frame: page.mainFrame(), ...await describe(element), ...options } as PageFinding);
+    };
     // The control a press finding came from, and the message it showed, so the screen reader pass can press it
     // again and listen (src/heard-press.ts). Only controls on the page itself, not inside a frame or an opened panel.
     const pressedBy = async (trigger: ElementHandle, message: string | null = null) => {

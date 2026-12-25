@@ -45,6 +45,9 @@ try {
   assert.deepEqual(rules(still), fixed, "Nothing is activated without --interact");
   assert.deepEqual(mine(good).map(({ id, summary }) => `${id}: ${summary}`), [], "The corrected page must be silent");
   assert.equal(mine(bad).find(({ id }) => id === "sr-opened-silently")!.count, 2);
+  // A finding that names only the advert is dropped; one that also names the page's own links is kept.
+  const places = (check: { selector?: string | null }) => JSON.parse(check.selector ?? "[]").flat().map(String) as string[];
+  assert.ok(mine(bad).every((check) => places(check).some((place) => !place.includes("ad-container"))), "Nothing found only inside an advert is reported");
   assert.equal(mine(bad).find(({ id }) => id === "sr-dialog-focus")!.checkpoint, "2.4.3.a");
   assert.equal(mine(bad).find(({ id }) => id === "sr-change-on-input")!.checkpoint, "3.2.2.a", "A drop-down list that loads a page on the arrow key fails 3.2.2.a");
   assert.ok(native.run!.coverage!.includes("submitted 1 empty forms"));

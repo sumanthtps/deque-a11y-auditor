@@ -118,7 +118,7 @@ Back to the [feature index](README.md).
 - AI checks (`aiChecks`) show their measured agreement from `ai-agreement.json`, and a check counts as automated only at the bar in `judgment-thresholds.json`.
 - `node src/coverage-map.ts --output docs/coverage.md` writes the Markdown, and `test/coverage.test.ts` fails if the committed file is out of date.
 
-**Measured.** 6 criteria fully automated, 30 partly automated, 19 need judgment.
+**Measured.** 6 criteria fully automated, 31 partly automated, 18 need judgment.
 
 **Note on the wording in the feature list.** The map is organised by WCAG 2.2 success criteria, not by Deque checkpoint numbers. The Deque checkpoints each finding belongs to are shown on the findings themselves.
 

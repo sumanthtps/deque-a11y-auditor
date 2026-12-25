@@ -821,7 +821,8 @@ export function thirdPartyFrame(frameUrl: string, pageUrl: string) {
 }
 
 // Adverts on the page itself: their wrappers, labels and loading messages are not part of the site's interface.
-const advertSelector = '[id*="google_ads" i],[id^="div-gpt" i],[class*="dotcom-ad" i],[id*="dotcom-ad" i],[data-ad-slot],[data-google-query-id],ins.adsbygoogle,[aria-label="Advertisement" i],[class~="advert" i],[class~="advertisement" i],[id~="advert" i],[class~="ad-slot" i],[class~="ad-container" i]';
+// Adverts come from another company, so a finding inside one is not the site's to fix.
+export const advertSelector = '[id*="google_ads" i],[id^="div-gpt" i],[class*="dotcom-ad" i],[id*="dotcom-ad" i],[data-ad-slot],[data-google-query-id],ins.adsbygoogle,[aria-label="Advertisement" i],[class~="advert" i],[class~="advertisement" i],[id~="advert" i],[class~="ad-slot" i],[class~="ad-container" i]';
 
 export async function scanSpeech(page: Page) {
   type Collected = ReturnType<typeof collect>;
@@ -841,8 +842,9 @@ export async function scanSpeech(page: Page) {
       const { found, inventory: listed, site: own } = await frame.evaluate(collect);
       inventory.push(...listed);
       if (own) site = own;
-      // A finding on an advert, or on a frame element from another site, is about that advert, not the page.
-      const ads = await frame.evaluate(([list, selector]: [string[][], string]) => list.map((targets) => targets.some((target) => {
+      // A finding only on adverts, or on frame elements from another site, is about the advert, not the page.
+      // A finding that also names the page's own elements is kept.
+      const ads = await frame.evaluate(([list, selector]: [string[][], string]) => list.map((targets) => targets.length > 0 && targets.every((target) => {
         const element = typeof target === "string" ? document.querySelector(target) : null;
         return Boolean(element && (element.closest(selector) || (element.localName === "iframe" && !element.getAttribute("src")?.startsWith(location.origin) && /ads|doubleclick|safeframe|syndication/i.test(element.getAttribute("src") ?? ""))));
       })), [found.map((item) => (item.targets ?? []).filter((target): target is string => typeof target === "string")), advertSelector] as [string[][], string]).catch(() => found.map(() => false));
