@@ -8,6 +8,7 @@ import axe from "axe-core";
 import { acceptCookies } from "./consent.ts";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import type { PageFinding } from "./discover.ts";
+import type { PageWatch } from "./interact.ts";
 
 // What is focused and what is open, after a key. Elements are named by numbers kept in the page.
 export interface ExplorerState {
@@ -31,6 +32,7 @@ export interface ExploreOptions {
   presses?: number;
   seed?: number;
   record: (page: Page, finding: PageFinding) => Promise<unknown>;
+  watch?: PageWatch | null;
 }
 
 const unsafe = /\b(?:delete|remove|discard|clear|reset|leave|quit|exit|submit|send|post|publish|share|save|sign|log ?(?:in|out)|pay|buy|purchase|order|book|checkout|confirm|accept|agree|approve|reject|decline|invite|call|start|join|record|subscribe|unsubscribe|download|upload|run)\b/i;
@@ -126,12 +128,13 @@ const describe = (page: Page, id: number | null) => page.evaluate((key: number |
   }
 }, id);
 
-export async function explore(browser: Browser, { url, ready, storageState, presses = 100, seed = 1, record }: ExploreOptions) {
+export async function explore(browser: Browser, { url, ready, storageState, presses = 100, seed = 1, record, watch = null }: ExploreOptions) {
   const context = await browser.newContext({ locale: "en-US", storageState, serviceWorkers: "block", acceptDownloads: false });
   const findings = new Map<string, PageFinding>();
   let blocked = 0;
   try {
     const page = await context.newPage();
+    await watch?.start(page);
     context.on("page", (popup) => { if (popup !== page) popup.close().catch(() => {}); });
     let armed = false;
     // Nothing leaves the page: no form posts and no navigation to other pages.
@@ -207,6 +210,7 @@ export async function explore(browser: Browser, { url, ready, storageState, pres
     }
     return { presses, seed, findings: [...findings.values()], blocked };
   } finally {
+    await watch?.stop().catch(() => {});
     await context.close();
   }
 }

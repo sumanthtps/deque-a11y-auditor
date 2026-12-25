@@ -224,7 +224,7 @@ jobs:
 | `config` | | A suite file, for `suite` |
 | `reader` | `browser-only` | `browser-only`, `virtual`, or `native` (VoiceOver on macOS, NVDA on Windows) |
 | `output` | `a11y-results` | Folder for the reports |
-| `video` | `failures` | `off`, `failures`, or `all` |
+| `video` | `all` | `all`, `failures`, or `off` |
 | `args` | | More options for the command, separated by spaces |
 | `fail-on-findings` | `true` | `false` reports failures without failing the step |
 | `upload` | `true` | Upload the reports as an artifact |

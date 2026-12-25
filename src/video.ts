@@ -2,7 +2,9 @@
 // said as captions and a chapter for each step. Configured by environment variables (or repo variables
 // in CI), because videos are large:
 //
-//   A11Y_VIDEO          off (default), failures (keep only runs that did not pass), or all
+//   A11Y_VIDEO          all (default), failures (keep only runs that did not pass), or off. Every window of a
+//                       run is recorded: the page scan, the window that presses controls, and the screen
+//                       reader's read-through, and the report plays them one after another.
 //   A11Y_VIDEO_SIZE     small (640x360), medium (960x540, default), large (1280x720), or WIDTHxHEIGHT
 //   A11Y_VIDEO_FPS      frames a second, 1 to 30 (default 10)
 //   A11Y_VIDEO_QUALITY  JPEG quality of each frame, 10 to 100 (default 70)
@@ -11,7 +13,7 @@
 import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, relative, sep } from "node:path";
 import type { Page } from "playwright";
-import type { Check, NavStep, Run, Step } from "./types.ts";
+import type { Check, NavStep, Run, Step, VideoClip } from "./types.ts";
 import { messageOf } from "./files.ts";
 
 export type VideoSettings = ReturnType<typeof videoSettings>;
@@ -34,7 +36,7 @@ const sizes: Record<string, { width: number; height: number }> = { small: { widt
 const modes = ["off", "failures", "all"];
 
 export function videoSettings(env: NodeJS.ProcessEnv = process.env, flags: { video?: string; "video-size"?: string } = {}) {
-  const mode = String(flags.video ?? env.A11Y_VIDEO ?? "off").toLowerCase();
+  const mode = String(flags.video ?? (env.A11Y_VIDEO || "all")).toLowerCase();
   if (!modes.includes(mode)) throw new Error(`A11Y_VIDEO must be ${modes.join(", ")}; got "${mode}".`);
   const sizeName = String(flags["video-size"] ?? env.A11Y_VIDEO_SIZE ?? "medium").toLowerCase();
   const custom = /^(\d{3,4})x(\d{3,4})$/.exec(sizeName);
@@ -164,4 +166,29 @@ export async function finishVideo(recorder: VideoRecorder | null, report: Run, r
     lengthMs: length, bytes: size, size: settings.size, fps: settings.fps, blurred: recorder.redacted,
     captions, chapters, byStep: !recorder.phases.length,
   };
+}
+
+// Records one more window of a run: the press window or the screen reader's. The scan's own video has captions
+// from its steps; these have chapters from their phases. Returns null when video is off.
+export async function startClip(page: Page, settings: VideoSettings | null, { file, realReader = false, log = () => {} }: { file: string; realReader?: boolean; log?: (message: string) => void }) {
+  return startVideo(page, settings ? { ...settings, overlays: "off" } : settings, { file, realReader, log });
+}
+
+// Saves a clip on the run, or deletes it when only failed runs keep their videos. Call it before the window
+// closes, because a recording stops with its page.
+export async function finishClip(recorder: VideoRecorder | null, run: Run, reportPath: string, settings: VideoSettings | null, { kind, label }: { kind: VideoClip["kind"]; label: string }) {
+  if (!recorder || !settings) return;
+  const length = await recorder.stop();
+  const keep = settings.mode === "all" || !["pass", "browser-only", "scan-complete"].includes(run.result ?? "");
+  const size = await stat(recorder.file).then((info) => info.size).catch(() => 0);
+  if (!keep || !size) {
+    await rm(recorder.file, { force: true });
+    return;
+  }
+  const phases = [...recorder.phases].sort((a, b) => a.at - b.at);
+  const chapters = phases.map((phase, index) => ({ start: phase.at, end: Math.max(phase.at + 500, phases[index + 1]?.at ?? length), text: phase.name }));
+  const base = recorder.file.replace(/\.webm$/i, "");
+  if (chapters.length) await writeFile(`${base}.chapters.vtt`, webVtt(chapters));
+  const near = relative(dirname(reportPath), recorder.file).split(sep).join("/");
+  (run.clips ??= []).push({ kind, label, file: near, lengthMs: length, bytes: size, chapters });
 }

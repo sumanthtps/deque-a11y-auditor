@@ -515,9 +515,16 @@ export interface ProbeOptions {
   storageState?: BrowserContextOptions["storageState"];
   keepCookies?: boolean;
   denyPermissions?: boolean;
+  // Records the press window (a video of it): started when its page opens, stopped before it closes.
+  watch?: PageWatch | null;
 }
 
-export async function probeInteractions(browser: Browser, { url, ready, submitForms, record, scanOpened = null, storageState, keepCookies = false, denyPermissions = false }: ProbeOptions) {
+export interface PageWatch {
+  start(page: Page): Promise<void>;
+  stop(): Promise<void>;
+}
+
+export async function probeInteractions(browser: Browser, { url, ready, submitForms, record, scanOpened = null, storageState, keepCookies = false, denyPermissions = false, watch = null }: ProbeOptions) {
   const context = await browser.newContext({ locale: "en-US", storageState, serviceWorkers: "block", acceptDownloads: false });
   const stats = { menus: 0, controls: 0, forms: 0, blocked: 0, untried: 0, failed: 0, opened: 0, inner: 0, alike: 0 };
   let openers: string[][] = [];
@@ -526,6 +533,7 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
   try {
     if (!denyPermissions) await grantPermissions(context, url);
     const page = await context.newPage();
+    await watch?.start(page);
     context.on("page", (popup) => { if (popup !== page) popup.close().catch(() => {}); });
     await context.route("**/*", (route) => {
       const request = route.request();
@@ -891,6 +899,7 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
     }
     openers = [...scanned.values()].filter((names) => names.length > 1);
   } finally {
+    await watch?.stop().catch(() => {});
     await context.close();
   }
   return { ...stats, openers };

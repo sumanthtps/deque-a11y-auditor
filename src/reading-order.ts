@@ -10,6 +10,13 @@ import { evidenceMode, redactEvidence } from "./evidence.ts";
 import { messageOf, targetUrl, writeJson } from "./files.ts";
 import { sessionForRole } from "./sign-in.ts";
 import { findJumps } from "./order.ts";
+import { mkdir, writeFile } from "node:fs/promises";
+import { basename, join, relative, sep } from "node:path";
+import { drawReadingMap, takeOverview } from "./focus-map.ts";
+import { encodePng } from "./png.ts";
+import { screenshotSetting } from "./run-media.ts";
+import { finishClip, startClip, videoSettings } from "./video.ts";
+import type { VideoRecorder, VideoSettings } from "./video.ts";
 import { writeHtmlReport } from "./reporting.ts";
 import { createReader, maximalPhrases, readerSetup } from "./screen-readers.ts";
 import { repeatMode, tabFindings, tabWalk } from "./heard-tab.ts";
@@ -21,7 +28,7 @@ import type { Page } from "playwright";
 import type { PageFinding } from "./discover.ts";
 import type { PressResult, PressTarget } from "./heard-press.ts";
 import type { TabStep } from "./heard-tab.ts";
-import type { Box, CursorItem, Finding, Reader, ReviewNote, Run } from "./types.ts";
+import type { Box, CursorItem, Finding, Reader, ReadingMap, ReviewNote, Run } from "./types.ts";
 
 // Where a reader's item is on the page: the element it was on, numbered in window.__readElements.
 interface ItemPlace {
@@ -404,16 +411,39 @@ export interface ReadThroughOptions {
   repeats?: "each" | "once";
   // Called with a short line as each part of the pass starts, so a long run shows where it is.
   progress?: ((line: string) => void) | null;
+  // A video of the reader's window (A11Y_VIDEO) and the numbered reading map (A11Y_SCREENSHOTS). Both on by default.
+  video?: VideoSettings | null;
+  screenshots?: boolean;
+}
+
+// The full page with each item the reader read framed and numbered in the order it was read. A red frame is a
+// jump back up the page. Items with no place (no box from VoiceOver, or words NVDA said that match nothing on the
+// page) are listed in the report as not placed.
+export async function saveReadingMap(page: Page, run: Run, source: string, items: { box: Box | null; jump?: boolean }[], { reader, placedBy }: { reader: string; placedBy: ReadingMap["placedBy"] }) {
+  if (run.evidenceMode === "restricted") return null;
+  const image = await takeOverview(page);
+  const points = items.map((item, index) => ({ number: index + 1, box: item.box, jump: Boolean(item.jump) }));
+  drawReadingMap(image, points);
+  const folder = join(dirname(source), `${basename(source, ".json")}-screenshots`);
+  await mkdir(folder, { recursive: true });
+  const file = join(folder, "reading-order-map.png");
+  await writeFile(file, encodePng(image));
+  const near = relative(dirname(source), file).split(sep).join("/");
+  const placed = points.filter((point) => point.box).length;
+  run.readingMap = { image: near, width: image.width, height: image.height, total: items.length, placed, reader, placedBy };
+  (run.screenshots ??= []).push({ kind: "reading", label: `The order ${reader} read the page: ${placed} of ${items.length} items numbered on the page`, file: near, width: image.width, height: image.height });
+  return run.readingMap;
 }
 
 export async function readThrough({ url, target, source, limit = 200, session, restricted = false, ready, role = "signed out", keepCookies = false, denyPermissions = false,
-  tabStops = 0, presses = [], stateLimit = 0, repeats = "each", progress = null }: ReadThroughOptions) {
+  tabStops = 0, presses = [], stateLimit = 0, repeats = "each", progress = null, video = videoSettings(), screenshots = screenshotSetting() }: ReadThroughOptions) {
   const reader = await createReader(process.platform, "applescript");
   const label = readerLabel();
   const browser = await chromium.launch({ headless: false, args: denyPermissions ? [] : mediaArguments("chromium") });
   const run: Run & { checkpoints: unknown[]; review: ReviewNote[] } = {
     ...runRecord(`${label} read-through`, target, browser, "chromium", restricted, role), review: [], screenReader: reader.name, driver: reader.driver, heard: [], readerSetup: await readerSetup(reader.name),
   };
+  let clip: VideoRecorder | null = null;
   try {
     await reader.start();
     const context = await browser.newContext({ locale: "en-US", storageState: session });
@@ -430,6 +460,8 @@ export async function readThrough({ url, target, source, limit = 200, session, r
       return route.fallback();
     });
     const page = await context.newPage();
+    // The reader's window is recorded too, with no titles drawn on it, so the reader never hears them.
+    if (!restricted) clip = await startClip(page, video, { file: source.replace(/\.json$/i, "-reader-video.webm"), realReader: true, log: (message: string) => run.errors.push(message) });
     context.on("page", (popup) => { if (popup !== page) popup.close().catch(() => {}); });
     let firstVisit = true;
     const open = async () => {
@@ -445,6 +477,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     };
     await open();
     progress?.(`reading the page, up to ${limit} items`);
+    clip?.phase(`${label} reads the page from the top`);
     const { items, end, placed = null } = await readPage(page, reader, { limit });
     // Decided on the page that was read, because the reader's items point at its elements.
     const { findings, jumps } = await readingFindings(page, items, end, { readerName: label, positions: reader.positions !== false });
@@ -453,6 +486,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     if (tabStops > 0) {
       await open();
       progress?.(`listening at up to ${tabStops} Tab stops`);
+      clip?.phase(`${label} listens at each Tab stop`);
       tab = await tabWalk(page, reader, { limit: tabStops, repeats, progress: progress && ((line) => progress(line)) });
     }
     let pressed: PressResult[] = [];
@@ -466,23 +500,32 @@ export async function readThrough({ url, target, source, limit = 200, session, r
         ...toggles.filter(({ selector }) => !wanted.has(selector)),
       ];
       if (targets.length) progress?.(`pressing ${targets.length} ${targets.length === 1 ? "control" : "controls"} and listening`);
+      clip?.phase(`${label} listens after each press`);
       pressed = await pressAndListen(page, reader, targets, { open: async () => { await open(); armed = true; } });
       armed = false;
     }
     // Stop speaking before screenshots scroll the page.
     await reader.stop();
+    await clip?.stop();
     if (tab || pressed.length) await open();
     const jumped = new Set(jumps.map(({ item }) => item));
-    run.heard = items.filter(({ text }) => text).map((item) => ({ text: item.text.slice(0, 200), jump: jumped.has(item) }));
+    // Every word the reader said for each item, as it said it: the report shows the whole statement.
+    const spokenItems = items.filter(({ text }) => text);
+    run.heard = spokenItems.map((item, index) => ({ text: item.text, jump: jumped.has(item), number: index + 1, placed: Boolean(item.box), ...(item.box && !restricted ? { box: { left: Math.round(item.box.left), top: Math.round(item.box.top), right: Math.round(item.box.right), bottom: Math.round(item.box.bottom) } } : {}) }));
+    if (screenshots && spokenItems.length) {
+      progress?.("saving the reading order map");
+      await saveReadingMap(page, run, source, spokenItems.map((item) => ({ box: item.box, jump: jumped.has(item) })), { reader: label, placedBy: reader.positions === false ? "words" : "reader-boxes" })
+        .catch((error: unknown) => run.review.push({ id: "screenshot-failed", help: `The reading order map could not be saved: ${messageOf(error)}`, count: 1 }));
+    }
     for (const finding of findings) await recordSpeech(page, run, source, { ...finding, foundBy: finding.foundBy ?? label });
     const listed = async (finding: Finding): Promise<PageFinding> => ({ ...finding, count: 1, frame: page.mainFrame(),
       html: await page.locator(String(finding.targets[0])).first().evaluate((element) => (element.cloneNode(false) as Element).outerHTML.slice(0, 1200), undefined, { timeout: 1000 }).catch(() => "") });
     if (tab) {
-      run.tabHeard = tab.steps.map(({ target: where, role: kind, name, speech, retried, repeatOf }) => ({ target: where, role: kind, name: (name ?? "").slice(0, 120), speech: speech.slice(0, 300), ...(retried ? { retried } : {}), ...(repeatOf ? { repeatOf } : {}) }));
+      run.tabHeard = tab.steps.map(({ target: where, role: kind, name, speech, retried, repeatOf }) => ({ target: where, role: kind, name: name ?? "", speech, ...(retried ? { retried } : {}), ...(repeatOf ? { repeatOf } : {}) }));
       for (const finding of tabFindings(tab.steps, { reader: label })) await recordSpeech(page, run, source, { ...await listed(finding), foundBy: `${label} at a Tab stop` });
     }
     if (pressed.length) {
-      run.pressHeard = pressed.map((item) => ({ target: item.selector, label: item.label, ...(item.rule ? { rule: item.rule, ref: item.ref, verdict: confirmFinding(item.rule, item) } : {}), outcome: item.outcome, speech: item.speech?.slice(0, 300) ?? "" }));
+      run.pressHeard = pressed.map((item) => ({ target: item.selector, label: item.label, ...(item.rule ? { rule: item.rule, ref: item.ref, verdict: confirmFinding(item.rule, item) } : {}), outcome: item.outcome, speech: item.speech ?? "" }));
       for (const finding of stateFindings(pressed.filter(({ rule }) => !rule), { reader: label })) await recordSpeech(page, run, source, { ...await listed(finding), foundBy: `${label} after a press` });
       if (blocked) run.review.push({ id: "requests-blocked", help: `${blocked} requests that could change data were blocked while ${label} pressed controls.`, count: blocked });
     }
@@ -506,6 +549,8 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     run.errors.push(messageOf(error).replaceAll(url.href, target));
   } finally {
     await reader.stop().catch((error) => run.errors.push(error.message));
+    await clip?.stop().catch(() => {});
+    await finishClip(clip, run, source, video, { kind: "reader", label: `${label} reads the page, listens at Tab stops and after presses` }).catch((error: unknown) => run.errors.push(`Video: ${messageOf(error)}`));
     await browser.close();
   }
   run.finishedAt = new Date().toISOString();
