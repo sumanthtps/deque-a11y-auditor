@@ -16,6 +16,13 @@ test("a link to one page named differently on two pages is reported once", () =>
   assert.match(found[0].summary, /"Pricing" on \/home, but "Plans" on \/about/);
 });
 
+test("only links in the repeated header, navigation or footer are compared, and never a link to a place on the page", () => {
+  assert.deepEqual(siteFindings([
+    page("home", { links: [{ ...link("Skip to content", "/"), inPage: true }, link("W3C", "/"), { ...link("Content categories", "/guides/categories"), shared: false }] }),
+    page("about", { links: [link("W3C logo", "/"), { ...link("sectioning content", "/guides/categories"), shared: false }] }),
+  ]), []);
+});
+
 test("names that share one wording, or differ only in a count, are consistent", () => {
   assert.deepEqual(siteFindings([
     page("home", { links: [link("Cart (2)", "/cart"), link("Acme logo", "/"), link("Home", "/")] }),
