@@ -22,7 +22,8 @@ export interface SiteFinding {
 }
 
 // Counts and dates change from page to page without changing what a control is.
-const normal = (name: string) => name.toLowerCase().replace(/\d+/g, "#").replace(/[^\p{L}\p{N}#]+/gu, " ").trim();
+// A count also changes one word to many ("1 language", "27 languages"), so a plural s is dropped too.
+const normal = (name: string) => name.toLowerCase().replace(/\d+/g, "#").replace(/[^\p{L}\p{N}#]+/gu, " ").trim().replace(/(\p{L}{3,})s\b/gu, "$1");
 const pathOf = (address: string) => {
   try {
     const url = new URL(address);

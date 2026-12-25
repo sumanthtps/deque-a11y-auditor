@@ -28,6 +28,10 @@ test("names that share one wording, or differ only in a count, are consistent", 
     page("home", { links: [link("Cart (2)", "/cart"), link("Acme logo", "/"), link("Home", "/")] }),
     page("about", { links: [link("Cart (3)", "/cart"), link("Home", "/")] }),
   ]), []);
+  assert.deepEqual(siteFindings([
+    page("article", { controls: [{ key: "#languages", name: "27 languages" }] }),
+    page("help", { controls: [{ key: "#languages", name: "1 language" }] }),
+  ]), [], "A count that turns one word into many is the same name");
 });
 
 test("a control with one id named differently on two pages is reported", () => {
