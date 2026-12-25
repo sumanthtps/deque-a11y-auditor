@@ -377,7 +377,12 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
   try {
     video?.phase("Opening the page");
     await watchStatusMessages(page);
-    const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 20000 });
+    // A busy site often answers the second time (IKEA timed out on 2 of 4 pages), so a load that ran out of time
+    // is tried once more, with longer to wait.
+    const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 20000 }).catch(async (error: unknown) => {
+      if (!/Timeout \d+ms exceeded/.test(messageOf(error))) throw error;
+      return page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 45000 });
+    });
     if (response && response.status() >= 400) {
       throw new Error(`The target returned HTTP ${response.status()}. The application state was unavailable to automation.`);
     }
