@@ -1,16 +1,16 @@
-# Test-only branch: the other workflows are removed here so this push runs only this.
-name: Real site test
+# Test-only branch: hand-audit facts for each site, and the VoiceOver run on an Intel Mac.
+name: Real site inspect
 on:
   push:
-    branches: [claude/real-site-test]
+    branches: [claude/real-site-inspect]
 
 permissions:
   contents: read
 
 jobs:
-  linux-defaults:
+  inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,21 +20,16 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      # Default settings: up to 20 pages a site, controls pressed, no screen reader on Linux.
-      - run: node real-sites/run.ts linux-defaults 25
+      - run: node real-sites/inspect.ts real-sites/inspect-pages.json results/inspect
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-sites-linux-defaults
-          path: results/real-sites
+          name: inspect
+          path: results/inspect
           if-no-files-found: ignore
 
-  reader:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, windows-2025]
-    runs-on: ${{ matrix.os }}
+  voiceover:
+    runs-on: macos-15-intel
     timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
@@ -48,13 +43,10 @@ jobs:
       - name: Set up the screen reader
         shell: bash
         run: for try in 1 2 3; do npx guidepup setup --ci && exit 0; echo "guidepup setup failed (try $try), retrying"; sleep 20; done; exit 1
-      - if: runner.os == 'Windows'
-        run: npx guidepup install nvda
-      # Fewer pages so the reader part fits: 4 pages scanned, 2 read by the reader.
-      - run: node real-sites/run.ts ${{ runner.os == 'macOS' && 'voiceover' || 'nvda' }} 22 --max-pages 4 --read-pages 2
+      - run: node real-sites/run.ts voiceover 22 --max-pages 4 --read-pages 2
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-sites-${{ runner.os }}
+          name: real-sites-macOS
           path: results/real-sites
           if-no-files-found: ignore

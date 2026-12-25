@@ -1,0 +1,13 @@
+[
+ {"site":"govuk","url":"https://www.gov.uk/"},
+ {"site":"govuk","url":"https://www.gov.uk/browse/benefits"},
+ {"site":"bbc-news","url":"https://www.bbc.com/news"},
+ {"site":"mdn","url":"https://developer.mozilla.org/en-US/docs/Web/HTML"},
+ {"site":"wikipedia","url":"https://en.wikipedia.org/wiki/Screen_reader"},
+ {"site":"ikea","url":"https://www.ikea.com/us/en/"},
+ {"site":"todomvc","url":"https://todomvc.com/examples/react/dist/"},
+ {"site":"w3c-bad","url":"https://www.w3.org/WAI/demos/bad/before/home.html"},
+ {"site":"w3c-bad","url":"https://www.w3.org/WAI/demos/bad/before/news.html"},
+ {"site":"w3c-bad","url":"https://www.w3.org/WAI/demos/bad/before/tickets.html"},
+ {"site":"w3c-bad","url":"https://www.w3.org/WAI/demos/bad/before/survey.html"}
+]
