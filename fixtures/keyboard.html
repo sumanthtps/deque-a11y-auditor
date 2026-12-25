@@ -56,10 +56,16 @@
     </main>
     <dialog id="dialog" aria-label="Settings"><button id="close">Close</button><button>Apply</button></dialog>
   </template>
+  <!-- Clean: links inside a sticky header are not covered by that header, and links that wrap across lines in a
+       smoothly scrolled article are seen once the scroll settles (BBC and Wikipedia gave false alarms here). -->
+  <template id="sticky"><style>html { scroll-behavior: smooth } .top { position: sticky; top: 0; background: #fff; padding: 8px } .top a { display: inline-block; padding: 4px }</style>
+    <header class="top"><nav aria-label="Main"><a href="#a">Home</a> <a href="#b">News</a> <a href="#c">Sport</a></nav></header>
+    <main><h1>Sticky</h1><p style="width:220px">Text that runs on so the next link breaks across two lines: <a href="#d">a long link to another article that wraps</a> and more words.</p>
+    <div style="height:1400px"></div><p style="width:220px">Later text with <a href="#e">another long link that also wraps onto a second line</a>.</p></main></template>
   <template id="covered"><main><h1>Covered</h1><div style="height:520px"></div><button id="under">Submit</button></main><div class="bar">Cookie notice</div></template>
   <script>
     const query = new URLSearchParams(location.search);
-    const kind = query.has("good") ? "good" : query.has("covered") ? "covered" : "bad";
+    const kind = query.has("good") ? "good" : query.has("covered") ? "covered" : query.has("sticky") ? "sticky" : "bad";
     document.body.prepend(document.querySelector(`#${kind}`).content.cloneNode(true));
     const $ = (selector) => document.querySelector(selector);
     $("#mute")?.addEventListener("click", () => {});

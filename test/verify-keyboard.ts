@@ -46,11 +46,12 @@ try {
     await page.close();
     return result;
   };
-  const [trap, covered, popup] = await Promise.all(["?trap", "?covered", "?popup"].map(visit));
+  const [trap, covered, popup, sticky] = await Promise.all(["?trap", "?covered", "?popup", "?sticky"].map(visit));
   assert.equal(trap.end, "stuck");
   assert.ok(trap.findings.some(({ rule }) => rule === "kb-trap"));
   assert.ok(!trap.findings.some(({ rule }) => rule === "kb-not-reachable"), "An unfinished pass cannot say what was missed");
   assert.deepEqual(covered.findings.map(({ rule }) => rule), ["kb-focus-covered"]);
+  assert.ok(!sticky.findings.some(({ rule }) => rule === "kb-focus-covered"), "Links in a sticky header, and wrapped links after a smooth scroll, are not covered");
   assert.ok(popup.findings.some(({ rule }) => rule === "kb-change-on-focus"));
   assert.deepEqual(new Set([...passive, ...active, "kb-trap", "kb-focus-covered", "kb-change-on-focus", ...practiceSite]), new Set(Object.keys(speechRules).filter((rule) => rule.startsWith("kb-"))), "Every keyboard rule needs a seeded fault");
   console.log("Verified the keyboard pass, dialog rules, and focus handling.");

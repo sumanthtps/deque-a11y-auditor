@@ -16,6 +16,8 @@ export interface KeyboardStop {
   hidden: boolean;
   offscreen: boolean;
   covered: boolean;
+  // What covers it, as a short description of the fixed or sticky element, such as header.site-top.
+  coveredBy?: string | null;
   pinned: boolean;
   frame: boolean;
   static: boolean;
@@ -93,16 +95,33 @@ function install() {
       // A skip link can fade or slide in after it receives focus.
       for (const end = performance.now() + 600; invisible() && performance.now() < end;) await new Promise((resolve) => setTimeout(resolve, 40));
       const hidden = invisible();
+      // Scrolling into view can still be moving, which would put every sample point on other content. Wait
+      // until the box stays put for two frames (at most 800 ms) before looking at what is on top of it.
+      const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      for (let still = 0, last = box().top, end = performance.now() + 800; still < 2 && performance.now() < end;) {
+        await frame();
+        const now = box().top;
+        still = Math.abs(now - last) < 0.5 ? still + 1 : 0;
+        last = now;
+      }
       const { left, top, right, bottom, width, height } = box();
       let cover: Element | null = null;
       if (!hidden && inside()) {
+        const root = element.getRootNode() as Document | ShadowRoot;
+        const related = (item: Element) => item === element || element.contains(item) || item.contains(element) || [...element.labels ?? []].some((label) => label.contains(item));
+        // Fixed or sticky content covers the element only if it is not the same bar the element sits in.
+        const pinnedCover = (item: Element) => {
+          for (let at: Element | null = item; at; at = at.parentElement) {
+            if (["fixed", "sticky"].includes(getComputedStyle(at).position)) return at.contains(element) ? null : at;
+          }
+          return null;
+        };
         const points = [0.1, 0.5, 0.9].flatMap((x) => [0.2, 0.5, 0.8].map((y) => [left + width * x, top + height * y]))
           .filter(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
-        const tops = points.map(([x, y]) => (element!.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y)).filter((item): item is Element => Boolean(item));
-        const related = (item: Element) => item === element || element.contains(item) || item.contains(element) || [...element.labels ?? []].some((label) => label.contains(item));
-        if (tops.length && !tops.some(related)) {
-          for (let item: Element | null = tops[0]; item; item = item.parentElement) if (["fixed", "sticky"].includes(getComputedStyle(item).position)) cover = item;
-        }
+        const tops = points.map(([x, y]) => root.elementFromPoint(x, y)).filter((item): item is Element => Boolean(item));
+        // "Fully covered" means every point that can be seen lands on one fixed or sticky layer, none on the element.
+        const covers = tops.map((item) => (related(item) ? null : pinnedCover(item)));
+        if (tops.length >= 3 && covers.every(Boolean)) cover = covers[0];
       }
       let pinned = false;
       for (let item: Element | null = element; item instanceof Element; item = item.parentElement) if (["fixed", "sticky"].includes(getComputedStyle(item).position)) pinned = true;
@@ -110,7 +129,7 @@ function install() {
       const scrolls = element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1;
       stops.push(element);
       return {
-        index: stops.length - 1, text: textOf(element), kind: element.getAttribute("role") || (element.localName === "a" ? "link" : element.type || element.localName), look: look(element), hidden, offscreen: !hidden && !inside(), covered: Boolean(cover), pinned,
+        index: stops.length - 1, text: textOf(element), kind: element.getAttribute("role") || (element.localName === "a" ? "link" : element.type || element.localName), look: look(element), hidden, offscreen: !hidden && !inside(), covered: Boolean(cover), coveredBy: cover ? `${cover.localName}${cover.id ? `#${cover.id}` : ""}${[...cover.classList].slice(0, 2).map((name) => `.${name}`).join("")}` : null, pinned,
         frame: inner(element),
         static: !element.matches(selector) && !role && !element.title && !scrolls && !inner(element) && !window.__speechRecorder?.clickable(element) && !reactClick(element)
           && !element.querySelector<HTMLElement>("[title]") && !element.closest<HTMLElement>("[contenteditable]"),
@@ -311,7 +330,7 @@ export async function keyboardPass(page: Page, { limit = 400 } = {}) {
     if (found.length) await add(rule, found.map(({ index }) => index), summary(found, found.slice(0, 4).map(({ text }) => `"${text || "unnamed"}"`).join(", ")), options);
   };
   await each("kb-focus-hidden", (stop) => stop.hidden, (found, names) => `${found.length} stop${found.length === 1 ? " is" : "s are"} invisible while focused: ${names}.`);
-  await each("kb-focus-covered", (stop) => stop.offscreen || stop.covered, (found, names) => `${names} received focus but ${found.some((stop) => stop.covered) ? "was fully covered by fixed content" : "stayed outside the visible area"}.`);
+  await each("kb-focus-covered", (stop) => stop.offscreen || stop.covered, (found, names) => `${names} received focus but ${found.some((stop) => stop.covered) ? `was fully covered by fixed content${found.find((stop) => stop.coveredBy)?.coveredBy ? ` (${found.find((stop) => stop.coveredBy)!.coveredBy})` : ""}` : "stayed outside the visible area"}.`);
   await each("kb-disabled-stop", (stop) => stop.looksDisabled === "silent", (_found, names) => `${names} looks disabled and takes focus, but is not announced as disabled.`);
   await each("kb-disabled-stop", (stop) => stop.looksDisabled === "announced", (_found, names) => `${names} is disabled but still takes focus. It is announced as disabled, so this is a best practice, not a WCAG failure.`, { result: "advisory" });
   await each("kb-static-stop", (stop) => stop.static, (_found, names) => `${names} takes focus, but is not interactive.`);

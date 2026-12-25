@@ -46,6 +46,9 @@ try {
   assert.deepEqual(await find(spoken, false), ["control mute hidden", "unnamed blank", "text c", "text badge", "image chart"], "Only what was seen and not spoken is reported");
   assert.deepEqual((await find(spoken, true)).at(-2), "text e", "After a complete read-through, the rest of the page counts too");
   assert.deepEqual(await find([...spoken.filter(([id]) => !["inbox", "blank"].includes(id)), ["c", "Missed warning"], ["mute", "Mute button"], ["inbox", "Inbox 3 button"], ["blank", "Close button"], ["chart", "Results chart image"]], false), [], "Everything was announced");
+  // A read-through cut short at the item limit: an item late in the code (a sticky bar or a sidebar) read early
+  // must not make the unread rest of the page count as passed. MDN's heading and main text were reported this way.
+  assert.deepEqual(await find([["e", "After the last item"], ["a", "Start"], ["b", "Read the"], ["policy", "policy link"]], false), [], "Only the part before the item the reader stopped at counts");
   await page.setContent('<title>Fields</title><p id="a">Start</p><div id="row">Name: <input id="name"></div><label>Email <input id="email"></label><input id="agree" type="checkbox"><p id="license">Made by <b id="us">us</b></p><p id="d">End</p>');
   await page.evaluate(axe.source);
   const fields: [string, string][] = [["a", "Start"], ["row", "Name:"], ["none", "edit text blank"], ["email", "Email edit text"], ["none", "unticked Tick box"], ["license", "Made by"], ["d", "End"]];
