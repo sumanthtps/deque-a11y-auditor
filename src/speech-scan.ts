@@ -407,15 +407,27 @@ function collect() {
   const isBold = (cell: Element) => textElements.filter((element) => cell.contains(element))
     .every((element) => Number(getComputedStyle(element).fontWeight) >= 600);
   const tables = (selector: string) => all(selector) as unknown as HTMLTableElement[];
+  // A data table without header cells, as on the UW Accessible University demo: at least three rows of three
+  // or more cells, where most cells past the first row and column are figures.
+  const numberGrid = (table: HTMLTableElement) => {
+    const grid = [...table.rows].map((row) => [...row.cells].filter((cell) => shown(cell)));
+    const body = grid.slice(1).flatMap((row) => row.slice(1)).map((cell) => shown(cell).trim()).filter(Boolean);
+    const figures = body.filter((text) => /\d/.test(text) && /^[-+$€£¥%.,:\s\d]+$/.test(text));
+    return grid.filter((row) => row.length >= 3).length >= 3 && body.length >= 6 && figures.length / body.length >= 0.6;
+  };
   const unmarkedTables = tables("table").filter((table) => {
     if (!exposed(table) || table.matches("[role=presentation],[role=none]")) return false;
     if (table.querySelector<HTMLElement>("table,th,[role=columnheader],[role=rowheader]")) return false;
     const [first, ...rest] = [...table.rows].map((row) => [...row.cells].filter((cell) => shown(cell)));
     // Cells in a thead were meant as headers, whatever they look like.
     if (table.tHead?.rows.length && first?.length > 1 && rest.flat().length) return true;
-    return first?.length > 1 && first.every((cell) => shown(cell).length <= 60 && isBold(cell)) && rest.flat().some((cell) => !isBold(cell));
+    if (first?.length > 1 && first.every((cell) => shown(cell).length <= 60 && isBold(cell)) && rest.flat().some((cell) => !isBold(cell))) return true;
+    return numberGrid(table);
   });
-  for (const table of unmarkedTables) emit("sr-table-headers", table, `The ${table.tHead?.rows.length ? "thead contains" : "first row is styled as"} headers, but the table has no header cells.`);
+  for (const table of unmarkedTables) {
+    const why = table.tHead?.rows.length ? "The thead contains headers" : numberGrid(table) ? "The table is a grid of figures with labels along its edges" : "The first row is styled as headers";
+    emit("sr-table-headers", table, `${why}, but the table has no header cells, so a screen reader cannot say which label goes with a figure.`);
+  }
   for (const table of tables("table").filter((element) => exposed(element) && !element.querySelector<HTMLElement>("table"))) {
     const common = /^(?:age|day|yes|no|id|all|new|old|top|key|tag|sum|min|max|job|who|why|how|end|url|pdf|usa|uk|us|eu|\p{Lu})$/iu;
     const short = [...table.rows].flatMap((row) => [...row.cells]).filter((cell) => {

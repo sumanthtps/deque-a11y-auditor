@@ -74,12 +74,12 @@ const interactRules = ["sr-change-on-input", "sr-change-silent", "sr-message-sil
   // AI findings are measured against expert verdicts by src/judgment-agreement.ts instead.
   ...Object.keys(speechRules).filter((rule) => speechRules[rule].ai), "sr-reading-jump", "sr-text-not-read", "sr-control-not-read", "sr-read-without-name", "sr-image-not-read", ...Object.keys(speechRules).filter((rule) => rule.startsWith("kb-")), ...Object.keys(patterns).map((key) => key.split(" ")[0])];
 const browser = await chromium.launch();
-async function scan(query: string, prepare?: () => void) {
+async function scan<A = undefined>(query: string, prepare?: (arg: A) => void, arg?: A) {
   const page = await browser.newPage();
   await watchStatusMessages(page);
   await page.goto(new URL(`../fixtures/speech.html${query}`, import.meta.url).href);
   await startStatusRecording(page);
-  if (prepare) await page.evaluate(prepare);
+  if (prepare) await page.evaluate(prepare as (arg: unknown) => void, arg);
   await page.locator("#save").focus();
   await page.keyboard.press("Enter");
   const result = await scanSpeech(page);
@@ -130,6 +130,19 @@ try {
   });
   assert.deepEqual(reactPage.map(({ rule }) => rule).sort(), ["sr-clickable-no-role", "sr-default-title", "sr-placeholder-alt", "sr-visual-heading"],
     "React handlers count as clickable, except on a wrapper around a real control");
+  // A grid of figures with labels in td cells, as on the UW Accessible University demo, has no headers.
+  const figures = await scan("?good", (headed: boolean) => {
+    const cell = headed ? "th" : "td";
+    document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<table id="enrolment"><tr><${cell}></${cell}><${cell}>Last year</${cell}><${cell}>This year</${cell}></tr>
+      <tr><${cell}>Undergraduate</${cell}><td>1481</td><td>1500</td></tr><tr><${cell}>Graduate</${cell}><td>310</td><td>350</td></tr><tr><${cell}>Total</${cell}><td>1791</td><td>1850</td></tr></table>`);
+  }, false);
+  assert.deepEqual(figures.map(({ rule, targets }) => `${rule} ${targets[0]}`), ["sr-table-headers #enrolment"], "A grid of figures with no header cells");
+  assert.match(figures[0].summary, /grid of figures/);
+  assert.deepEqual(await scan("?good", (headed: boolean) => {
+    const cell = headed ? "th" : "td";
+    document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<table id="enrolment"><tr><${cell}></${cell}><${cell}>Last year</${cell}><${cell}>This year</${cell}></tr>
+      <tr><${cell}>Undergraduate</${cell}><td>1481</td><td>1500</td></tr><tr><${cell}>Graduate</${cell}><td>310</td><td>350</td></tr><tr><${cell}>Total</${cell}><td>1791</td><td>1850</td></tr></table>`);
+  }, true), [], "The same table with th cells is fine");
   const changing = await scan("?good", () => {
     const link = document.querySelector<HTMLElement>("main a")!;
     link.innerHTML = '<img alt="icecream.jpg" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">';

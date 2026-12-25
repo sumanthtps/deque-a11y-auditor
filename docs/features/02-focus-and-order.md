@@ -82,6 +82,7 @@ Back to the [feature index](README.md).
 
 **Limitations**
 
+- When the layer on top is a cookie or consent notice that the scan could not close (its id or class names a consent manager such as Sourcepoint, OneTrust or Didomi, or it holds such a frame), the covered stops are counted once, as an advisory note to close the notice and check again, because the notice says nothing about the page itself. BBC News showed 117 such stops on VoiceOver.
 - "Covered" means fully covered. A partly hidden focus ring (WCAG 2.4.11 only fails full coverage, but 2.4.12 at AAA is about any) is not reported.
 - Any changed pixel counts as a visible change, so an indicator that is there but too faint or too thin to see passes. Focus indicator size and contrast (WCAG 2.4.13) are not measured.
 - Forced colors is Chromium's emulation, not real Windows high contrast themes.
