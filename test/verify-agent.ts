@@ -92,6 +92,14 @@ try {
   const read = await raw("get_results", { results: ended.folder, section: "components", limit: 5 });
   assert.equal((read.output as { total: number }).total, results.components.length);
   await writeFile(join(demo, `mcp-session-${reader}.json`), JSON.stringify({ reader, page, transcript }, null, 2));
+  // The transcript in the log too, one line a step, so a CI run shows what the agent did and heard.
+  for (const { tool, input, output } of transcript) {
+    const answer = (output ?? {}) as { speech?: string; pressed?: { speech?: string; checks?: { rule: string }[] }; checks?: { rule: string }[]; refused?: boolean; reason?: string; error?: string; items?: number; fail?: number; needsReview?: number };
+    const speech = answer.speech ?? answer.pressed?.speech;
+    const checks = [...answer.checks ?? [], ...answer.pressed?.checks ?? []].map(({ rule }) => rule);
+    const extra = answer.refused ? ` REFUSED: ${answer.reason}` : answer.error ? ` ERROR: ${answer.error.slice(0, 120)}` : tool === "read_page" ? ` read ${answer.items} items` : tool === "scan_page" ? ` ${answer.fail} fail, ${answer.needsReview} to check` : "";
+    console.log(`AGENT ${tool}${Object.keys(input).length ? ` ${JSON.stringify(input)}` : ""}${speech !== undefined ? ` -> "${speech.slice(0, 140)}"` : ""}${checks.length ? ` [${checks.join(", ")}]` : ""}${extra}`);
+  }
   await cp(ended.folder, join(demo, `mcp-session-${reader}`), { recursive: true });
   console.log(`MCP session: ${results.summary.sentence}`);
 
