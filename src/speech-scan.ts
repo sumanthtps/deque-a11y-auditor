@@ -655,6 +655,10 @@ function collect() {
     if (!exposed(image) || !onScreen(image)) return false;
     const alt = nameOf(image);
     if (/\b(?:logo|brand|icon|avatar|photo|photograph|portrait|portraits|picture of|image of|screenshot|chart|graph|map|diagram|badge|seal|rating)\b/i.test(alt)) return false;
+    // A logotype is allowed to be a picture (1.4.5), and a JPEG is almost always a photograph, not drawn words:
+    // the W3C demo's "toplogo.png" and its photo of a person were flagged.
+    const file = (image.getAttribute("src") ?? "").split(/[?#]/)[0].split("/").pop() ?? "";
+    if (/logo|brand/i.test(file) || /\.jpe?g$/i.test(file)) return false;
     // 1.4.5.a: words in a picture are fine when the same words are on the page as real text.
     if (squash(alt).length > 3 && squash(document.body.innerText).includes(squash(alt))) return false;
     // A description of a scene (a news photo) is not the text of the picture: long, or describing people and places.

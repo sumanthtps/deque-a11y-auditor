@@ -143,6 +143,11 @@ try {
     document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<table id="enrolment"><tr><${cell}></${cell}><${cell}>Last year</${cell}><${cell}>This year</${cell}></tr>
       <tr><${cell}>Undergraduate</${cell}><td>1481</td><td>1500</td></tr><tr><${cell}>Graduate</${cell}><td>310</td><td>350</td></tr><tr><${cell}>Total</${cell}><td>1791</td><td>1850</td></tr></table>`);
   }, true), [], "The same table with th cells is fine");
+  // A logotype and a photograph are not images of text to replace (W3C demo: toplogo.png, a portrait JPEG).
+  assert.deepEqual(await scan("?good", () => {
+    document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<h2><img alt="Citylights: your access to the city" width="300" height="40" src="/img/toplogo.png"></h2>
+      <h2><a href="/people/clara"><img alt="Clara Frost, violinist" width="120" height="90" src="/img/clara-portrait.jpg"></a></h2>`);
+  }), [], "A logo file and a JPEG photo are not reported as images of text");
   const changing = await scan("?good", () => {
     const link = document.querySelector<HTMLElement>("main a")!;
     link.innerHTML = '<img alt="icecream.jpg" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">';

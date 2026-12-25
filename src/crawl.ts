@@ -39,7 +39,10 @@ export function nearness(start: string, address: string) {
   const below = from.endsWith("/") ? from : `${from}/`;
   if (to.startsWith(below) && to !== from) return 0;
   const folder = from.replace(/[^/]*$/, "");
-  return folder.length > 1 && to.startsWith(folder) ? 1 : 2;
+  if (folder.length <= 1 || !to.startsWith(folder)) return 3;
+  // A page beside the start page comes before one in a folder below it: on the W3C before-and-after demo, the
+  // demo's own pages sit beside home.html, and the report and annotated copies sit in folders below.
+  return to.slice(folder.length).includes("/") ? 2 : 1;
 }
 
 export const isUnsafeLink = (address: string, text: string) => unsafe.test(new URL(address).pathname + new URL(address).search) || unsafe.test(text);

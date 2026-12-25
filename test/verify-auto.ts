@@ -21,8 +21,8 @@ assert.notEqual(sectionOf(`${site}/about`), sectionOf(`${site}/pricing`));
 for (const [path, text] of [["/logout", "x"], ["/account/sign-out", "x"], ["/items?delete=1", "x"], ["/x", "Log out"], ["/x", "Sign off"], ["/sign%20out", "x"], ["/x", "Switch account"]]) assert.ok(isUnsafeLink(site + path, text), path);
 assert.ok(!isUnsafeLink(`${site}/blogouters`, "Blog outers"));
 // Pages near the start page are tested before the logo and home links that every page has.
-assert.deepEqual([`${site}/demo/before/news.html`, `${site}/`, `${site}/demo/after/home.html`].map((address) => nearness(`${site}/demo/before/home.html`, address)), [1, 2, 2]);
-assert.deepEqual([`${site}/news/articles/1`, `${site}/sport`].map((address) => nearness(`${site}/news`, address)), [0, 2]);
+assert.deepEqual([`${site}/demo/before/news.html`, `${site}/demo/before/reports/home.html`, `${site}/`, `${site}/demo/after/home.html`].map((address) => nearness(`${site}/demo/before/home.html`, address)), [1, 2, 3, 3]);
+assert.deepEqual([`${site}/news/articles/1`, `${site}/sport`].map((address) => nearness(`${site}/news`, address)), [0, 3]);
 assert.deepEqual(describeChange("Tab order", ["A", "B"], ["A", "B"]), []);
 assert.match(describeChange("Tab order", ["A", "B"], ["B", "A"])[0], /different order.*Position 1 was "A" and is now "B"/);
 assert.match(describeChange("Tab order", ["A", "B"], ["A", "C"])[0], /Added: "C"\. Missing: "B"/);
