@@ -23,6 +23,7 @@
     <a id="help" href="/help">Shortcuts</a>
     <div id="mask" class="mask" hidden></div>
     <div id="dialog" class="panel" hidden><p>Keyboard shortcuts</p><button>x</button></div>
+    <select id="jump" onchange="location.href = this.value"><option value="/">Quick menu</option><option value="/arrays">Arrays</option><option value="/graphs">Graphs</option></select>
     <form id="form" action="/submit" method="post"><div>Name: <input name="name"></div><div>Please enter your town <input name="town"></div><div id="error"></div><button id="go">Submit</button></form>
   </template>
   <template id="good">
@@ -36,6 +37,7 @@
       <table><tr><th><abbr title="Computer Science">CS</abbr></th><th><abbr title="English">Eng</abbr></th><th><abbr title="Physics">Phy</abbr></th></tr><tr><td>1</td><td>2</td><td>3</td></tr></table>
       <button id="help">Shortcuts</button>
       <dialog id="dialog" aria-label="Keyboard shortcuts"><p>Keyboard shortcuts</p><button>Close</button></dialog>
+      <label>Topic <select id="jump"><option value="/arrays">Arrays</option><option value="/graphs">Graphs</option></select></label>
       <form id="form" action="/submit" method="post"><label>Name <input id="name" name="name"></label><div id="error" role="alert"></div><button id="go">Submit</button></form>
     </main>
   </template>

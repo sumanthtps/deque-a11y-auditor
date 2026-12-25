@@ -25,6 +25,8 @@ export interface KeyboardStop {
   looksDisabled: "announced" | "silent" | null;
   rtl: boolean;
   box: Box;
+  // The element took focus and its own script took focus away again at once (onfocus="blur()").
+  thrown?: boolean;
 }
 
 // Focus came back to a stop already seen.
@@ -78,12 +80,28 @@ function install() {
   // Read as form controls, since the checks below look at type, labels, href, name, and form where they exist.
   type Control = HTMLInputElement & { href?: string };
   const stops: Control[] = [];
+  // The last element that took focus, so a page that takes focus away at once can be told from the end of the page.
+  let lastIn: Control | null = null;
+  document.addEventListener("focus", (event) => { lastIn = (event.composedPath()[0] as Control | undefined) ?? null; }, true);
   window.__keyboard = {
     stops, look, textOf,
     async stop(selector: string): Promise<KeyboardStop | SeenStop | null> {
       let element = document.activeElement as Control | null;
       while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement as Control;
-      if (!element || element === document.body || element === document.documentElement) return null;
+      if (!element || element === document.body || element === document.documentElement) {
+        // Focus is on nothing, but Tab did move it to a control first: that control's own script took it away.
+        const lost = lastIn;
+        lastIn = null;
+        if (!lost || !lost.isConnected || lost === document.body || stops.includes(lost) || !lost.matches?.(selector)) return null;
+        stops.push(lost);
+        const rect = lost.getBoundingClientRect();
+        return {
+          index: stops.length - 1, text: textOf(lost), kind: lost.getAttribute("role") || (lost.localName === "a" ? "link" : lost.type || lost.localName), look: look(lost),
+          hidden: false, offscreen: false, covered: false, pinned: false, frame: false, static: false, field: false, looksDisabled: null, rtl: false, thrown: true,
+          box: { left: rect.left + scrollX, top: rect.top + scrollY, right: rect.right + scrollX, bottom: rect.bottom + scrollY },
+        };
+      }
+      lastIn = null;
       const known = stops.indexOf(element);
       if (known >= 0) return { index: known, seen: true, frame: inner(element) };
       const box = () => element!.getBoundingClientRect();
@@ -329,6 +347,7 @@ export async function keyboardPass(page: Page, { limit = 400 } = {}) {
     const found = stops.filter(matches);
     if (found.length) await add(rule, found.map(({ index }) => index), summary(found, found.slice(0, 4).map(({ text }) => `"${text || "unnamed"}"`).join(", ")), options);
   };
+  await each("kb-focus-thrown", (stop) => stop.thrown, (found, names) => `${names} ${found.length === 1 ? "takes" : "take"} focus and ${found.length === 1 ? "its" : "their"} own script removes it at once, so nothing on screen shows where focus is.`);
   await each("kb-focus-hidden", (stop) => stop.hidden, (found, names) => `${found.length} stop${found.length === 1 ? " is" : "s are"} invisible while focused: ${names}.`);
   await each("kb-focus-covered", (stop) => stop.offscreen || stop.covered, (found, names) => `${names} received focus but ${found.some((stop) => stop.covered) ? `was fully covered by fixed content${found.find((stop) => stop.coveredBy)?.coveredBy ? ` (${found.find((stop) => stop.coveredBy)!.coveredBy})` : ""}` : "stayed outside the visible area"}.`);
   await each("kb-disabled-stop", (stop) => stop.looksDisabled === "silent", (_found, names) => `${names} looks disabled and takes focus, but is not announced as disabled.`);
@@ -337,7 +356,7 @@ export async function keyboardPass(page: Page, { limit = 400 } = {}) {
 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const rest = await page.evaluate(() => window.__keyboard.looks());
-  const plain = stops.filter((stop) => !stop.frame && !stop.hidden && !stop.offscreen && !stop.covered && rest[stop.index] === stop.look).slice(0, 25);
+  const plain = stops.filter((stop) => !stop.thrown && !stop.frame && !stop.hidden && !stop.offscreen && !stop.covered && rest[stop.index] === stop.look).slice(0, 25);
   const silent: KeyboardStop[] = [];
   for (const stop of plain) if (!await changesOnFocus(page, stop.index).catch(() => true)) silent.push(stop);
   for (const [field, result] of [[false, undefined], [true, "needs-review"]] as const) {
@@ -350,7 +369,7 @@ export async function keyboardPass(page: Page, { limit = 400 } = {}) {
   // Windows high contrast (forced colors) removes box shadows and background colors, so a focus style
   // made only of those disappears. Look again at controls that do show focus normally.
   // Every visible stop that shows focus counts, also one whose style changed on focus (which "plain" leaves out).
-  const shown = stops.filter((stop) => !stop.frame && !stop.hidden && !stop.offscreen && !stop.covered && !silent.includes(stop)).slice(0, 12);
+  const shown = stops.filter((stop) => !stop.thrown && !stop.frame && !stop.hidden && !stop.offscreen && !stop.covered && !silent.includes(stop)).slice(0, 12);
   if (shown.length) {
     await page.emulateMedia({ forcedColors: "active" });
     try {

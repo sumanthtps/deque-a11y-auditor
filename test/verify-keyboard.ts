@@ -28,7 +28,7 @@ const browser = await chromium.launch();
 try {
   const [bad, good, still] = await Promise.all([discover("bad", "", "--interact"), discover("good", "?good", "--interact"), discover("still", "")]);
   const found = (run: Run) => [...new Set(keyboard(run).map(({ id }) => id))].sort();
-  const passive = ["kb-disabled-stop", "kb-focus-hidden", "kb-focus-order", "kb-no-indicator", "kb-no-key-handler", "kb-not-reachable", "kb-shortcut", "kb-static-stop"];
+  const passive = ["kb-disabled-stop", "kb-focus-hidden", "kb-focus-order", "kb-focus-thrown", "kb-no-indicator", "kb-no-key-handler", "kb-not-reachable", "kb-shortcut", "kb-static-stop"];
   // Seeded on the practice site, which npm run selftest checks.
   const practiceSite = ["kb-reflow-order", "kb-skip-link", "kb-no-indicator-forced-colors", "kb-tooltip-focus", "kb-sr-shortcut"];
   const active = ["kb-character-shortcut", "kb-escape", "kb-first-focus", "kb-focus-escapes", "kb-focus-lost", "kb-focus-return", "kb-hover-only"];
@@ -38,6 +38,7 @@ try {
   const reach = keyboard(bad).filter(({ id }) => id === "kb-not-reachable");
   assert.deepEqual(reach.map(({ result, selector }) => [result, selector]).sort(), [["fail", '["#unfocusable"]'], ["needs-review", '["#removed"]']]);
   assert.equal(keyboard(bad).find(({ id }) => id === "kb-no-indicator")!.selector, '["#plain"]');
+  assert.equal(keyboard(bad).find(({ id }) => id === "kb-focus-thrown")!.selector, '["#thrown"]', "A link that blurs itself on focus is a focus failure, not the end of the page");
 
   const visit = async (query: string) => {
     const page = await browser.newPage();
