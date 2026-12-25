@@ -10,7 +10,7 @@ permissions:
 jobs:
   linux-defaults:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,8 +20,10 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      # Default settings: up to 20 pages a site, controls pressed, no screen reader on Linux.
-      - run: node real-sites/run.ts linux-defaults 25
+      # Same page counts as the reader runs: 4 pages a site, controls pressed, no screen reader on Linux.
+      - run: node real-sites/run.ts linux 25 --max-pages 4
+      - if: always()
+        run: node real-sites/digest.ts results/real-sites/linux
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -33,9 +35,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025]
+        os: [macos-15-intel, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 170
+    timeout-minutes: 280
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,7 +53,10 @@ jobs:
       - if: runner.os == 'Windows'
         run: npx guidepup install nvda
       # Fewer pages so the reader part fits: 4 pages scanned, 2 read by the reader.
-      - run: node real-sites/run.ts ${{ runner.os == 'macOS' && 'voiceover' || 'nvda' }} 22 --max-pages 4 --read-pages 2
+      - run: node real-sites/run.ts ${{ runner.os == 'macOS' && 'voiceover' || 'nvda' }} 35 --max-pages 4 --read-pages 2
+      - if: always()
+        shell: bash
+        run: node real-sites/digest.ts results/real-sites/${{ runner.os == 'macOS' && 'voiceover' || 'nvda' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
