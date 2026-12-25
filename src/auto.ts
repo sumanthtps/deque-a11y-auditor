@@ -10,6 +10,8 @@ import { addSiteFindings, siteFindings } from "./site-checks.ts";
 import { evidenceMode, redactEvidence } from "./evidence.ts";
 export { evidenceMode };
 import { codeOf, messageOf, readJson, targetUrl, writeJson } from "./files.ts";
+import { writeResults } from "./results.ts";
+import { loadAppContext } from "./app-context.ts";
 import { roles, sessionForRole } from "./sign-in.ts";
 import { readThrough } from "./reading-order.ts";
 import { repeatMode } from "./heard-tab.ts";
@@ -231,6 +233,9 @@ async function main() {
   if (positionals.length > 1) throw new Error(`Give one page to start from, not ${positionals.length}: ${positionals.join(" ")}`);
   values.url ??= positionals[0];
   applyEnvOptions(values);
+  // A context file with a mistake stops the run here, before any page is opened.
+  const appContext = loadAppContext();
+  if (appContext) console.log(`App context: ${appContext.app}. Pages and controls it says to skip are left alone.`);
   const waivers = await loadWaivers(values.waivers ?? "a11y-waivers.json");
   const explore = exploreOptions(values);
   const aiJudgment = values["ai-judgment"] ? await judgmentModels() : null;
@@ -432,6 +437,7 @@ async function main() {
     media: { video: videoSettings().mode, screenshots: screenshotSetting() },
     meta: [new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC", session ? `signed in as the ${role}` : "signed out", plural(found.pages.length, "page"), listen && !readerProblem ? `read by ${readerName}` : "no screen reader", `${evidence} evidence`].join(" · "),
   });
+  await writeResults(join(folder, "results.json"), entries, { kind: "auto", title, site: restricted ? null : url.origin, role, notes, files: { report: "index.html", details: "details.html", workbook: "violations.xlsx" } });
   // Saved last, so an interrupted run does not replace the earlier record.
   await writeJson(observedFile, observed);
   const total = (name: "failed" | "review" | "added" | "gone") => pages.reduce((sum, page) => sum + (page[name] ?? 0), 0);

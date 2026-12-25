@@ -1,0 +1,822 @@
+{
+  "$id": "https://github.com/sumanthtps/deque-a11y-auditor/blob/main/docs/results.schema.json",
+  "title": "deque-a11y-auditor results",
+  "description": "One audit run, written for AI agents and programs first. Every run writes it as results.json beside its report.",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "deque-a11y-auditor/results"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "generatedAt": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "run": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "What wrote the file: auto, audit, discover, reading-order, agent-session or suite."
+        },
+        "title": {
+          "type": "string"
+        },
+        "site": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "screenReaders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "readerSetup": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "os": {
+                  "type": "string"
+                },
+                "reader": {
+                  "type": "string"
+                },
+                "readerVersion": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "os",
+                "reader",
+                "readerVersion"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "evidenceMode": {
+          "description": "masked (typed values hidden), restricted or private (page names and text replaced).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "appContext": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "app": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "app",
+                "file"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The app context file the run read, if any (see get_app_context)."
+        },
+        "startedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finishedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "title",
+        "site",
+        "role",
+        "screenReaders",
+        "readerSetup",
+        "evidenceMode",
+        "appContext",
+        "startedAt",
+        "finishedAt"
+      ],
+      "additionalProperties": false
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "string",
+          "description": "pass, fail or blocked for the whole run."
+        },
+        "issues": {
+          "type": "number"
+        },
+        "places": {
+          "type": "number"
+        },
+        "byResult": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "bySeverity": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "pages": {
+          "type": "number"
+        },
+        "needsPerson": {
+          "type": "number"
+        },
+        "sentence": {
+          "type": "string",
+          "description": "One line an agent can read out."
+        }
+      },
+      "required": [
+        "result",
+        "issues",
+        "places",
+        "byResult",
+        "bySeverity",
+        "pages",
+        "needsPerson",
+        "sentence"
+      ],
+      "additionalProperties": false
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "purpose": {
+            "description": "What the page is for, from the app context.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reader": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "coverage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "target",
+          "purpose",
+          "reader",
+          "result",
+          "errors",
+          "coverage",
+          "evidence"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "issues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The rule id, such as label, color-contrast, sr-tab-silent or kb-skip-link. explain_rule takes it."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "helpUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkpoint": {
+            "description": "The Deque checkpoint, such as 4.1.2.a.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "fail",
+                  "needs-review",
+                  "advisory",
+                  "waived"
+                ]
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "fail: must fix. needs-review: a person decides. advisory: best practice. Agent notes are never fail."
+          },
+          "severity": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": "number",
+            "description": "Places, counting each element of a grouped finding."
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "foundBy": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fix": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "verify": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "How a person checks the fix by hand."
+          },
+          "suggestedFix": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "explanation": {
+                    "type": "string"
+                  },
+                  "before": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "after": {
+                    "type": "string"
+                  },
+                  "verified": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "explanation",
+                  "before",
+                  "after",
+                  "verified"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "page": {
+                  "type": "string",
+                  "description": "The page or journey the place is on."
+                },
+                "pages": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Every page the same element was found on, such as a shared header."
+                },
+                "element": {
+                  "description": "The element as a tester would point to it: its role, its name, and the row, column or heading it sits under.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "selector": {
+                  "description": "A CSS selector for the element, or a JSON list of selectors through frames.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "result": {
+                  "type": "string"
+                },
+                "foundBy": {
+                  "description": "The check that found it: axe-core, Page scan, Keyboard check, VoiceOver at a Tab stop, NVDA after a press, Agent, and so on.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "summary": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "heard": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What the screen reader said at this element, when one listened."
+                },
+                "screenshot": {
+                  "description": "The step's screenshot, relative to the folder that holds results.json.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "elementScreenshot": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "step": {
+                  "description": "The step in the run's steps list, when the place has one.",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "states": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Page states the element was found in, such as \"after pressing Filters\"."
+                },
+                "alsoFoundBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "foundBy": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "result": {
+                        "type": "string"
+                      },
+                      "summary": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "foundBy",
+                      "result",
+                      "summary"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Other checks that found the same element for the same checkpoint."
+                }
+              },
+              "required": [
+                "page",
+                "pages",
+                "element",
+                "selector",
+                "result",
+                "foundBy",
+                "summary",
+                "heard",
+                "screenshot",
+                "elementScreenshot",
+                "step",
+                "states",
+                "alsoFoundBy"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "helpUrl",
+          "checkpoint",
+          "result",
+          "severity",
+          "count",
+          "pages",
+          "foundBy",
+          "fix",
+          "verify",
+          "suggestedFix",
+          "places"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string",
+            "description": "Selector of the control."
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "heardAt": {
+            "type": "string",
+            "enum": [
+              "tab-stop",
+              "press",
+              "read-through",
+              "step",
+              "agent"
+            ]
+          },
+          "key": {
+            "description": "The key that brought the reader here, when one did.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "speech": {
+            "type": "string",
+            "description": "Everything the screen reader said, with VoiceOver's usage hints taken out."
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verdict": {
+            "description": "For a press that checked a scan finding: announced (the finding was dropped) or silent (confirmed).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "page",
+          "target",
+          "role",
+          "name",
+          "heardAt",
+          "key",
+          "speech",
+          "outcome",
+          "verdict"
+        ],
+        "additionalProperties": false
+      },
+      "description": "What the screen reader said at each control it reached: at Tab stops, after presses, and at agent steps."
+    },
+    "readingOrder": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string"
+          },
+          "reader": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "jump": {
+                  "type": "boolean",
+                  "description": "The reader went back up the screen here."
+                }
+              },
+              "required": [
+                "index",
+                "text",
+                "jump"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "page",
+          "reader",
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string"
+          },
+          "number": {
+            "type": "number"
+          },
+          "key": {
+            "type": "string",
+            "description": "What happened at this step: a key, Activate, Focus, Scan, a finding's name, and so on."
+          },
+          "result": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "element": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "heard": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "screenshot": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "page",
+          "number",
+          "key",
+          "result",
+          "element",
+          "heard",
+          "screenshot",
+          "at"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Every step of every run, in order, with what was heard and its screenshot."
+    },
+    "needsPerson": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string"
+          },
+          "page": {
+            "type": "string"
+          },
+          "element": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "question": {
+            "type": "string"
+          },
+          "answer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "issue",
+          "page",
+          "element",
+          "question",
+          "answer"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Guided yes or no checks only a person can answer."
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "files": {
+      "type": "object",
+      "properties": {
+        "report": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "details": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "workbook": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "video": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "report",
+        "details",
+        "workbook",
+        "evidence",
+        "video"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "generatedAt",
+    "tool",
+    "run",
+    "summary",
+    "pages",
+    "issues",
+    "components",
+    "readingOrder",
+    "steps",
+    "needsPerson",
+    "notes",
+    "files"
+  ],
+  "additionalProperties": false
+}

@@ -16,5 +16,6 @@ docs/private/
 .cache/
 .mcp-test-*/
 .mcp-auth-*/
+.agent-test-*/
 *.tgz
 dist/

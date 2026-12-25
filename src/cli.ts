@@ -21,6 +21,7 @@ export const commands: Record<string, { script: string; summary: string }> = {
   suite: { script: "suite", summary: "Run every case in a suite file and merge the reports." },
   discover: { script: "discover", summary: "Scan one page with no test case: axe, keyboard, focus, speech rules." },
   auto: { script: "auto", summary: "Crawl a site and scan each page it finds." },
+  agent: { script: "agent", summary: "Let an agent run the audit: it explores a page with the screen reader on, presses and listens, and saves results.json." },
   "reading-order": { script: "reading-order", summary: "Read a page start to end with VoiceOver or NVDA and check the order." },
   selftest: { script: "selftest", summary: "Scan the practice site, where every page has a planted bug, and grade the result." },
   report: { script: "report", summary: "Rebuild the HTML report from saved JSON evidence." },

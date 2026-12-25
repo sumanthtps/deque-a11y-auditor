@@ -1,12 +1,13 @@
 import "./env.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs, promisify } from "node:util";
 import { chromium, firefox, webkit } from "playwright";
 import { auditResult, checkpoints, containsPhrase, defaultCoverage, matchesControlSpeech, planSchema, summarize } from "./checkpoints.ts";
 import { readJson, supportedUrl, targetUrl, writeJson } from "./files.ts";
+import { writeResults } from "./results.ts";
 import { roleWindows } from "./roles.ts";
 import { candidateEntry, sessionForRole, signInSettings } from "./sign-in.ts";
 import { createReader, readerSetup } from "./screen-readers.ts";
@@ -821,6 +822,7 @@ export async function runAudit(values: AuditOptions, sharedSession?: AuditSessio
   const entries = [{ run: evidence, source: reportPath }];
   await writeViolations(workbookPath, entries);
   await writeHtmlReport(htmlPath, entries, "Accessibility audit", { workbook: workbookPath, redact: values["redact-screenshots"] });
+  await writeResults(reportPath.replace(/\.json$/i, "") + ".results.json", entries, { kind: "audit", title: report.case ?? "Accessibility audit", files: { report: basename(htmlPath), workbook: basename(workbookPath) } });
   console.log(`${report.result}: ${htmlPath}`);
   console.log(`JSON evidence: ${reportPath}`);
   console.log(`Excel violations: ${workbookPath}`);

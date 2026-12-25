@@ -1,3 +1,4 @@
+import { skippedPage } from "./app-context.ts";
 import { acceptCookies } from "./consent.ts";
 import { waitForQuietDom } from "./speech-scan.ts";
 import type { BrowserContext } from "playwright";
@@ -114,6 +115,7 @@ export async function findPages(context: BrowserContext, { url, limit, perSectio
         if (!next || known.has(next) || files.test(new URL(next).pathname)) continue;
         known.add(next);
         if (isUnsafeLink(next, text)) untested.push({ url: next, reason: "The link could sign out, change data, or download" });
+        else if (skippedPage(next)) untested.push({ url: next, reason: "The app context says to skip it" });
         else queue.push(next);
         rank.set(next, nearness(first, next) * 2 + (chrome ? 1 : 0));
       }
