@@ -3,6 +3,7 @@ import { acceptCookies, grantPermissions } from "./consent.ts";
 import { advertSelector, waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
 import type { Browser, BrowserContextOptions, ElementHandle, Page } from "playwright";
 import type { PageFinding } from "./discover.ts";
+import { openPage } from "./navigate.ts";
 
 // Records one finding: its rule, the element it is about, and a summary.
 type Report = (rule: string, element: ElementHandle | null, summary: string, options?: Partial<PageFinding>) => Promise<unknown>;
@@ -559,7 +560,7 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
     await watchStatusMessages(page);
     const open = async () => {
       armed = false;
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
+      await openPage(page, url);
       // The choice is remembered, so later visits need only a quick look.
       if (!keepCookies) await acceptCookies(page, firstVisit ? {} : { limit: 0 });
       firstVisit = false;

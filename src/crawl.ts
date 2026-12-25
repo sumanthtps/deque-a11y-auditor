@@ -2,6 +2,7 @@ import { acceptCookies } from "./consent.ts";
 import { waitForQuietDom } from "./speech-scan.ts";
 import type { BrowserContext } from "playwright";
 import { messageOf } from "./files.ts";
+import { openPage } from "./navigate.ts";
 
 // Following these could sign out, change data, or start a download.
 const unsafe = /(?:^|[^a-z])(?:(?:log|sign)(?:[\s_-]|%20)?(?:out|off)|delete|remove|destroy|unsubscribe|cancel|deactivate|revoke|reset|download|export|impersonate|switch(?:[\s_-]|%20)?account)(?:[^a-z]|$)/i;
@@ -63,8 +64,11 @@ export interface FindOptions {
 }
 
 export async function findPages(context: BrowserContext, { url, limit, perSection, ready, keepCookies }: FindOptions) {
-  const first = pageAddress(url, new URL(url).origin);
+  let first = pageAddress(url, new URL(url).origin);
   if (!first) throw new Error(`${url} is not an http or https address.`);
+  // Where the start page sent the scan when it moved to another site, as www.washington.edu/accesscomputing/AU
+  // moves to projects.accesscomputing.uw.edu.
+  let movedTo: string | undefined;
   const queue = [first];
   const known = new Set(queue);
   // How near each found address is to the start page, and whether its link was in the page's content (lower first).
@@ -87,15 +91,24 @@ export async function findPages(context: BrowserContext, { url, limit, perSectio
       }
       let links: { href: string; text: string; chrome?: boolean }[];
       try {
-        const response = await page.goto(address, { waitUntil: "domcontentloaded", timeout: 20000 });
+        const response = await openPage(page, address);
         if (response && response.status() >= 400) throw new Error(`HTTP ${response.status()}`);
         if (response && !/html/i.test(response.headers()["content-type"] ?? "html")) throw new Error("Not a web page");
         if (!keepCookies) await acceptCookies(page, { limit: pages.length ? 0 : 2500 });
         if (ready) await page.locator(ready).first().waitFor({ state: "visible", timeout: 15000 });
         await waitForQuietDom(page, { quiet: 400, limit: 4000 });
-        const reached = pageAddress(page.url(), new URL(first).origin);
+        let reached = pageAddress(page.url(), new URL(first).origin);
+        // The start page itself may move to another site. With no ready selector there is no sign-in to protect,
+        // so the scan follows it and tests that site instead.
+        if (!reached && !pages.length && address === first && !ready) {
+          reached = pageAddress(page.url(), new URL(page.url()).origin);
+          if (reached) {
+            first = movedTo = reached;
+            rank.set(reached, 0);
+          }
+        }
         if (!reached) throw new Error("Leads to another site");
-        if (reached !== address && known.has(reached)) throw new Error("Leads to a page that is already listed");
+        if (reached !== address && reached !== movedTo && known.has(reached)) throw new Error("Leads to a page that is already listed");
         known.add(reached);
         // An SVG link's href is an object whose baseVal holds the address.
         links = await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].filter((link) => !link.hasAttribute("download"))
@@ -108,7 +121,7 @@ export async function findPages(context: BrowserContext, { url, limit, perSectio
         continue;
       }
       sections.set(section, (sections.get(section) ?? 0) + 1);
-      pages.push({ url: address, title: await page.title() });
+      pages.push({ url: !pages.length && movedTo ? movedTo : address, title: await page.title() });
       for (const { href, text, chrome } of links) {
         const next = pageAddress(href, new URL(first).origin);
         if (!next || known.has(next) || files.test(new URL(next).pathname)) continue;
@@ -125,5 +138,5 @@ export async function findPages(context: BrowserContext, { url, limit, perSectio
   } finally {
     await page.close();
   }
-  return { pages, untested };
+  return { pages, untested, movedTo };
 }

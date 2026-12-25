@@ -18,6 +18,7 @@ import { finishClip, finishVideo, startClip, startVideo, videoSettings } from ".
 import { screenshotSetting, takeRunShot } from "./run-media.ts";
 import { evidenceMode, redactEvidence } from "./evidence.ts";
 import { messageOf, readJson, targetUrl, writeJson } from "./files.ts";
+import { openPage } from "./navigate.ts";
 import { sessionForRole } from "./sign-in.ts";
 import { keyboardMarkup, keyboardPass, reflowPass, skipLinkCheck, startAtTop } from "./keyboard.ts";
 import { quickNavFindings, quickNavLists } from "./quick-nav.ts";
@@ -377,12 +378,7 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
   try {
     video?.phase("Opening the page");
     await watchStatusMessages(page);
-    // A busy site often answers the second time (IKEA timed out on 2 of 4 pages), so a load that ran out of time
-    // is tried once more, with longer to wait.
-    const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 20000 }).catch(async (error: unknown) => {
-      if (!/Timeout \d+ms exceeded/.test(messageOf(error))) throw error;
-      return page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 45000 });
-    });
+    const response = await openPage(page, url.href);
     if (response && response.status() >= 400) {
       throw new Error(`The target returned HTTP ${response.status()}. The application state was unavailable to automation.`);
     }
@@ -448,7 +444,7 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
         review(run).push({ id: "keyboard-check", count: 1, help: pass.end === "page-changed" ? `Moving focus past "${pass.moved}" loaded another page, so the rest was not checked.` : "Tab did not reach the end of the page, so missed controls are not reported." });
       }
       if (pass.end === "page-changed") {
-        await page.goto(url.href, { waitUntil: "load", timeout: 20000 });
+        await openPage(page, url.href, "load");
       }
       await startAtTop(page);
     }

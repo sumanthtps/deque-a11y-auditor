@@ -6,7 +6,8 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describeChange } from "../src/auto.ts";
-import { isUnsafeLink, nearness, pageAddress, sectionOf } from "../src/crawl.ts";
+import { chromium } from "playwright";
+import { findPages, isUnsafeLink, nearness, pageAddress, sectionOf } from "../src/crawl.ts";
 import { readJson, writeJson } from "../src/files.ts";
 import type { Check, Run } from "../src/types.ts";
 import { portOf } from "./helpers.ts";
@@ -25,6 +26,28 @@ assert.deepEqual([`${site}/news/articles/1`, `${site}/sport`].map((address) => n
 assert.deepEqual(describeChange("Tab order", ["A", "B"], ["A", "B"]), []);
 assert.match(describeChange("Tab order", ["A", "B"], ["B", "A"])[0], /different order.*Position 1 was "A" and is now "B"/);
 assert.match(describeChange("Tab order", ["A", "B"], ["A", "C"])[0], /Added: "C"\. Missing: "B"/);
+
+// A start page that moves to another site is followed, as www.washington.edu/accesscomputing/AU moves to
+// projects.accesscomputing.uw.edu. Here localhost moves to 127.0.0.1, which is another origin.
+{
+  const moving = createServer((request, response) => {
+    if (request.headers.host?.startsWith("localhost")) return response.writeHead(302, { location: `http://127.0.0.1:${portOf(moving)}/au/before.html` }).end();
+    response.writeHead(200, { "content-type": "text/html" }).end('<!doctype html><html lang="en"><title>AU</title><main><a href="/au/after.html">After</a></main></html>');
+  });
+  await once(moving.listen(0, "127.0.0.1"), "listening");
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext();
+    const moved = await findPages(context, { url: `http://localhost:${portOf(moving)}/AU/before.html`, limit: 2, perSection: 4 });
+    assert.equal(moved.movedTo, `http://127.0.0.1:${portOf(moving)}/au/before.html`);
+    assert.deepEqual(moved.pages.map(({ url }) => new URL(url).pathname), ["/au/before.html", "/au/after.html"], "The scan tests the site the start page moved to");
+    const guarded = await findPages(context, { url: `http://localhost:${portOf(moving)}/AU/before.html`, limit: 2, perSection: 4, ready: "main" }).catch((error: Error) => error.message);
+    assert.match(String(guarded), /another site/, "With a ready selector, as for a signed-in scan, a move to another site is not followed");
+  } finally {
+    await browser.close();
+    moving.close();
+  }
+}
 
 let version = 1;
 const requests: string[] = [];
