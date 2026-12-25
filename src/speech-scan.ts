@@ -436,7 +436,11 @@ function collect() {
     const style = getComputedStyle(element);
     const size = parseFloat(style.fontSize);
     const value = shown(element);
-    return value.length > 2 && value.length <= 80 && !/[.,:;]$/.test(value) && /\p{L}/u.test(value)
+    // A heading names what follows it in a few words. A sentence in larger type (a lead paragraph, a promotion)
+    // is not one, so a paragraph of more than eight words is left out.
+    const words = value.split(/\s+/).filter((word: string) => /\p{L}/u.test(word)).length;
+    if (element.localName === "p" && words > 8) return false;
+    return value.length > 2 && value.length <= 80 && !/[.,:;!?]$/.test(value) && /\p{L}/u.test(value)
       && ((size >= bodySize && [...element.classList].some((token) => /(?:^|[-_])(?:heading|title)$/i.test(token)))
         || size >= bodySize * 1.2 || (size >= bodySize * 1.1 && Number(style.fontWeight) >= 600));
   });
@@ -608,8 +612,10 @@ function collect() {
   const relations: { group: HTMLElement[]; sides: boolean }[] = [];
   for (const parent of all("body, body *")) {
     if (parent.children.length < 3 || parent.closest<HTMLElement>("svg,table,select,pre,code") || relations.length >= 5) continue;
+    // Only blocks can be indented as replies; italic or code words inside a sentence wrap from line to line.
     const items = [...parent.children].filter((element): element is HTMLElement => element instanceof HTMLElement && onScreen(element) && exposed(element)
-      && squash(shown(element)).length > 2 && !element.matches(`${controls},${headings}`) && !["fixed", "absolute", "sticky"].includes(getComputedStyle(element).position));
+      && squash(shown(element)).length > 2 && !element.matches(`${controls},${headings}`) && !["fixed", "absolute", "sticky"].includes(getComputedStyle(element).position)
+      && !getComputedStyle(element).display.startsWith("inline"));
     for (const group of groupBy(items, (element: HTMLElement) => element.localName).values()) {
       if (group.length < 3) continue;
       const boxes = group.map((element) => element.getBoundingClientRect());
@@ -636,7 +642,11 @@ function collect() {
   const textImages = all("img[alt]:not([alt=''])").filter((image) => {
     if (!exposed(image) || !onScreen(image)) return false;
     const alt = nameOf(image);
-    if (/\b(?:logo|brand|icon|avatar|photo|photograph|portrait|picture of|image of|screenshot|chart|graph|map|diagram)\b/i.test(alt)) return false;
+    if (/\b(?:logo|brand|icon|avatar|photo|photograph|portrait|portraits|picture of|image of|screenshot|chart|graph|map|diagram|badge|seal|rating)\b/i.test(alt)) return false;
+    // 1.4.5.a: words in a picture are fine when the same words are on the page as real text.
+    if (squash(alt).length > 3 && squash(document.body.innerText).includes(squash(alt))) return false;
+    // A description of a scene (a news photo) is not the text of the picture: long, or describing people and places.
+    if (alt.split(/\s+/).length > 10 || /\b(?:shows?|showing|seen|wearing|stand(?:s|ing)?|sits?|sitting|holds?|holding|walking|crowds?|people|man|woman|men|women|children)\b/i.test(alt)) return false;
     // Words separated by spaces, so a file name such as "icecream.jpg" (sr-placeholder-alt) counts as one.
     const wordCount = alt.split(/\s+/).filter((word: string) => /\p{L}/u.test(word)).length;
     const holder = image.closest<HTMLElement>(`${headings},a[href],button,label,[role=button],[role=link]`);
