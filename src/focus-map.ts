@@ -130,6 +130,34 @@ export function drawFocusMap(image: Image, points: MapPoint[]) {
   return image;
 }
 
+// The reading order map: each item the screen reader read framed and numbered in the order it was read. No arrows,
+// because a page has hundreds of items; a red frame and number mark an item read after one below or after it.
+export function drawReadingMap(image: Image, points: MapPoint[]) {
+  const shown = points.filter((point): point is MapPoint & { box: Box } => Boolean(point.box));
+  for (const point of shown) {
+    const { left, top, right, bottom } = point.box;
+    strokeRect(image, { x: Math.round(left) - 2, y: Math.round(top) - 2, width: Math.round(right - left) + 4, height: Math.round(bottom - top) + 4 }, point.jump ? mapColors.jump : mapColors.frame, 2);
+  }
+  // Numbers never cover each other: each goes in the first free spot above the box, then along its top edge.
+  const scale = 3;
+  const taken: Rect[] = [];
+  const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  for (const point of shown) {
+    const width = String(point.number).length * 4 * scale + scale * 2;
+    const height = 9 * scale;
+    const { left, top, right } = point.box;
+    const spots: Rect[] = [];
+    for (let step = 0; step < 8; step++) spots.push({ x: left - 2 + step * (width + 2), y: top - height - 2, width, height });
+    for (let step = 0; step < 8; step++) spots.push({ x: left + step * (width + 2), y: top, width, height });
+    spots.push({ x: right - width, y: top - height - 2, width, height });
+    const fits = (spot: Rect) => spot.x >= 0 && spot.y >= 0 && spot.x + spot.width <= image.width && !taken.some((other) => overlaps(spot, other));
+    const spot = spots.find(fits) ?? spots[0];
+    const drawn = badge(image, spot.x, spot.y, point.number, point.jump ? mapColors.jump : mapColors.badge, scale);
+    taken.push(drawn);
+  }
+  return image;
+}
+
 // Shrinks by averaging blocks, so text stays as readable as the size allows.
 export function downscale(image: Image, maxSide: number): Image {
   const factor = Math.max(image.width, image.height) / maxSide;

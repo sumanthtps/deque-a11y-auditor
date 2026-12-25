@@ -14,7 +14,8 @@ import { checkCaptions } from "./media-check.ts";
 import { judge, judgmentFindings, judgmentItems } from "./ai-judgment.ts";
 import { loadAgreement } from "./coverage-map.ts";
 import { resolveAi } from "./ai-models.ts";
-import { finishVideo, startVideo, videoSettings } from "./video.ts";
+import { finishClip, finishVideo, startClip, startVideo, videoSettings } from "./video.ts";
+import { screenshotSetting, takeRunShot } from "./run-media.ts";
 import { evidenceMode, redactEvidence } from "./evidence.ts";
 import { messageOf, readJson, targetUrl, writeJson } from "./files.ts";
 import { sessionForRole } from "./sign-in.ts";
@@ -24,6 +25,7 @@ import { addSuggestedFixes, verifyFixes } from "./fixes.ts";
 import { addReasons, applyWaivers, loadWaivers } from "./verdicts.ts";
 import { writeHtmlReport } from "./reporting.ts";
 import { probeInteractions } from "./interact.ts";
+import type { PageWatch } from "./interact.ts";
 import { acceptCookies, bannerNote, grantPermissions, mediaArguments, passCookieNotice } from "./consent.ts";
 import { checkpointForAxeRule, speechLedger, speechRule, speechRules } from "./speech-rules.ts";
 import { scanSpeech, startStatusRecording, waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
@@ -61,6 +63,8 @@ export interface ScanOptions {
   openStates?: boolean;
   waivers?: Waiver[];
   video?: VideoSettings;
+  // Pictures of the run: the page as it loaded and each part a press opened (run-media.ts). On by default.
+  screenshots?: boolean;
   explore?: number;
   exploreSeed?: number;
   ariaBaseline?: string | null;
@@ -341,7 +345,7 @@ export function requireTestSite(session: string | boolean | undefined, testSite:
 
 // Scans one page in one state. The caller saves the result.
 export async function scanState(browser: Browser, state: DiscoveryState, { url, target, source, browserName, restricted, role, session, live = true, ready, tabLimit = 120,
-  keepCookies = false, denyPermissions = false, interact = false, submitForms = false, openStates = false, waivers = [], video: videoConfig = videoSettings(), explore: presses = 0, exploreSeed = 1, ariaBaseline = null, updateAria = false, aiJudgment = null }: ScanOptions) {
+  keepCookies = false, denyPermissions = false, interact = false, submitForms = false, openStates = false, waivers = [], video: videoConfig = videoSettings(), screenshots = screenshotSetting(), explore: presses = 0, exploreSeed = 1, ariaBaseline = null, updateAria = false, aiJudgment = null }: ScanOptions) {
   const run = runRecord(state.name, target, browser, browserName, restricted, role);
   if (openStates) placed.add(run);
   const context = await browser.newContext({ locale: "en-US", storageState: session });
@@ -350,6 +354,22 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
   // No step titles are drawn on a scan's video, so screenshots taken along the way stay clean.
   const video = restricted ? null : await startVideo(page, { ...videoConfig, overlays: "off" }, { file: source.replace(/\.json$/i, "-video.webm"), log: (message: string) => run.errors.push(message) });
   if (video) videos.set(run, video);
+  // The press window and the keyboard explorer have windows of their own, so each gets its own video.
+  const clips: { recorder: VideoRecorder; kind: "presses" | "explorer"; label: string }[] = [];
+  const watchWindow = (kind: "presses" | "explorer", label: string): PageWatch | null => (restricted || !video ? null : {
+    async start(other: Page) {
+      const recorder = await startClip(other, videoConfig, { file: source.replace(/\.json$/i, `-${kind}-video.webm`), log: (message: string) => run.errors.push(message) });
+      if (recorder) {
+        recorder.phase(label);
+        clips.push({ recorder, kind, label });
+      }
+    },
+    async stop() {
+      await Promise.all(clips.filter((clip) => clip.kind === kind).map((clip) => clip.recorder.stop()));
+    },
+  });
+  // Pictures of what each press opened, up to this many a page.
+  let openedShots = 0;
   try {
     video?.phase("Opening the page");
     await watchStatusMessages(page);
@@ -389,6 +409,7 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
       run.ariaTree = "error" in tree ? { error: messageOf(tree.error) } : { file: ariaBaseline, created: tree.created, updated: tree.updated, changes: tree.changes.slice(0, 60) };
       if ("changes" in tree && tree.changes.length) review(run).push({ id: "aria-tree-changed", help: `The accessibility tree changed since it was saved in ${ariaBaseline}: ${tree.changes.length} lines differ. Check each change; run with --update-aria-baseline to accept them.`, count: tree.changes.length, targets: tree.changes.slice(0, 60) });
     }
+    if (screenshots) await takeRunShot(page, run, source, { kind: "page", label: `${state.name}: the page as it loaded` });
     video?.phase("Checking the page's markup");
     const untested = await scanPage(page, run, source);
     const pdfs = await checkPdfs(page).catch((error: unknown) => ({ findings: [], note: ` Linked PDFs could not be checked: ${messageOf(error)}` }));
@@ -423,11 +444,15 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
       await startAtTop(page);
     }
     if (interact && !state.actions.length) {
-      video?.phase("Pressing controls (in a separate window, not in this video)");
+      video?.phase("Pressing controls (in a separate window, with a video of its own)");
       const tried = await probeInteractions(browser, {
         url: url.href, ready, submitForms, storageState: session,
-        keepCookies, denyPermissions,
-        scanOpened: openStates ? (probe: Page, name: string) => scanOpened(probe, run, source, name) : null,
+        keepCookies, denyPermissions, watch: watchWindow("presses", "Pressing buttons, tabs, menus and what they open"),
+        scanOpened: openStates ? async (probe: Page, name: string) => {
+          clips.find((clip) => clip.kind === "presses")?.recorder.phase(`Opened by pressing "${name}"`);
+          await scanOpened(probe, run, source, name);
+          if (screenshots && openedShots++ < 40) await takeRunShot(probe, run, source, { kind: "opened", label: `${state.name}: after pressing "${name}"`, fullPage: false });
+        } : null,
         record: (probe: Page, finding: PageFinding) => recordSpeech(probe, run, source, finding),
       });
       for (const names of tried.openers) for (const check of run.checks) if (check.state === names[0]) check.states = names;
@@ -456,8 +481,8 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
       addCoverage(run, ` AI checks judged ${text.length + pictures.length} images, links, headings, and labels; their findings are advisory.${aiJudgment.vision ? "" : " Alt text was not judged, because no vision model is set (A11Y_VISION_MODEL)."}`);
     }
     if (presses && !state.actions.length) {
-      video?.phase("Keyboard explorer (in a separate window, not in this video)");
-      const explored = await explore(browser, { url: url.href, ready, storageState: session, presses, seed: exploreSeed,
+      video?.phase("Keyboard explorer (in a separate window, with a video of its own)");
+      const explored = await explore(browser, { url: url.href, ready, storageState: session, presses, seed: exploreSeed, watch: watchWindow("explorer", `Pressing ${presses} random keys`),
         record: (probe: Page, finding: PageFinding) => recordSpeech(probe, run, source, finding) });
       addCoverage(run, ` The keyboard explorer pressed ${explored.presses} keys (seed ${explored.seed}) and blocked ${explored.blocked} outgoing requests.`);
     }
@@ -475,6 +500,7 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
     run.coverage = "No results are claimed for the unavailable portion of this state. Authentication, model responses, and scripted application states outside this scan remain untested.";
   } finally {
     await finishVideo(video, run, source, videoConfig).catch((error: unknown) => run.errors.push(`Video: ${messageOf(error)}`));
+    for (const clip of clips) await finishClip(clip.recorder, run, source, videoConfig, { kind: clip.kind, label: clip.label }).catch((error: unknown) => run.errors.push(`Video: ${messageOf(error)}`));
     await context.close();
     run.finishedAt = new Date().toISOString();
   }

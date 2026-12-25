@@ -178,7 +178,16 @@ export interface Run {
   // The press pass (interact.ts): what was pressed, opened, and blocked.
   interaction?: { controls: number; opened: number; inside: number; alike: number; untried: number; blocked: number };
   // A screen reader read-through (reading-order.ts): what it read, heard at Tab stops, and heard after presses.
-  heard?: { text: string; jump: boolean }[];
+  // Each item's words are kept whole, as the reader said them. placed is false when the item could not be put on
+  // the page: VoiceOver gave no box for it, or NVDA's words matched nothing (NVDA gives no positions). box is its place
+  // on the reading map, in the map's pixels.
+  heard?: { text: string; jump: boolean; number?: number; placed?: boolean; box?: Box }[];
+  // The full page with each item the reader read framed and numbered in the order it was read.
+  readingMap?: ReadingMap;
+  // Screenshots taken along the run (the page as loaded, what presses opened), and videos of the windows other
+  // than the scan's own (the press window, the screen reader's window). Paths are from the report's folder.
+  screenshots?: RunScreenshot[];
+  clips?: VideoClip[];
   tabHeard?: { target: string; role?: string | null; name: string; speech: string; retried?: boolean; repeatOf?: string }[];
   pressHeard?: { target: string; label?: string; rule?: string; ref?: unknown; verdict?: string | null; outcome: string; speech: string }[];
   [extra: string]: unknown;
@@ -315,6 +324,36 @@ export interface VideoInfo {
   captions: { start: number; end: number; text: string }[];
   chapters: { start: number; end: number; text: string }[];
   byStep: boolean;
+}
+
+// One screenshot of the run, beside the report. kind: page (as loaded), opened (after a press), reading (the reading map).
+export interface RunScreenshot {
+  kind: "page" | "opened" | "reading";
+  label: string;
+  file: string;
+  width?: number;
+  height?: number;
+}
+
+// A video of one more window of the run: the presses (a window of its own) or the screen reader's read-through.
+export interface VideoClip {
+  kind: "presses" | "reader" | "explorer";
+  label: string;
+  file: string;
+  lengthMs: number;
+  bytes: number;
+  chapters: { start: number; end: number; text: string }[];
+}
+
+export interface ReadingMap {
+  image: string;
+  width: number;
+  height: number;
+  total: number;
+  placed: number;
+  reader: string;
+  // How the items were put on the page: boxes from the reader (VoiceOver), or a match of the words (NVDA).
+  placedBy: "reader-boxes" | "words";
 }
 
 export interface Checkpoint {
