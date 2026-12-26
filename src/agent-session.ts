@@ -194,7 +194,7 @@ export class AgentSession {
     if (!readerKinds.includes(kind)) throw new Error(`reader must be ${readerKinds.join(", ")}.`);
     if (kind === "voiceover" && process.platform !== "darwin") throw new Error("VoiceOver needs macOS. Use virtual or browser-only here.");
     if (kind === "nvda" && process.platform !== "win32") throw new Error("NVDA needs Windows. Use virtual or browser-only here.");
-    const address = new URL(url);
+    let address = new URL(url);
     const context = loadAppContext();
     if (skippedPage(address.href, context)) throw new Error(`The app context says to skip ${address.pathname}, so the session does not open it.`);
     this.origin = address.origin;
@@ -219,6 +219,17 @@ export class AgentSession {
       readerSetup: this.reader && kind !== "virtual" ? await readerSetup(this.reader.name).catch(() => null) : null,
     };
     this.context = await this.browser.newContext({ locale: "en-US", storageState });
+    // A start page that moves to another site (www.washington.edu/accesscomputing/AU to
+    // projects.accesscomputing.uw.edu) is followed when no sign-in is involved, as the automatic mode does.
+    if (!storageState) {
+      const moved = await this.context.request.get(address.href, { timeout: 20_000, maxRedirects: 10 }).then((response) => new URL(response.url())).catch(() => null);
+      if (moved && moved.origin !== address.origin && ["http:", "https:"].includes(moved.protocol) && !skippedPage(moved.href, context)) {
+        this.run.review!.push({ id: "start-page-moved", help: `The start page moved to ${moved.origin}, so the session tests that site.`, count: 1 });
+        address = moved;
+        this.origin = moved.origin;
+        this.run.target = moved.origin + moved.pathname;
+      }
+    }
     await grantPermissions(this.context, address.href);
     // Every request that could change data is blocked, and so is any page on another site.
     await this.context.route("**/*", (route) => {
@@ -241,6 +252,7 @@ export class AgentSession {
     const controls = await this.controls({ limit: 1000 });
     return {
       reader: this.readerName,
+      site: this.run.evidenceMode === "restricted" ? null : this.origin,
       page: await this.where(),
       appContext: contextForAgent(address.href, context),
       controls: controls.total,

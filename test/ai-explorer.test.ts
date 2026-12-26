@@ -48,7 +48,7 @@ function fakeSite({ crashOn = "" }: { crashOn?: string } = {}) {
             folder = String(args.folder);
             if (page === "/broken") throw new Error("The page returned HTTP 500.");
             open = true;
-            return answer({ page: { url: page, title: "Page" } });
+            return answer({ site: page === "/moved" ? "https://other.test" : new URL(String(args.url)).origin, page: { url: page, title: "Page" } });
           case "controls": return answer({ total: visible().length, controls: visible() });
           case "links": return answer({ total: 2, links: [{ ref: "l1", url: "/about", text: "About us", region: "main" }, { ref: "l2", url: "/help", text: "Help", region: "footer" }] });
           case "key":
@@ -185,4 +185,10 @@ test("with no model, the scripted picks explore every page alone", async () => {
   assert.equal(run.explorer.model, null);
   assert.ok(run.explorer.pages[0].byPicks >= 2 && run.explorer.pages[0].byAi === 0);
   assert.ok(!site.log.some((entry) => entry.command === "activate" && entry.args.ref === "c3") || run.explorer.pages[0].refused > 0);
+});
+
+test("a start page that moved to another site: the next pages are on the new site", async () => {
+  const site = fakeSite();
+  const run = await explore({ url: "https://site.test/moved", reader: "virtual", folder: await mkdtemp(join(tmpdir(), "ai-explorer-")), planner: null, pages: 2, session: site.make, log: quiet });
+  assert.equal(new URL(run.explorer.pages[1].url).origin, "https://other.test");
 });

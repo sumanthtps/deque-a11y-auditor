@@ -283,7 +283,7 @@ async function explorePage(page: { url: string; number: number }, options: Setti
   };
 
   // Start, with one more try for a page that did not open the first time.
-  let opened: { page?: { url: string; title: string } } | null = null;
+  let opened: { site?: string | null; page?: { url: string; title: string } } | null = null;
   for (let attempt = 1; attempt <= 2 && !opened; attempt++) {
     try {
       opened = await call("start_session", { url: page.url, reader, folder, role: options.role ?? null, ready: options.ready ?? null, maskedEvidence: Boolean(options.maskedEvidence), maxSteps: options.stepsPerPage });
@@ -299,7 +299,7 @@ async function explorePage(page: { url: string; number: number }, options: Setti
   if (!opened) {
     clearTimeout(watchdog);
     outcome.seconds = Math.round((Date.now() - begun) / 1000);
-    return { outcome, links: [] as LinkItem[], chosen: [] as string[] };
+    return { outcome, links: [] as LinkItem[], chosen: [] as string[], site: null as string | null };
   }
   outcome.error = null;
   const info = opened.page ?? { url: page.url, title: "" };
@@ -472,13 +472,13 @@ async function explorePage(page: { url: string; number: number }, options: Setti
     if (!outcome.evidence && existsSync(saved)) outcome.evidence = saved;
     outcome.seconds = Math.round((Date.now() - begun) / 1000);
   }
-  return { outcome, links, chosen };
+  return { outcome, links, chosen, site: opened.site ?? null };
 }
 
 export async function explore(options: ExploreOptions) {
   const settings: Settings = { pages: 5, pageMinutes: 10, plansPerPage: 6, stepsPerPage: 400, ...options };
   const log = options.log ?? (() => {});
-  const start = new URL(options.url);
+  let start = new URL(options.url);
   const queue: string[] = [start.pathname + start.search];
   const sections = new Set<string>([sectionOf(start.href)]);
   const shared: Shared = {
@@ -490,8 +490,13 @@ export async function explore(options: ExploreOptions) {
   for (let index = 0; index < queue.length && outcomes.length < settings.pages; index++) {
     const path = queue[index];
     log(`Page ${outcomes.length + 1} of up to ${settings.pages}: ${path}${shared.aiOff && options.planner ? " (scripted picks)" : ""}`);
-    const { outcome, links, chosen } = await explorePage({ url: new URL(path, start).href, number: outcomes.length + 1 }, settings, shared);
+    const { outcome, links, chosen, site } = await explorePage({ url: new URL(path, start).href, number: outcomes.length + 1 }, settings, shared);
     outcomes.push(outcome);
+    // The start page moved to another site: the rest of the run is on that site.
+    if (!index && site && site !== start.origin) {
+      log(`  The start page moved to ${site}, so the run tests that site.`);
+      start = new URL(outcome.url.replace(start.origin, site));
+    }
     log(`  ${outcome.evidence ? `${outcome.pressed} pressed (${outcome.byAi} chosen by the AI), ${outcome.typed} typed into, ${outcome.opened} opened, ${outcome.seconds}s` : `Not tested: ${(outcome.error ?? "").slice(0, 160)}`}`);
     // The pages to visit next: the model's picks first, then content links near the start, one for each section.
     let at = index + 1;
