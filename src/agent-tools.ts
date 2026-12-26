@@ -14,7 +14,7 @@ export type ReaderKind = typeof readerKinds[number];
 // Keys the agent may press. Enter and Space only reach a control that passes the same safety test as activate.
 export const agentKeys = ["Tab", "Shift+Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End", "PageDown", "PageUp", "Escape", "Enter", "Space"] as const;
 
-const longCommands = new Set<Command>(["start", "read", "scan", "end"]);
+const longCommands = new Set<Command>(["start", "read", "scan", "end", "reset"]);
 
 // The child process that holds one session, and the commands sent to it.
 export class SessionClient {
@@ -124,7 +124,7 @@ const ref = z.string().regex(/^c\d+$/).describe("A control's ref from list_contr
 export const sessionTools = {
   start_session: {
     title: "Start a live audit session",
-    description: "Open a page with a screen reader listening and keep it open, so you can explore it step by step: list_controls, press_key, focus_control, activate_control, listen, read_page, scan_page, screenshot, note_finding, then end_session to save the results. reader: voiceover (macOS), nvda (Windows), virtual (a simulated reader, any computer) or browser-only. A real reader takes over this computer's speech and keyboard until end_session. One session at a time.",
+    description: "Open a page with a screen reader listening and keep it open, so you can explore it step by step: list_controls, press_key, focus_control, activate_control, type_text, listen, read_page, scan_page, screenshot, note_finding, list_links, reset_page, then end_session to save the results. reader: voiceover (macOS), nvda (Windows), virtual (a simulated reader, any computer) or browser-only. A real reader takes over this computer's speech and keyboard until end_session. One session at a time.",
     input: {
       url: z.string().describe("The page, an http or https address, or a path when BASE_URL is set."),
       reader: z.enum(readerKinds).describe("Who listens. Use voiceover on a Mac and nvda on Windows for real speech."),
@@ -199,6 +199,24 @@ export const sessionTools = {
       heard: z.string().max(400).optional().describe("The speech the finding is about."),
     },
     command: "note" as Command,
+  },
+  list_links: {
+    title: "List links to other pages on the site",
+    description: "List the page's links to other pages on the same site that are safe to open (no sign-out, delete, download or page the app context skips), with the part of the page each is in. To test one, end this session and start a new one on it, or open it with reset_page.",
+    input: { limit: z.number().int().min(1).max(500).optional() },
+    command: "links" as Command,
+  },
+  type_text: {
+    title: "Type into a field and listen",
+    description: "Move focus to a text or search field and type a few words, then return what the screen reader said, such as suggestions, a count or an error. Never a password, a sign-in field, personal details or a code: those are refused. Nothing is sent: Enter in a text field is refused, and requests that change data are blocked.",
+    input: { ref, text: z.string().min(1).max(60).describe("Sample words, such as a search term. Letters, digits, spaces and simple punctuation.") },
+    command: "type" as Command,
+  },
+  reset_page: {
+    title: "Open the page again",
+    description: "Open the session's start page again as it first loaded, or another path on the same site: after a press moved to another page, a menu or dialog would not close, or the page crashed. Refs from list_controls stay the same for the same elements.",
+    input: { path: z.string().max(500).optional().describe("A path on the same site, such as /news. Default: the start page.") },
+    command: "reset" as Command,
   },
   end_session: {
     title: "End the session and save the results",

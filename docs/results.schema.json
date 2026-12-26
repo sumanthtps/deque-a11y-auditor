@@ -37,7 +37,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "description": "What wrote the file: auto, audit, discover, reading-order, agent-session or suite."
+          "description": "What wrote the file: auto, audit, discover, reading-order, agent (the AI explorer), agent-session or suite."
         },
         "title": {
           "type": "string"

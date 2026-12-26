@@ -7,6 +7,7 @@
 // The transcripts are saved in results/agent-demo/.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { serveFolder } from "../src/aria-at.ts";
 import { scriptedAgent } from "../src/agent.ts";
+import { explore } from "../src/ai-explorer.ts";
+import type { Plan, PlanInput } from "../src/ai-explorer.ts";
 import { resultsSchema } from "../src/results.ts";
 import { textOf } from "./helpers.ts";
 import type { Control } from "../src/agent-session.ts";
@@ -142,6 +145,41 @@ assert.ok([0, 1].includes(cli.status ?? 2), `npm run agent finished: ${cli.stder
 const transcriptFile = JSON.parse(await readFile(join(demo, `cli-${reader}`, "transcript.json"), "utf8"));
 assert.ok(transcriptFile.steps.length >= 10);
 resultsSchema.parse(JSON.parse(await readFile(join(demo, `cli-${reader}`, "results.json"), "utf8")));
+
+// 5. The AI explorer on a three-page practice shop, with a fixed stand-in for the model so the run is the same
+// every time (the real-site test runs it with a real model). It has to open what only shows after a press (a
+// dialog, a menu, a panel), type into the search field and not the email field, follow the model's pick of
+// page, and find the problems that hide behind those presses.
+const standIn = async (input: PlanInput): Promise<Plan> => {
+  const pick = (test: (role: string, name: string, states: string[]) => boolean) => input.controls.find(({ role, name, states }) => test(role, name, states));
+  const actions: Plan["actions"] = [];
+  const add = (found: ReturnType<typeof pick>, extra: Partial<Plan["actions"][number]> = {}) => { if (found) actions.push({ do: "press", control: found.ref, ...extra }); };
+  add(pick((role, name) => role === "combobox" && /search/i.test(name)), { do: "type", text: "boo" });
+  add(pick((role, name) => /email/i.test(name)), { do: "type", text: "hello" });
+  add(pick((_role, _name, states) => states.includes("has popup")));
+  add(pick((_role, _name, states) => states.includes("collapsed")));
+  add(pick((role, _name, states) => role === "tab" && !states.includes("selected")));
+  add(pick((role) => ["checkbox", "menuitem", "option"].includes(role)));
+  const products = input.links.find(({ url }) => /products/.test(url));
+  return { actions, pages: products ? [products.ref] : [], done: true };
+};
+const explorerFolder = join(demo, `ai-explorer-${reader}`);
+const explored = await explore({
+  url: new URL("agent-site/index.html", server.url).href, reader, folder: explorerFolder, planner: standIn, ai: null, pages: 3, pageMinutes: 8,
+  log: (line) => console.log(`EXPLORER ${line}`),
+});
+const visited = explored.explorer.pages.map(({ url }) => new URL(url).pathname);
+console.log(`EXPLORER pages ${visited.join(", ")}; issues ${explored.issues}`);
+assert.ok(visited[1]?.endsWith("/products.html"), `the model's pick of page is visited next: ${visited.join(", ")}`);
+const first = explored.explorer.pages[0];
+assert.ok(first.typed >= 1, "it typed into the search field");
+assert.ok(first.refused >= 1, "typing into the email field is refused");
+assert.ok(first.opened >= 2, `what the presses opened was explored: ${first.opened}`);
+const explorerResults = resultsSchema.parse(JSON.parse(await readFile(join(explorerFolder, "results.json"), "utf8")));
+const ids = explorerResults.issues.map(({ id }) => id);
+assert.ok(ids.includes("button-name"), `the dialog's unnamed close button is found once the dialog is open: ${ids.join(", ")}`);
+assert.ok(ids.includes("label"), `the Filters panel's unlabeled check box is found once it is open: ${ids.join(", ")}`);
+assert.ok(existsSync(join(explorerFolder, "index.html")), "the run has one report");
 
 await server.close();
 await rm(workspace, { recursive: true, force: true });

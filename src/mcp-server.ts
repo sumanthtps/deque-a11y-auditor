@@ -551,7 +551,7 @@ export function createServer(options = settings()) {
   for (const [name, tool] of Object.entries(sessionTools)) {
     register(name, {
       title: tool.title, description: tool.description, inputSchema: tool.input,
-      annotations: name === "listen" || name === "list_controls" || name === "screenshot" ? { readOnlyHint: true } : runTool,
+      annotations: name === "listen" || name === "list_controls" || name === "list_links" || name === "screenshot" ? { readOnlyHint: true } : runTool,
     }, async (input: Record<string, unknown>) => {
       try {
         if (name === "start_session") {

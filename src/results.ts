@@ -85,7 +85,7 @@ export const resultsSchema = z.object({
   generatedAt: text,
   tool: z.object({ name: text, version: text }),
   run: z.object({
-    kind: text.describe("What wrote the file: auto, audit, discover, reading-order, agent-session or suite."),
+    kind: text.describe("What wrote the file: auto, audit, discover, reading-order, agent (the AI explorer), agent-session or suite."),
     title: text,
     site: maybe(text),
     role: maybe(text),

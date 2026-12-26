@@ -318,7 +318,7 @@ test("the MCP server lists its tools with schemas", async () => {
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(({ name }) => name).sort(), ["activate_control", "audit_page", "compare_runs", "end_session", "explain_rule", "focus_control", "get_app_context", "get_results", "list_controls", "list_findings",
-      "list_runs", "listen", "note_finding", "press_key", "read_page", "reading_order", "run_test_case", "scan_page", "screenshot", "selftest", "sign_in_status", "start_session"]);
+      "list_links", "list_runs", "listen", "note_finding", "press_key", "read_page", "reading_order", "reset_page", "run_test_case", "scan_page", "screenshot", "selftest", "sign_in_status", "start_session", "type_text"]);
     type Schema = Record<string, { enum?: string[] }>;
     const audit = tools.find(({ name }) => name === "audit_page")!;
     assert.deepEqual(audit.inputSchema.required, ["url"]);

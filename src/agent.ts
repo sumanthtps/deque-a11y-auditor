@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// npm run agent -- /page: an agent runs the audit itself. It opens a live session (agent-session.ts) with
-// VoiceOver, NVDA or the virtual reader, and decides what to press and listen to next, through the same tools
-// the MCP server offers an assistant (agent-tools.ts).
+// npm run agent -- /page: an agent runs the audit itself, with VoiceOver, NVDA or the virtual reader listening.
 //
-// Who decides:
-//   --policy ai (the default when a model is set): a model through the AI SDK, with A11Y_AI_PROVIDER and
-//     A11Y_AI_MODEL as for the other AI checks. Ollama with qwen2.5:7b is free and runs on this computer.
+// Who decides what to try:
+//   --policy ai (the default): the AI explorer (ai-explorer.ts). An AI model chooses, page by page, which menus,
+//     dialogs, tabs, fields and widgets to open and which pages to visit; the scripted picks press one of each kind
+//     of control it leaves untried, and take over when the model does not answer. Any model the other AI checks use
+//     works: A11Y_AI_PROVIDER=auto (the default here) finds Claude Code, Codex, Gemini CLI or a running Ollama.
+//   --policy tools: a model calls the session tools itself, one at a time (an AI SDK model with tool calls).
 //   --policy claude: Claude Code (the claude command), given this auditor as an MCP server and nothing else.
-//   --policy scripted: no model; a fixed explorer that listens at every Tab stop, presses one of each kind of
-//     control, and checks what opens. It is what the CI uses, so the tools are tested on every change.
+//   --policy scripted: no model; the fixed one-page explorer. It is also what runs when no model is found.
 // Verdicts come from the scripted checks in every case; a model's own notes are advisory.
 import "./env.ts";
 import { spawn } from "node:child_process";
@@ -21,7 +21,9 @@ import { contextLines, loadAppContext } from "./app-context.ts";
 import { scriptPath } from "./cli.ts";
 import { messageOf, targetUrl, writeJson } from "./files.ts";
 import { SessionClient, auditRecipe, readerKinds, sessionTools } from "./agent-tools.ts";
+import { aiPlanner, explore } from "./ai-explorer.ts";
 import type { LanguageModel } from "ai";
+import type { AiSetup } from "./ai-models.ts";
 import type { Control, StepResult } from "./agent-session.ts";
 import type { ReaderKind, SessionToolName } from "./agent-tools.ts";
 
@@ -133,7 +135,7 @@ export function claudeAgent({ url, reader, steps, cwd }: { url: string; reader: 
 
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    url: { type: "string" }, reader: { type: "string" }, policy: { type: "string" }, steps: { type: "string", default: "120" },
+    url: { type: "string" }, reader: { type: "string" }, policy: { type: "string" }, steps: { type: "string", default: "120" }, pages: { type: "string" },
     output: { type: "string" }, role: { type: "string" }, ready: { type: "string" }, "masked-evidence": { type: "boolean" },
   } });
   const url = targetUrl(values.url ?? positionals[0] ?? process.env.A11Y_PAGE ?? process.env.BASE_URL ?? "");
@@ -147,14 +149,41 @@ async function main() {
   if (!Number.isInteger(steps) || steps < 5 || steps > 500) throw new Error("--steps must be 5–500.");
   const folder = resolve(values.output ?? join("results", "agent", new Date().toISOString().replace(/[:.]/g, "-")));
   let policy = values.policy ?? process.env.A11Y_AGENT_POLICY ?? "";
-  const ai = policy === "scripted" || policy === "claude" ? null : await resolveAi(process.env);
-  // A command line tool answers one prompt; the AI SDK models can call the session tools themselves.
-  const usable = ai?.model && !(typeof ai.model === "object" && "kind" in ai.model) ? ai : null;
-  if (!policy) policy = usable ? "ai" : "scripted";
-  if (policy === "ai" && !usable) {
-    throw new Error(`--policy ai needs a model with tool calls through the AI SDK: set A11Y_AI_PROVIDER=ollama (free, on this computer), gemini, groq or gateway. ${ai?.reason ?? ""}`.trim());
+  if (policy && !["ai", "tools", "claude", "scripted"].includes(policy)) throw new Error("--policy must be ai, tools, claude or scripted.");
+  // With no provider set, auto looks for Claude Code, Codex, Gemini CLI or a running Ollama.
+  const ai = policy === "scripted" || policy === "claude" ? null : await resolveAi(process.env, { autoByDefault: true });
+  // A command line tool answers one prompt at a time, which is all the AI explorer needs; calling the session
+  // tools directly needs an AI SDK model.
+  const toolCalling = ai?.model && !(typeof ai.model === "object" && "kind" in ai.model) ? ai : null;
+  const usable = toolCalling;
+  if (!policy) {
+    policy = ai?.model ? "ai" : "scripted";
+    if (!ai?.model) console.log(`No AI model was found, so the scripted explorer runs instead. ${ai?.reason ?? ""}`.trim());
   }
-  if (!["ai", "claude", "scripted"].includes(policy)) throw new Error("--policy must be ai, claude or scripted.");
+  if (policy === "ai" && !ai?.model) throw new Error(`--policy ai needs an AI model. ${ai?.reason ?? ""}`.trim());
+  if (policy === "tools" && !toolCalling) {
+    throw new Error(`--policy tools needs a model with tool calls through the AI SDK: set A11Y_AI_PROVIDER=ollama (free, on this computer), gemini, groq or gateway. ${ai?.reason ?? ""}`.trim());
+  }
+
+  if (policy === "ai") {
+    const pages = Number(values.pages ?? process.env.A11Y_AGENT_PAGES ?? 5);
+    if (!Number.isInteger(pages) || pages < 1 || pages > 100) throw new Error("--pages (A11Y_AGENT_PAGES) must be 1–100.");
+    const pageMinutes = Number(process.env.A11Y_PAGE_MINUTES || 10);
+    if (!(pageMinutes > 0 && pageMinutes <= 120)) throw new Error("A11Y_PAGE_MINUTES must be a number of minutes from 1 to 120.");
+    const seconds = Number(process.env.A11Y_AGENT_AI_SECONDS || 120);
+    console.log(`The AI explorer (${ai!.label}) is auditing ${url.href} with ${reader}: up to ${pages} ${pages === 1 ? "page" : "pages"}, ${pageMinutes} minutes a page. Keep the browser window in front while the screen reader speaks.`);
+    const run = await explore({
+      url: url.href, reader, folder, ai: ai as AiSetup, planner: aiPlanner(ai as AiSetup, { timeoutMs: seconds * 1000 }), pages, pageMinutes,
+      plansPerPage: Number(process.env.A11Y_AGENT_PLANS || 6), stepsPerPage: Math.max(steps, 400), role: values.role ?? process.env.A11Y_ROLE ?? null, ready: values.ready ?? null,
+      maskedEvidence: Boolean(values["masked-evidence"]), context: contextLines(url.href), log: (line) => console.log(line),
+    });
+    console.log(run.summary.sentence);
+    console.log(`What the explorer chose: ${join(folder, "explorer.json")}`);
+    console.log(`Results: ${run.results}`);
+    console.log(run.report);
+    process.exitCode = run.summary.result === "blocked" ? 2 : run.summary.result === "fail" ? 1 : 0;
+    return;
+  }
 
   if (policy === "claude") {
     console.log(`Claude Code is auditing ${url.href} with ${reader} through the auditor's MCP tools.`);
@@ -173,11 +202,11 @@ async function main() {
     console.log(`${name}${Object.keys(input).length ? ` ${JSON.stringify(input)}` : ""}${said ? `: "${said.slice(0, 120)}"` : ""}`);
     return output;
   };
-  console.log(`An agent (${policy === "ai" ? usable!.label : "scripted explorer"}) is auditing ${url.href} with ${reader}. Keep the browser window in front while the screen reader speaks.`);
+  console.log(`An agent (${policy === "tools" ? usable!.label : "scripted explorer"}) is auditing ${url.href} with ${reader}. Keep the browser window in front while the screen reader speaks.`);
   await call("start_session", { url: url.href, reader, folder, role: values.role ?? null, ready: values.ready ?? null, maskedEvidence: Boolean(values["masked-evidence"]), maxSteps: steps + 20 });
   let summary = "";
   try {
-    summary = policy === "ai"
+    summary = policy === "tools"
       ? await modelAgent(call, usable!.model as LanguageModel, { url: url.href, reader, steps })
       : await scriptedAgent(call, { reader });
   } catch (error) {
@@ -185,7 +214,7 @@ async function main() {
     console.error(summary);
   }
   const ended = await call("end_session", { summary: summary.slice(0, 1200) }) as { results: string; report: string; summary: { sentence: string; result: string } };
-  await writeJson(join(folder, "transcript.json"), { policy, model: policy === "ai" ? usable!.label : null, url: url.href, reader, summary, steps: transcript });
+  await writeJson(join(folder, "transcript.json"), { policy, model: policy === "tools" ? usable!.label : null, url: url.href, reader, summary, steps: transcript });
   console.log(ended.summary.sentence);
   console.log(`Transcript: ${join(folder, "transcript.json")}`);
   console.log(`Results: ${ended.results}`);

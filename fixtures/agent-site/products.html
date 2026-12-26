@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Practice shop: products</title>
+<style>[hidden] { display: none !important; } body { font-family: sans-serif; margin: 1rem; }</style>
+</head>
+<body>
+<header><nav aria-label="Main"><a href="index.html">Home</a></nav></header>
+<main>
+  <h1>Products</h1>
+  <button id="filters-button" aria-expanded="false" aria-controls="filters">Filters</button>
+  <div id="filters" hidden>
+    <!-- Behind the Filters button: a check box with no label. -->
+    <input type="checkbox" id="in-stock"> <span>In stock only</span>
+    <button id="apply" type="button">Show results</button>
+  </div>
+  <ul>
+    <li>Boots <button type="button">Add Boots to the list</button></li>
+    <li>Gloves <button type="button">Add Gloves to the list</button></li>
+  </ul>
+</main>
+<script>
+  const button = document.getElementById("filters-button");
+  button.addEventListener("click", () => {
+    const open = button.getAttribute("aria-expanded") !== "true";
+    button.setAttribute("aria-expanded", String(open));
+    document.getElementById("filters").hidden = !open;
+  });
+</script>
+</body>
+</html>

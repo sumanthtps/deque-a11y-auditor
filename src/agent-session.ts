@@ -27,6 +27,7 @@ import { readPage, readingFindings } from "./reading-order.ts";
 import { writeHtmlReport } from "./reporting.ts";
 import { writeResults } from "./results.ts";
 import { contextForAgent, loadAppContext, neverPress, skippedPage } from "./app-context.ts";
+import { isUnsafeLink, pageAddress } from "./crawl.ts";
 import { agentKeys, readerKinds } from "./agent-tools.ts";
 import type { ReaderKind } from "./agent-tools.ts";
 import { readerSetup } from "./screen-readers.ts";
@@ -111,6 +112,39 @@ export function pageControls({ unsafeSource, limit }: { unsafeSource: string; li
   }
 }
 
+// The page's links, in document order, with the part of the page each is in. Runs in the page.
+export function pageLinks(limit: number) {
+  const found: { href: string; text: string; region: string; download: boolean; visible: boolean }[] = [];
+  for (const link of document.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+    if (found.length >= limit) break;
+    if (link.closest("[aria-hidden=true],[inert]")) continue;
+    const region = link.closest("main,[role=main]") ? "main" : link.closest("nav,[role=navigation]") ? "navigation" : link.closest("header,[role=banner]") ? "header" : link.closest("footer,[role=contentinfo]") ? "footer" : "page";
+    const text = (link.innerText || link.getAttribute("aria-label") || link.title || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    found.push({ href: link.href, text, region, download: link.hasAttribute("download"), visible: link.checkVisibility() });
+  }
+  return found;
+}
+
+// Why the agent may not type into a field, or "" when it may: only plain text and search fields, never a password,
+// a sign-in field or personal details such as a name, email, phone number, address, card or code. Runs in the page.
+export function typingRefusal(selector: string) {
+  const element = document.querySelector<HTMLElement>(selector);
+  if (!element) return "The field is no longer on the page.";
+  const input = element as HTMLInputElement;
+  const type = (input.getAttribute("type") || "text").toLowerCase();
+  const role = element.getAttribute("role") ?? "";
+  const field = (element.localName === "input" && ["text", "search", ""].includes(type)) || element.localName === "textarea"
+    || element.isContentEditable || ["textbox", "searchbox", "combobox"].includes(role);
+  if (!field) return "Only text and search fields are typed into.";
+  if (element.matches(":disabled,[readonly],[aria-readonly=true],[aria-disabled=true]")) return "The field is disabled or read-only.";
+  const labels = [...(input.labels ?? [])].map((label) => label.innerText).join(" ");
+  const words = [element.getAttribute("name"), element.id, element.getAttribute("placeholder"), element.getAttribute("aria-label"), element.getAttribute("autocomplete"), labels].join(" ");
+  if (/pass|e-?mail|phone|mobile|tel\b|user|login|log-?in|sign|account|name|address|street|city|zip|post(al)?code|card|cvv|cvc|iban|ssn|birth|otp|one-time|verification|code\b|captcha|coupon|promo|amount|price/i.test(words)) {
+    return "The field looks like it takes a password, a sign-in, personal details or a code, so nothing is typed.";
+  }
+  return "";
+}
+
 // What the reader said at one step, with the scripted verdicts on it.
 export interface StepResult {
   step: number;
@@ -137,6 +171,9 @@ export class AgentSession {
   private refs = new Map<string, string>();
   private bySelector = new Map<string, string>();
   private origin = "";
+  private startUrl = "";
+  private ready: string | null = null;
+  private appContext: ReturnType<typeof loadAppContext> = null;
   private label = "browser-only";
   private steps = 0;
   private maxSteps = 300;
@@ -194,18 +231,11 @@ export class AgentSession {
       }
       return route.fallback();
     });
-    this.page = await this.context.newPage();
     this.context.on("page", (popup) => { if (popup !== this.page) popup.close().catch(() => {}); });
-    await watchStatusMessages(this.page);
-    const response = await this.page.goto(address.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
-    if (response && response.status() >= 400) throw new Error(`The page returned HTTP ${response.status()}.`);
-    const notice = await passCookieNotice(this.page);
-    if (notice) this.run.review!.push(bannerNote(notice));
-    if (ready) await this.page.locator(ready).first().waitFor({ state: "visible", timeout: 15_000 });
-    await this.page.waitForLoadState("load", { timeout: 15_000 }).catch(() => {});
-    await waitForQuietDom(this.page);
-    await this.reader?.focusPage?.(this.page);
-    await this.page.bringToFront();
+    this.startUrl = address.href;
+    this.ready = ready;
+    this.appContext = context;
+    await this.open(address.href);
     const controls = await this.controls({ limit: 1000 });
     return {
       reader: this.readerName,
@@ -218,8 +248,100 @@ export class AgentSession {
     };
   }
 
+  // Opens an address in the session's tab, or a new tab when the old one closed or crashed. A slow page gets one
+  // more try with longer to load, the way the automatic mode does.
+  private async open(href: string) {
+    if (!this.page || this.page.isClosed()) {
+      this.page = await this.context!.newPage();
+      await watchStatusMessages(this.page);
+    }
+    const page = this.page;
+    let response = null;
+    try {
+      response = await page.goto(href, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    } catch (error) {
+      if (!/timeout/i.test(messageOf(error))) throw error;
+      response = await page.goto(href, { waitUntil: "domcontentloaded", timeout: 45_000 });
+    }
+    if (response && response.status() >= 400) throw new Error(`The page returned HTTP ${response.status()}.`);
+    const notice = await passCookieNotice(page);
+    if (notice && !this.run.review!.some((item) => item.id === bannerNote(notice).id)) this.run.review!.push(bannerNote(notice));
+    if (this.ready) await page.locator(this.ready).first().waitFor({ state: "visible", timeout: 15_000 });
+    await page.waitForLoadState("load", { timeout: 15_000 }).catch(() => {});
+    await waitForQuietDom(page);
+    await this.reader?.focusPage?.(page);
+    await page.bringToFront();
+  }
+
+  // Back to the start page as it first loaded: after a press that moved to another page, left a menu or dialog
+  // that would not close, or a tab that crashed. A path on the same site may be given instead.
+  async reset({ path }: { path?: string } = {}) {
+    if (!this.context || this.ended) throw new Error("No session is open. Start one with start_session.");
+    const target = path ? new URL(path, this.startUrl) : new URL(this.startUrl);
+    if (target.origin !== this.origin) throw new Error("reset_page only opens pages on the session's own site.");
+    if (skippedPage(target.href, this.appContext)) throw new Error(`The app context says to skip ${target.pathname}.`);
+    this.count();
+    if (this.page && !this.page.isClosed()) await this.page.keyboard.press("Escape").catch(() => {});
+    await this.open(target.href);
+    this.run.navigation.push({ number: this.run.navigation.length + 1, key: "Open the page again", startedAt: new Date().toISOString(), result: "observed", heard: [] });
+    return { page: await this.where(), controls: (await this.controls({ limit: 1 })).total };
+  }
+
+  // Links to other pages on the same site that are safe to open: no sign-out, delete or download, nothing the app
+  // context skips. Each gets a ref such as l3 for the explorer to choose from.
+  async links({ limit = 150 }: { limit?: number } = {}) {
+    const page = this.need();
+    const raw = await page.evaluate(pageLinks, 2000).catch(() => []);
+    const seen = new Set<string>();
+    const here = pageAddress(page.url(), this.origin);
+    const links: { ref: string; url: string; text: string; region: string }[] = [];
+    for (const link of raw) {
+      const address = pageAddress(link.href, this.origin);
+      if (!address || address === here || seen.has(address) || link.download) continue;
+      if (isUnsafeLink(address, link.text) || skippedPage(address, this.appContext) || /\.(?:pdf|zip|gz|dmg|exe|msi|docx?|xlsx?|pptx?|csv|png|jpe?g|gif|svg|webp|mp[34]|mov|webm|xml|json|rss|txt|ics)$/i.test(new URL(address).pathname)) continue;
+      seen.add(address);
+      const url = new URL(address);
+      links.push({ ref: `l${links.length + 1}`, url: url.pathname + url.search, text: this.run.evidenceMode === "restricted" ? "" : link.text, region: link.visible ? link.region : `${link.region}, hidden` });
+      if (links.length >= Math.min(limit, 500)) break;
+    }
+    return { total: links.length, links };
+  }
+
+  // Types a few words into a text or search field and listens: suggestions, a live count, an error. Nothing is
+  // sent: Enter in a text field is refused, and requests that could change data are blocked anyway.
+  async type({ ref, text }: { ref: string; text: string }) {
+    const page = this.need();
+    const selector = this.selector(ref);
+    if (!this.testSite) return { refused: true, ref, reason: "This is a signed-in session on a site not named in A11Y_TEST_SITE, so nothing is typed." };
+    const words = String(text ?? "").trim();
+    if (!/^[\p{L}\p{N} .,'?!-]{1,60}$/u.test(words)) return { refused: true, ref, reason: "Type 1 to 60 letters, digits, spaces or simple punctuation." };
+    const why = await page.evaluate(typingRefusal, selector).catch((error) => messageOf(error));
+    if (why) return { refused: true, ref, reason: why };
+    const focused = await this.focus({ ref });
+    const facts = await this.facts();
+    const control = page.locator(selector).first();
+    if (!await control.evaluate((element) => element === document.activeElement || element.contains(document.activeElement)).catch(() => false)) {
+      return { ...focused, refused: true, reason: "Focus did not reach the field, so nothing was typed." };
+    }
+    this.count();
+    await this.reader?.clearSpokenPhraseLog();
+    await page.keyboard.type(words, { delay: 40 });
+    await waitForQuietDom(page, { quiet: 500, limit: 4000 }).catch(() => {});
+    const speech = await this.hear(4000);
+    return { focused, typed: await this.record(`Type "${words}"`, speech, facts, []) };
+  }
+
+  // Saves the evidence so far, so a page that crashes or runs out of time later still has its findings.
+  async checkpoint() {
+    this.need();
+    const saved = redactEvidence({ ...this.run, finishedAt: new Date().toISOString(), result: this.run.checks.some((check) => check.result === "fail") ? "fail" : "scan-complete" }, this.run.evidenceMode === "restricted");
+    await writeJson(this.source, saved);
+    return { evidence: this.source, steps: this.run.navigation.length, checks: this.run.checks.length };
+  }
+
   private need() {
     if (!this.page || this.ended) throw new Error("No session is open. Start one with start_session.");
+    if (this.page.isClosed()) throw new Error("The page closed or crashed. Open it again with reset_page.");
     return this.page;
   }
 
@@ -311,7 +433,14 @@ export class AgentSession {
     this.count();
     if (activating.has(key)) {
       const current = await this.facts();
-      const why = await this.refusal(current?.target ?? null, current?.name ?? "");
+      const field = key === "Enter" && await page.evaluate(() => {
+        const element = document.activeElement as HTMLInputElement | null;
+        if (!element) return false;
+        const search = element.type === "search" || element.getAttribute("role") === "searchbox" || /search/i.test(`${element.name} ${element.id} ${element.getAttribute("aria-label") ?? ""} ${element.placeholder ?? ""}`);
+        const text = (element.localName === "input" && !["checkbox", "radio", "button", "submit", "reset", "image", "file", "range", "color"].includes(element.type)) || element.localName === "textarea" || element.isContentEditable;
+        return text && !search;
+      }).catch(() => false);
+      const why = field ? "Enter in a text field would send the form, so it is not pressed." : await this.refusal(current?.target ?? null, current?.name ?? "");
       if (why) return { refused: true, key, reason: why, focused: current ? { ref: current.target ? this.refFor(current.target) : null, role: current.role ?? null, name: current.name ?? null } : null };
     }
     const before = activating.has(key) ? await this.facts() : null;
@@ -504,7 +633,7 @@ export class AgentSession {
 }
 
 // Commands the session takes, by name. Every command answers with a value or an error message.
-export type Command = "start" | "controls" | "key" | "focus" | "activate" | "listen" | "read" | "scan" | "screenshot" | "note" | "end";
+export type Command = "start" | "controls" | "key" | "focus" | "activate" | "listen" | "read" | "scan" | "screenshot" | "note" | "end" | "links" | "type" | "reset" | "checkpoint";
 
 export async function handle(session: AgentSession, command: Command, args: Record<string, unknown>) {
   switch (command) {
@@ -519,6 +648,10 @@ export async function handle(session: AgentSession, command: Command, args: Reco
     case "screenshot": return session.screenshot(args);
     case "note": return session.note(args as { summary: string });
     case "end": return session.end(args);
+    case "links": return session.links(args);
+    case "type": return session.type(args as { ref: string; text: string });
+    case "reset": return session.reset(args);
+    case "checkpoint": return session.checkpoint();
     default: throw new Error(`Unknown command ${String(command)}.`);
   }
 }
