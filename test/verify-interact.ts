@@ -59,12 +59,12 @@ try {
 
   // A to-do app has nothing to press until an item is typed in; the entry's unnamed delete button is then found.
   const { probeInteractions } = await import("../src/interact.ts");
-  const todoRun = async (query: string) => {
+  const todoRun = async (query: string, until: number | null = null) => {
     const browser = await chromium.launch();
     const unnamed: string[] = [];
     try {
       const stats = await probeInteractions(browser, {
-        url: base + query, ready: null, submitForms: false, record: async () => {},
+        url: base + query, ready: null, submitForms: false, record: async () => {}, until,
         scanOpened: async (probe) => {
           const found = await probe.evaluate(() => window.axe.run({ include: window.__opened }, { runOnly: ["button-name"] }).then((result) => result.violations.flatMap(({ nodes }) => nodes.map(({ html }) => html))));
           unnamed.push(...found);
@@ -80,6 +80,11 @@ try {
   assert.ok(todoBad.unnamed.some((html) => html.includes("destroy")), "The delete button the entry brings has no name");
   assert.equal(todoGood.stats.typed, 1);
   assert.deepEqual(todoGood.unnamed, [], "A named delete button is not reported");
+  // Once the time set aside for presses has run out, no new control is pressed and the rest count as untried.
+  const outOfTime = await todoRun("", Date.now());
+  assert.equal(outOfTime.stats.outOfTime, true);
+  assert.equal(outOfTime.stats.controls, 0, "No control is pressed after the time for presses");
+  assert.ok(outOfTime.stats.untried > 0, "The controls left are counted as untried");
 
   const browser = await chromium.launch();
   try {

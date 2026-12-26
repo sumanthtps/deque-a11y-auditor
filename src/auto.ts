@@ -316,6 +316,8 @@ async function main() {
         runs[index] = await scanState(own, { name, actions: [] }, {
           ...common, url: address, target: address.origin + address.pathname, source: join(folder, `page-${index + 1}.json`),
           browserName: "chromium", interact, submitForms: values["submit-empty-forms"], openStates: true, waivers,
+          // Presses stop at 60% of the page's time limit, leaving the rest for the checks that follow them.
+          interactUntil: Date.now() + pageMinutes * 60000 * 0.6,
           explore: explore.presses, exploreSeed: explore.seed,
           ariaBaseline: values["aria-baselines"] && join(values["aria-baselines"], baselineName(address)),
           updateAria: values["update-aria-baselines"], aiJudgment,
