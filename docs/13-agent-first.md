@@ -3,44 +3,83 @@
 The auditor is built for AI agents in two ways:
 
 1. **Results for agents.** `auto`, `audit`, `discover`, `reading-order` and every agent session write `results.json`, one documented file with every issue, what the screen reader said at each control, the reading order, the steps with their screenshots, and what only a person can decide. The MCP tool `get_results` reads it a section at a time. The HTML report lists the same issues, because both come from one list (`issueList` in `src/issues.ts`).
-2. **An agent runs the audit.** A live session keeps the browser and VoiceOver, NVDA or the virtual reader open while an agent decides what to do next: Tab, focus a control, press it, listen, read the page, scan what opened, take a screenshot, and note what it noticed. `npm run agent` runs that loop on its own; Claude, Cursor or another assistant runs it through the MCP server.
+2. **An agent runs the audit.** The AI explorer is the main way the auditor explores a site: an AI model chooses, page by page, which menus, dialogs, tabs, fields and widgets to open and which pages to visit, and a live session with VoiceOver, NVDA or the virtual reader does each step, listens and runs the checks. `npm run agent` and `npm start` use it; Claude, Cursor or another assistant can drive the same session itself through the MCP server.
 
 The verdicts still come from the scripted checks. At every step the session checks what the reader said with the same rules as the Tab pass and the press pass, and the agent's own notes are saved as `needs-review` or `advisory`, never as `fail`.
 
 An app context file tells the agent and every run what the app is, what each page is for and what to leave alone. See [Tell the auditor about your app](#tell-the-auditor-about-your-app).
 
-## Let an agent audit a page
+## Let the AI explorer audit a site
 
 ```bash
 npm run agent -- /work/interviews
 ```
 
-With `BASE_URL` in `.env`, a path is enough; a full `https://` address works too. On a Mac the agent listens with VoiceOver, on Windows with NVDA, and elsewhere with the virtual reader. Keep the browser window in front while a real screen reader speaks. The setup for VoiceOver and NVDA is the same as for `npm run auto` (see [Start here](../README.md#start-here)).
+With `BASE_URL` in `.env`, a path is enough; a full `https://` address works too. On a Mac the explorer listens with VoiceOver (in Playwright's WebKit: `npx playwright install webkit` once), on Windows with NVDA, and elsewhere with the virtual reader. Keep the browser window in front while a real screen reader speaks. The setup for VoiceOver and NVDA is the same as for `npm run auto` (see [Start here](../README.md#start-here)). `npm start` runs the AI explorer too, when it finds a model.
 
-The run saves a folder in `results/agent/` with:
+### The model
 
-- `results.json`: the results (see [results.json](#resultsjson)).
-- `transcript.json`: every tool the agent called, with what it asked for and what came back, such as the speech at each Tab stop.
-- `agent-session.html`, `agent-session.json` and `agent-session-violations.xlsx`: the report, the evidence and the workbook, as for the other commands.
-- The screenshots of each step.
+It uses the same settings as the other AI checks (`A11Y_AI_PROVIDER`, `A11Y_AI_MODEL`; see [Optional AI checks](../README.md#optional-ai-checks)). With no provider set, it looks in this order for Claude Code, Codex and Gemini CLI (installed and signed in), then for Ollama running on this computer. Ollama with `qwen2.5:7b` is free: `ollama pull qwen2.5:7b`, then `A11Y_AI_PROVIDER=ollama`. The model only chooses; the verdicts come from the scripted checks.
+
+With no model found, `npm run agent` says so and runs the fixed one-page explorer (`--policy scripted`, below), and `npm start` runs the scripted automatic mode, `npm run auto`, as before.
+
+### What it does on each page
+
+Each page gets its own session, with its own browser and screen reader start, so a page that hangs or crashes does not stop the others.
+
+1. The page is opened (a page that does not open gets one more try, except for an HTTP 4xx answer), read from the top with the reading cursor, scanned, and listened to at each Tab stop, up to 30, until focus comes back to a control already reached.
+2. The model is shown the controls not tried yet (up to 40, those that open or switch something first), what was tried and what came of it, what the reader said at recent steps, the findings so far, and on the first round up to 25 links to other pages. It answers with what to try, in order: press a control, type a few words into a field, press Tab, read or scan the page. It can also pick the pages to visit next and note speech that would confuse a blind user.
+3. Each choice is checked before it is done. A ref that is not listed, a control that is not safe, and one already tried are dropped.
+4. When a press opens a dialog, a menu or new controls, that part is scanned while it is open, listened to for three Tab stops, and explored one level down: the model is asked about what opened, and the scripted picks press up to 3 of what it left there. Then it is closed: with Escape, a button named like Close or Done, a second press of a disclosure (a control that said collapsed or not pressed), or by opening the page again. A press that goes to another page adds that page to the list and opens this one again.
+5. After the model's rounds (up to `A11Y_AGENT_PLANS`, default 6), the scripted picks press one of each kind of control it left untried, up to 8: the same picks as the fixed explorer.
+6. A control tried before in the run, with the same role and name (numbers left out, so "Add item 3" and "Add item 14" are one), is not pressed again. The header menu on every page is pressed once.
+
+The next pages are the model's picks first, then links in the main content before menus, headers and footers, pages near the start page first, and one page for each part of the site.
+
+### When something goes wrong
+
+- A step that fails because the page closed, crashed or moved opens the page again, and the rest of the plan goes on. The error is listed in `explorer.json`.
+- A page has `A11Y_PAGE_MINUTES` (default 10). When the time is up, exploring stops on that page and its findings are kept. A step that is still running 3 minutes after that is stopped with its session, and the findings saved after the last completed state are used.
+- When the model does not answer usably twice on a page, the scripted picks explore the rest of that page. After three failures in a row, they explore the rest of the run alone, and the report says so.
+- `A11Y_AGENT_AI_SECONDS` (default 120) is how long one answer may take. A small model on a laptop can need longer.
+
+### Safety
+
+Everything in [Limits that always hold](#limits-that-always-hold) applies, whatever the model chooses. Typing is only into plain text and search fields: never a password, a sign-in or personal field (name, email, phone, address, card, code) or one that is disabled or read-only, and at most 60 letters, digits, spaces or simple punctuation. `Enter` in a text field is refused, except in a search field, so a form is never sent.
+
+### What it saves
+
+A folder in `results/agent/`, or the one `--output` names:
+
+- `index.html`, `details.html` and `violations.xlsx`: the report, the full evidence and the workbook, as for `npm run auto`.
+- `results.json`: the results, with `run.kind` `agent` (see [results.json](#resultsjson)).
+- `explorer.json`: what was tested and who chose it: for each page the presses (chosen by the AI or by the scripted picks), fields typed into, what opened, refusals, model rounds and failures, and time; every decision; every error.
+- `transcript.json`: every session step, with what was asked and a short form of the answer.
+- `pages/01`, `pages/02`, …: each page's own session evidence and screenshots.
+
+No video is recorded in this mode; `A11Y_VIDEO` applies to `npm run auto`.
 
 | Option | Setting in `.env` | What it does |
 | --- | --- | --- |
 | `--reader voiceover\|nvda\|virtual\|browser-only` | `A11Y_AGENT_READER` | Who listens. Default: VoiceOver on a Mac, NVDA on Windows, the virtual reader elsewhere |
-| `--policy ai\|claude\|scripted` | `A11Y_AGENT_POLICY` | Who decides the steps (below) |
-| `--steps 120` | | The most steps the agent takes, 5 to 500 |
+| `--policy ai\|tools\|claude\|scripted` | `A11Y_AGENT_POLICY` | Who decides the steps (below). Default: `ai` when a model is found, otherwise `scripted` |
+| `--pages 5` | `A11Y_AGENT_PAGES` | With `ai`: the most pages to test, 1 to 100 |
+| | `A11Y_PAGE_MINUTES` | With `ai`: minutes for each page (default 10) |
+| | `A11Y_AGENT_PLANS`, `A11Y_AGENT_AI_SECONDS` | With `ai`: model rounds for each page (default 6), and seconds to wait for one answer (default 120) |
+| `--steps 120` | | With `tools` and `scripted`: the most steps, 5 to 500 |
 | `--output folder` | | Where the folder is saved |
-| `--role interviewer\|candidate` | | Sign in first, with the credentials in `.env`, as for auto |
-| `--ready selector` | | Wait for this element before the first step |
+| `--role interviewer\|candidate` | `A11Y_ROLE` | Sign in first, with the credentials in `.env`, as for auto. `signed-out` signs in as no one |
+| `--ready selector` | | Wait for this element before the first step on each page |
 | `--masked-evidence` | `A11Y_EVIDENCE=masked` | With `--role`: keep readable evidence, typed values masked |
 
 ### Who decides the steps
 
-- `--policy ai`: a model through the AI SDK calls the session tools itself. It uses the same settings as the other AI checks (`A11Y_AI_PROVIDER`, `A11Y_AI_MODEL`; see [Optional AI checks](../README.md#optional-ai-checks)). Ollama with `qwen2.5:7b` is free and runs on your computer: `A11Y_AI_PROVIDER=ollama`. Gemini, Groq and the AI Gateway work too, with their keys. This is the default when such a model is set.
+- `--policy ai`: the AI explorer, above. Any model the other AI checks use works, including the AI command line tools.
+- `--policy tools`: a model through the AI SDK calls the session tools itself, one at a time, on one page. It needs a model with tool calls: Ollama, Gemini, Groq or the AI Gateway, not a command line tool.
 - `--policy claude`: Claude Code (the `claude` command, signed in) drives the auditor's own MCP server. Its shell, file, web and agent tools are turned off for the run.
-- `--policy scripted`: no model. A fixed explorer reads the page, scans it, listens at each Tab stop until focus comes back round, presses one of each kind of control that opens, switches or toggles something, and checks what opened. This is the default with no model set, and what the CI runs on every change.
+- `--policy scripted`: no model. A fixed explorer reads one page, scans it, listens at each Tab stop until focus comes back round, presses one of each kind of control that opens, switches or toggles something, and checks what opened. This is what runs when no model is found, and what the CI runs on every change.
 
-The program opens the page and ends the session itself, so a model cannot move the session to another page.
+With `tools`, `claude` and `scripted`, the program opens the page and ends the session itself, so a model cannot move the session to another site, and the folder holds `agent-session.html`, `agent-session.json`, `agent-session-violations.xlsx`, `results.json` and `transcript.json`.
 
 ## Let your assistant audit a page
 
@@ -67,6 +106,9 @@ Then ask, for example: "Use the audit_with_screen_reader prompt on https://stagi
 | `read_page` | Read the page from the top with the reading cursor and check the order against the layout |
 | `scan_page` | The scripted page scan (axe-core and the speech rules) on the page as it is now, with a menu or dialog open |
 | `screenshot` | The page or one control, with typed values masked. Comes back as an image the assistant can look at |
+| `type_text` | Type a few words into a text or search field and listen, for suggestions, a count or an error. Refused for passwords, sign-in and personal fields; nothing is sent |
+| `list_links` | Links to other pages on the same site that are safe to open, with the part of the page each is in |
+| `reset_page` | Open the start page again as it first loaded, or another path on the same site, after a press moved away or a dialog would not close |
 | `note_finding` | Save what the agent noticed, with the speech it is about, as `needs-review` or `advisory` |
 | `end_session` | Stop the reader, close the browser and write `results.json`, the report, the evidence and the workbook |
 
@@ -81,13 +123,13 @@ One session runs at a time, and while it is open the other run tools wait for `e
 
 ## results.json
 
-`auto` writes `results.json` in its output folder, and so does every agent session. `audit`, `discover` and `reading-order` write it beside their report, named after it: `results/discovery.json` gets `results/discovery.results.json`. The MCP tools return its path as `results`.
+`auto` and the AI explorer write `results.json` in their output folder, and so does every agent session. `audit`, `discover` and `reading-order` write it beside their report, named after it: `results/discovery.json` gets `results/discovery.results.json`. The MCP tools return its path as `results`.
 
 The format is in [results.schema.json](results.schema.json) (JSON Schema 2020-12). Its sections:
 
 | Section | What it holds |
 | --- | --- |
-| `run` | What wrote the file (`auto`, `audit`, `discover`, `reading-order` or `agent-session`), the site, the role, the screen readers and their versions, the evidence mode, and the app context it read |
+| `run` | What wrote the file (`auto`, `audit`, `discover`, `reading-order`, `agent` or `agent-session`), the site, the role, the screen readers and their versions, the evidence mode, and the app context it read |
 | `summary` | The result, the counts of issues by result and severity, and one sentence to read out |
 | `pages` | Each page or journey with its result, its purpose from the app context, errors, coverage and its evidence file |
 | `issues` | Each problem once, with every place it was found: page, element, selector, who found it, what the reader said there, the screenshot, and the other checks that found the same element. With the fix, the steps to check the fix by hand, and a suggested fix where there is one |

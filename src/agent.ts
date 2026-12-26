@@ -174,7 +174,7 @@ async function main() {
     console.log(`The AI explorer (${ai!.label}) is auditing ${url.href} with ${reader}: up to ${pages} ${pages === 1 ? "page" : "pages"}, ${pageMinutes} minutes a page. Keep the browser window in front while the screen reader speaks.`);
     const run = await explore({
       url: url.href, reader, folder, ai: ai as AiSetup, planner: aiPlanner(ai as AiSetup, { timeoutMs: seconds * 1000 }), pages, pageMinutes,
-      plansPerPage: Number(process.env.A11Y_AGENT_PLANS || 6), stepsPerPage: Math.max(steps, 400), role: values.role ?? process.env.A11Y_ROLE ?? null, ready: values.ready ?? null,
+      plansPerPage: Number(process.env.A11Y_AGENT_PLANS || 6), stepsPerPage: Math.max(steps, 400), role: [values.role, process.env.A11Y_ROLE].map((value) => value?.trim()).find((value) => value && value !== "signed-out") ?? null, ready: values.ready ?? null,
       maskedEvidence: Boolean(values["masked-evidence"]), context: contextLines(url.href), log: (line) => console.log(line),
     });
     console.log(run.summary.sentence);

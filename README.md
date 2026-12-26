@@ -22,7 +22,9 @@ npm start
 3. **A test site.** If `.env` has a test account, the run signs in and presses buttons, which can change data. It asks whether the site is a test site before it does, and otherwise checks the pages without pressing anything.
 4. **The screen reader.** On a Mac it checks that VoiceOver can be controlled with AppleScript; on Windows, that NVDA is installed. If not, it says how to set it up and offers to run without a screen reader this time.
 
-Then it prints what will happen, runs the automatic mode (`npm run auto`), and opens the report, `results/auto/index.html`, in your browser. Run `npm start` again at any time; once everything is in place it asks nothing.
+5. **Who explores.** The AI explorer is the main way: an AI model chooses what to open, type and press on each page and which pages to visit, and the screen reader listens at every step. It looks for Claude Code, Codex or Gemini CLI (installed and signed in), then for Ollama running on your computer (free: `ollama pull qwen2.5:7b`). With VoiceOver it needs Playwright's WebKit, which it offers to install. With no model, or with `A11Y_EXPLORER=scripted` in `.env`, the scripted automatic mode (`npm run auto`) runs instead, and it runs too if the AI explorer cannot finish.
+
+Then it prints what will happen, runs the AI explorer or the automatic mode, and opens the report, `results/auto/index.html`, in your browser. Run `npm start` again at any time; once everything is in place it asks nothing.
 
 Only test sites you own or have permission to test.
 
@@ -143,7 +145,9 @@ Environment variables, all optional:
 | `A11Y_VIDEO_QUALITY` | `70` | picture quality of each frame, 10 to 100 |
 | `A11Y_VIDEO_OVERLAYS` | `auto` | step titles drawn on the video: `on`, `off`, or `auto` (off with a real screen reader, so it never reads them) |
 | `A11Y_CONTEXT` | `a11y-context.json` | the app context file: what the app and each page are for, the flows, and what never to open or press ([guide](docs/13-agent-first.md#tell-the-auditor-about-your-app)) |
-| `A11Y_AGENT_READER`, `A11Y_AGENT_POLICY` | the computer's reader; `ai` with a model set, otherwise `scripted` | who listens and who decides the steps in `npm run agent` |
+| `A11Y_EXPLORER` | `ai` | who explores in `npm start`: `ai`, the AI explorer when a model is found, or `scripted`, the automatic mode |
+| `A11Y_AGENT_READER`, `A11Y_AGENT_POLICY` | the computer's reader; `ai` when a model is found, otherwise `scripted` | who listens and who decides the steps in `npm run agent` |
+| `A11Y_AGENT_PAGES`, `A11Y_AGENT_PLANS`, `A11Y_AGENT_AI_SECONDS` | `5`, `6`, `120` | the AI explorer: the most pages, the model rounds for each page, and the seconds to wait for one answer. `A11Y_PAGE_MINUTES` limits each page, as for auto |
 | `A11Y_AGENT_IDLE_MS`, `A11Y_AGENT_MAX_STEPS` | `600000`, `300` | when an idle MCP session ends by itself, and the most steps a session takes |
 
 In GitHub Actions, set these under **Settings > Secrets and variables > Actions**:
@@ -315,7 +319,7 @@ Every pull request gets a review from several AI models (`.github/workflows/ai-p
 npm run agent -- /work/interviews
 ```
 
-An agent explores the page with VoiceOver (Mac), NVDA (Windows) or the virtual reader on: it listens at each Tab stop, presses one of each kind of control that opens or toggles something, scans what opened, and saves `results.json`, the report and a transcript of every step in `results/agent/`. With a model set (`A11Y_AI_PROVIDER=ollama` is free) the model decides the steps; with none, a fixed explorer does. The verdicts still come from the scripted checks, and controls such as Delete or Submit are never pressed. `auto`, `audit`, `discover` and `reading-order` write `results.json` too, for programs and assistants to read.
+The AI explorer audits up to 5 pages of the site with VoiceOver (Mac), NVDA (Windows) or the virtual reader: an AI model chooses which menus, dialogs, tabs, fields and widgets to open on each page and which pages to visit, and the scripted picks press one of each kind of control it leaves. What opens is scanned and listened to, then closed again. A page that hangs, crashes or runs out of time does not stop the run, and when the model does not answer, the scripted picks carry on. The verdicts still come from the scripted checks, controls such as Delete or Submit are never pressed, passwords and personal fields are never typed into, and nothing is sent. It saves the report, `results.json` and `explorer.json` (what was tested and who chose it) in `results/agent/`. With no model it runs a fixed one-page explorer instead. `auto`, `audit`, `discover` and `reading-order` write `results.json` too, for programs and assistants to read.
 
 To tell the auditor what your app is, what each page is for and what never to open or press, copy `a11y-context.example.json` to `a11y-context.json` and fill it in. The agent plans from it, auto skips what it names, and `results.json` gives each page its purpose. Both are in the [agent-first guide](docs/13-agent-first.md).
 
@@ -339,7 +343,7 @@ claude mcp add a11y-auditor -- npx --yes github:sumanthtps/deque-a11y-auditor mc
     url: https://staging.example.com
 ```
 
-The MCP server offers 22 tools: audit a page, run a test case with VoiceOver, NVDA, the virtual reader, or browser only, read a page start to end, compare two runs, check the sign-in settings, list findings, explain a rule, list runs, run the self-test, read a run's `results.json`, read the app context, and a live session in which the assistant itself presses, listens and scans, step by step ([agent-first guide](docs/13-agent-first.md)). The three that open a page can sign in as the interviewer or the candidate, with credentials taken only from the server's environment variables. The Action runs on Linux, macOS (VoiceOver), and Windows (NVDA) and uploads the report. Inputs, outputs, assistant setup, and safety limits are in the [command line, MCP, and Action guide](docs/12-cli-mcp-action.md).
+The MCP server offers 25 tools: audit a page, run a test case with VoiceOver, NVDA, the virtual reader, or browser only, read a page start to end, compare two runs, check the sign-in settings, list findings, explain a rule, list runs, run the self-test, read a run's `results.json`, read the app context, and a live session in which the assistant itself presses, types, listens and scans, step by step ([agent-first guide](docs/13-agent-first.md)). The three that open a page can sign in as the interviewer or the candidate, with credentials taken only from the server's environment variables. The Action runs on Linux, macOS (VoiceOver), and Windows (NVDA) and uploads the report. Inputs, outputs, assistant setup, and safety limits are in the [command line, MCP, and Action guide](docs/12-cli-mcp-action.md).
 
 ## Slide decks
 

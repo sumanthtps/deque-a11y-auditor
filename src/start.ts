@@ -198,6 +198,19 @@ async function main() {
     if (choice.model) model = choice.label;
     else console.log(`\nNo AI model was found for the AI explorer, so the scripted automatic mode runs. ${choice.reason}`);
   }
+  // With VoiceOver, the AI explorer's live session uses Playwright's WebKit, which VoiceOver reads with Option-Tab.
+  if (model && reader === "VoiceOver") {
+    const { webkit } = await import("playwright");
+    if (!existsSync(webkit.executablePath())) {
+      console.log("\nThe AI explorer listens with VoiceOver in Playwright's WebKit, which is not installed.");
+      const install = interactive && yes(await ask("Install it now with: npx playwright install webkit? [Y/n] ", "y"))
+        && spawnSync(process.platform === "win32" ? "npx.cmd" : "npx", ["playwright", "install", "webkit"], { stdio: "inherit", cwd: repo, shell: process.platform === "win32" }).status === 0;
+      if (!install) {
+        console.log("Then the scripted automatic mode runs this time. Install WebKit with npx playwright install webkit to use the AI explorer.");
+        model = null;
+      }
+    }
+  }
 
   // 6. What happens next, then the run.
   console.log("\nWhat happens next:");
