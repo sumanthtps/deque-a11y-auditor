@@ -506,10 +506,17 @@ export async function explore(options: ExploreOptions) {
       queue.splice(at++, 0, pick);
       sections.add(sectionOf(new URL(pick, start).href));
     }
+    // A section not seen yet comes first; when there are too few, more pages of one section fill the list
+    // (a small site such as /demo/home.html, /demo/news.html is all one section).
+    const later: string[] = [];
     for (const next of nextPages(links, start.href, shared.queued, sections)) {
       const section = sectionOf(new URL(next, start).href);
-      if (sections.has(section)) continue;
+      if (sections.has(section)) { later.push(next); continue; }
       sections.add(section);
+      shared.addPage(next);
+    }
+    for (const next of later) {
+      if (queue.length - index - 1 >= settings.pages - outcomes.length) break;
       shared.addPage(next);
     }
   }
