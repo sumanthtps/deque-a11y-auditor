@@ -269,7 +269,9 @@ async function survivesForcedColors(page: Page, index: number) {
   }, index);
 }
 
-export async function keyboardPass(page: Page, { limit = 400 } = {}) {
+// wraps: the page is a desktop app's window, where Tab goes from the last control back to the first, with no
+// browser address bar to leave to. A window with one control then keeps focus on it, which is not a trap.
+export async function keyboardPass(page: Page, { limit = 400, wraps = false } = {}) {
   await page.evaluate(install);
   await page.evaluate(axe.source);
   const address = page.url();
@@ -328,6 +330,11 @@ export async function keyboardPass(page: Page, { limit = 400 } = {}) {
             break;
           }
         }
+        end = "cycle";
+        break;
+      }
+      if (wraps && stops.length === 1 && !stop.frame
+        && !(await page.evaluate((selector: string) => window.__keyboard.missed(selector, false), controls)).filter((item) => !item.impossible && !item.removed).length) {
         end = "cycle";
         break;
       }

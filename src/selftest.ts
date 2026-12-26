@@ -3,6 +3,7 @@
 // something, or cry wolf, fails CI. Prints the catch rate and the false positives.
 //
 //   npm run selftest [-- --output results/selftest]
+//   npm run selftest -- --electron fixtures/electron-practice   (every page inside an Electron window)
 import "./env.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -12,6 +13,7 @@ import { chromium } from "playwright";
 import { scanState } from "./discover.ts";
 import { serveFolder } from "./aria-at.ts";
 import { messageOf } from "./files.ts";
+import { electronBrowser, electronSetting } from "./electron.ts";
 
 const folder = fileURLToPath(new URL("../fixtures/practice/", import.meta.url));
 
@@ -80,12 +82,16 @@ export function gradeMarkdown(result: ReturnType<typeof grade>, label: string = 
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { output: { type: "string", default: "results/selftest" }, page: { type: "string" }, "update-snapshots": { type: "boolean" } } });
+  const { values } = parseArgs({ options: { output: { type: "string", default: "results/selftest" }, page: { type: "string" }, "update-snapshots": { type: "boolean" }, electron: { type: "string" } } });
+  // With --electron, each practice page opens inside the Electron app's window, so the catch rate shows
+  // whether the checks find in an app what they find on a site.
+  const electron = electronSetting(values.electron);
   const manifest: Manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
   const output = resolve(values.output);
   await mkdir(output, { recursive: true });
   const server = await serveFolder(folder);
-  const browser = await chromium.launch();
+  const browser = electron ? await electronBrowser(electron) : await chromium.launch();
+  const browserName = electron ? "electron" : "chromium";
   const found: Found = {};
   const started = Date.now();
   try {
@@ -94,9 +100,10 @@ async function main() {
       const source = join(output, entry.page.replace(/\.html$/, ".json"));
       try {
         const run = await scanState(browser, { name: entry.page, actions: [] }, {
-          url, target: entry.page, source, browserName: "chromium", restricted: false, role: "practice", live: false, interact: true, tabLimit: 80,
+          url, target: entry.page, source, browserName, restricted: false, role: "practice", live: false, interact: true, tabLimit: 80,
           explore: entry.explore ? 80 : 0, exploreSeed: 1, submitForms: Boolean(entry.submit),
-          ariaBaseline: join(folder, "snapshots", entry.page.replace(/\.html$/, ".yml")), updateAria: values["update-snapshots"],
+          // The saved trees are Playwright's Chromium's, and Electron's Chromium may expose a page a little differently.
+          ariaBaseline: electron ? null : join(folder, "snapshots", entry.page.replace(/\.html$/, ".yml")), updateAria: values["update-snapshots"],
         });
         await writeFile(source, JSON.stringify(run, null, 2));
         // The practice pages' trees are committed, so a change to a page, or to how the browser exposes it, shows up.
@@ -114,12 +121,12 @@ async function main() {
   }
   const result: ReturnType<typeof grade> & { seconds?: number } = grade(values.page ? { ...manifest, pages: manifest.pages.filter((item) => item.page === values.page) } : manifest, found);
   result.seconds = Math.round((Date.now() - started) / 1000);
-  const markdown = gradeMarkdown(result);
+  const markdown = gradeMarkdown(result, electron ? `${process.platform}, inside Electron ${browser.version()}` : process.platform);
   await writeFile(join(output, "summary.json"), JSON.stringify(result, null, 2));
   await writeFile(join(output, "summary.md"), markdown);
   if (process.env.GITHUB_STEP_SUMMARY) await writeFile(process.env.GITHUB_STEP_SUMMARY, `${markdown}\n`, { flag: "a" });
   console.log(markdown);
-  console.log(`SELFTEST_SUMMARY ${JSON.stringify({ platform: process.platform, caught: result.caught, groups: result.groups, fixesRight: result.fixesRight, fixes: result.fixes, falsePositives: result.falsePositives, seconds: result.seconds })}`);
+  console.log(`SELFTEST_SUMMARY ${JSON.stringify({ platform: process.platform, ...(electron ? { electron: browser.version() } : {}), caught: result.caught, groups: result.groups, fixesRight: result.fixesRight, fixes: result.fixes, falsePositives: result.falsePositives, seconds: result.seconds })}`);
   process.exitCode = result.ok ? 0 : 1;
 }
 

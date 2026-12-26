@@ -96,11 +96,15 @@ export function focusedFacts(): FocusedFacts | null {
 
 const markerText = "Tab check starts";
 
+// The app a reader listens to when it is not a browser: an Electron app (src/electron.ts).
+const frontApps = new WeakMap<Reader, RegExp>();
+export const listenToApp = (reader: Reader, pattern: RegExp) => { frontApps.set(reader, pattern); };
+
 // VoiceOver speaks for the app in front. Speech from any other app is private and never belongs in a report.
 async function browserInFront(reader: Reader) {
   if (!reader.cursorItem) return;
   const { app } = await reader.cursorItem().catch(() => ({ app: "" }));
-  if (app && !/chrom|webkit|playwright|safari/i.test(app)) throw new Error("Another app came to the front, so the screen reader pass stopped and nothing it heard was saved. Keep the browser window in front while the screen reader speaks.");
+  if (app && !(frontApps.get(reader) ?? /chrom|webkit|playwright|safari/i).test(app)) throw new Error("Another app came to the front, so the screen reader pass stopped and nothing it heard was saved. Keep the window being tested in front while the screen reader speaks.");
 }
 
 // Listens until the reader has spoken and then stayed quiet, or until the time runs out. VoiceOver's usage

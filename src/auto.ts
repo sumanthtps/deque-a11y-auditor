@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright";
+import { electronBrowser, electronSetting, electronStart } from "./electron.ts";
 import { grantPermissions, mediaArguments } from "./consent.ts";
 import { findPages } from "./crawl.ts";
 import { exploreOptions, judgmentModels, pageSite, requireTestSite, runRecord, scanState } from "./discover.ts";
@@ -226,7 +227,7 @@ async function main() {
     "private-evidence": { type: "boolean" }, "masked-evidence": { type: "boolean" }, "keep-cookies": { type: "boolean" }, "deny-permissions": { type: "boolean" },
     waivers: { type: "string" }, "tab-stops": { type: "string", default: "60" }, "press-toggles": { type: "string", default: "12" },
     explore: { type: "string" }, "explore-seed": { type: "string" }, "aria-baselines": { type: "string" }, "update-aria-baselines": { type: "boolean" }, "ai-judgment": { type: "boolean" },
-    "listen-repeats": { type: "string" },
+    "listen-repeats": { type: "string" }, electron: { type: "string" },
   } });
   if (positionals.length > 1) throw new Error(`Give one page to start from, not ${positionals.length}: ${positionals.join(" ")}`);
   values.url ??= positionals[0];
@@ -246,11 +247,21 @@ async function main() {
   for (const line of envLines()) console.log(line);
   const { HR_INTERVIEWER_EMAIL: email, HR_INTERVIEWER_PASSWORD: password } = process.env;
   if (Boolean(email) !== Boolean(password) && !values.role && !values["signed-out"]) console.log(`${email ? "HR_INTERVIEWER_PASSWORD" : "HR_INTERVIEWER_EMAIL"} is not set, so auto does not sign in as the interviewer.`);
+  // An Electron app (--electron, or A11Y_ELECTRON_APP in .env) is tested from its first window, signed out,
+  // in place of a site: the window's own address stands in for the page, and nothing is crawled.
+  const electron = electronSetting(values.electron as string | undefined);
+  const app = electron ? await electronStart(electron) : null;
+  if (electron) {
+    if (values.role || values["sign-in"] || values["storage-state"]) throw new Error("--electron starts the app with an empty profile, signed out, so it takes no --role, --sign-in, or --storage-state.");
+    values.url = app!.url;
+    values["signed-out"] = true;
+  }
   if (!values.url && process.env.BASE_URL) values.url = process.env.BASE_URL;
   if (!values.url) throw new Error("Set A11Y_PAGE (or BASE_URL) in .env to say where to start, or give the page on the command line (npm run auto -- /some/page), or pass --approve to accept the behavior that was last recorded.");
   const readerName = chosenReader(values);
   const listen = Boolean(readerName);
-  const url = targetUrl(values.url);
+  const url = electron ? new URL(String(values.url)) : targetUrl(values.url);
+  const appName = electron ? app!.title || "the Electron app" : null;
   const [limit, perSection, items] = [wholeNumber(values, "max-pages", 200), wholeNumber(values, "per-section", 50), wholeNumber(values, "items", 2000)];
   const readPages = values["read-pages"] === "all" ? limit : wholeNumber(values, "read-pages", 200);
   // At each page the reader reads, it also listens at each Tab stop and after pressing toggles and the
@@ -285,19 +296,25 @@ async function main() {
   // Restricted runs keep only a fingerprint of names and addresses, which is enough to notice a change.
   const kept = (text: string) => (restricted ? createHash("sha256").update(text).digest("hex").slice(0, 12) : text);
   const common = { session, ready: values["landing-ready"], role, restricted, keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"] };
+  if (appName) console.log(`Starting the Electron app "${appName}" (Electron ${app!.version}) with an empty profile, at its first window ${url.href}.`);
   console.log(`Starting at ${url.href}, ${session ? `signed in as the ${role}` : "signed out"}, ${interact ? "pressing controls" : "pressing nothing"}, report in ${values.output}.`);
   if (listen) console.log(`${readerName} will read ${readPages === 1 ? "the first page" : `up to ${readPages} pages`} after the scan. A11Y_SCREEN_READER=off in .env skips it.`);
   if (listen && repeats === "once") console.log(`Listening once per repeat is on (A11Y_LISTEN_REPEATS=once): copies of a control already heard, such as the same button on each row, are not listened to. The report says how many.`);
 
-  const browser = await chromium.launch({ args: values["deny-permissions"] ? [] : mediaArguments("chromium") });
+  const browser = electron ? await electronBrowser(electron) : await chromium.launch({ args: values["deny-permissions"] ? [] : mediaArguments("chromium") });
   let found: { pages: FoundPage[]; untested: UntestedPage[]; movedTo?: string } | undefined;
   const runs: Awaited<ReturnType<typeof scanState>>[] = [];
   try {
-    const context = await browser.newContext({ locale: "en-US", storageState: session, acceptDownloads: false });
-    if (!values["deny-permissions"]) await grantPermissions(context, url.href);
-    found = await findPages(context, { url: url.href, limit, perSection, ready: values["landing-ready"], keepCookies: values["keep-cookies"] });
-    await context.close();
-    if (found.movedTo) console.log(`The start page moved to ${found.movedTo}, so the scan tests that site.`);
+    if (electron) {
+      // An app has no links to crawl: its first window is the one page.
+      found = { pages: [{ url: url.href, title: appName! }], untested: [] };
+    } else {
+      const context = await browser.newContext({ locale: "en-US", storageState: session, acceptDownloads: false });
+      if (!values["deny-permissions"]) await grantPermissions(context, url.href);
+      found = await findPages(context, { url: url.href, limit, perSection, ready: values["landing-ready"], keepCookies: values["keep-cookies"] });
+      await context.close();
+      if (found.movedTo) console.log(`The start page moved to ${found.movedTo}, so the scan tests that site.`);
+    }
     console.log(`Found ${found.pages.length} pages to test and ${found.untested.length} to list as untested.`);
     let next = 0;
     // Each page has its own browser context, so pages do not affect each other.
@@ -306,21 +323,21 @@ async function main() {
       while (next < toScan.length) {
         const index = next++;
         const address = new URL(toScan[index].url);
-        const name = restricted ? `Page ${index + 1}` : address.pathname + address.search;
+        const name = restricted ? `Page ${index + 1}` : appName ?? address.pathname + address.search;
         // Each page gets its own browser and a time limit, so one page that never settles (seen on a large shop)
         // cannot hold up the run or leave it with no report: at the limit its browser is closed, and the page is
-        // listed with what was found before then.
-        const own = await chromium.launch({ args: values["deny-permissions"] ? [] : mediaArguments("chromium") });
+        // listed with what was found before then. An Electron app gets a fresh copy of the app in the same way.
+        const own = electron ? await electronBrowser(electron) : await chromium.launch({ args: values["deny-permissions"] ? [] : mediaArguments("chromium") });
         let timedOut = false;
         const timer = setTimeout(() => { timedOut = true; own.close().catch(() => {}); }, pageMinutes * 60000);
         runs[index] = await scanState(own, { name, actions: [] }, {
           ...common, url: address, target: address.origin + address.pathname, source: join(folder, `page-${index + 1}.json`),
-          browserName: "chromium", interact, submitForms: values["submit-empty-forms"], openStates: true, waivers,
+          browserName: electron ? "electron" : "chromium", interact, submitForms: values["submit-empty-forms"], openStates: true, waivers,
           explore: explore.presses, exploreSeed: explore.seed,
           ariaBaseline: values["aria-baselines"] && join(values["aria-baselines"], baselineName(address)),
           updateAria: values["update-aria-baselines"], aiJudgment,
         }).catch((error: unknown) => {
-          const run = runRecord(name, address.origin + address.pathname, own, "chromium", restricted, values.role ?? "signed out");
+          const run = runRecord(name, address.origin + address.pathname, own, electron ? "electron" : "chromium", restricted, values.role ?? "signed out");
           run.result = "blocked";
           run.errors.push(messageOf(error));
           return run;
@@ -356,7 +373,7 @@ async function main() {
       const address = new URL(page.url);
       const presses = pressable(runs[index]);
       const run = await readThrough({ ...common, url: address, target: address.origin + address.pathname, source: join(folder, `spoken-${index + 1}.json`), limit: items,
-        tabStops, presses, stateLimit: interact ? pressToggles : 0, repeats, progress: (line) => console.log(`  ${line}`) });
+        tabStops, presses, stateLimit: interact ? pressToggles : 0, repeats, progress: (line) => console.log(`  ${line}`), electron });
       done += 1;
       heardDropped += applyPressVerdicts(runs[index], run, readerName!);
       heardConfirmed += runs[index].checks.filter((check: Check) => check.confirmedBy).length;
@@ -417,6 +434,7 @@ async function main() {
     ...(interact ? [`Pressed ${pressed} controls, including clickable divs, tabs, switches, and the controls inside menus and dialogs they opened, and scanned ${opened} menus, dialogs, and panels that appeared. Controls named like Delete, Send, Sign out, or Pay were never pressed, and every request that could change data was blocked.${alike ? ` ${alike} controls that look like one already pressed (the same button on every row) were not pressed again.` : ""}`] : ["Nothing was pressed (--look-only), so content behind menus, tabs, and dialogs is untested."]),
     ...(listen ? [readerProblem ? `${readerName} could not read the pages: ${readerProblem} Run npx deque-a11y-auditor doctor for the setup steps.` : `${readerName} read ${plural(read.length, "page")}${found.pages.length > read.length ? ` of ${found.pages.length}; set A11Y_READ_PAGES=all in .env (or add --read-pages all) to read every page` : ""}${tabStops ? `, listened at up to ${tabStops} Tab stops on each` : ""}${interact && pressToggles ? `, and pressed up to ${pressToggles} toggles on each and the controls the scan found silent, listening to what followed` : ""}.${heardDropped ? ` ${heardDropped} scan ${heardDropped === 1 ? "finding was" : "findings were"} dropped because ${readerName} did announce the change.` : ""}${heardConfirmed ? ` ${heardConfirmed} ${heardConfirmed === 1 ? "was" : "were"} confirmed because ${readerName} stayed silent.` : ""}${read[0]?.readerSetup ? ` Setup: ${setupLine(read[0].readerSetup)}.` : ""}`]
       : [process.platform === "darwin" || process.platform === "win32" ? "No screen reader was used (--no-screen-reader)." : "No screen reader was used: VoiceOver needs a Mac and NVDA needs Windows."]),
+    ...(electron ? [`Tested inside the Electron app "${appName}" (Electron ${app!.version}), started afresh with an empty profile for each pass. Only its first window was tested; other windows, native menus, and the menu bar are untested.`] : []),
     ...(evidence === "private" ? ["Evidence is private: page names, text, and code are replaced with fingerprints. For readable evidence on a test account, add --masked-evidence or set A11Y_EVIDENCE=masked in .env."] : []),
     ...(approved ? [] : ["No behavior has been approved yet. Check the Tab order and announcements once, then run with --approve to be told when they change."]),
     "No issue found does not mean that a page passes. The full evidence lists the checkpoints that still need a person.",
@@ -424,8 +442,9 @@ async function main() {
   const workbook = await writeViolations(join(folder, "violations.xlsx"), entries);
   const details = join(folder, "details.html");
   const overview = { pages, notes, compared: Boolean(previous), untested: restricted ? found.untested.map(({ reason }) => ({ url: "An address", reason: reason.startsWith("Similar") ? "Similar to other pages" : reason })) : found.untested };
-  const title = `Accessibility issues: ${restricted ? role : url.host}`;
-  await writeHtmlReport(details, entries, `Full evidence: ${restricted ? role : url.host}`, { workbook, overview });
+  const where = appName ?? url.host;
+  const title = `Accessibility issues: ${restricted ? role : where}`;
+  await writeHtmlReport(details, entries, `Full evidence: ${restricted ? role : where}`, { workbook, overview });
   const issues = issueList(entries);
   const report = join(folder, "index.html");
   await writeIssueReport(report, {
