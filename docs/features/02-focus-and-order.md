@@ -73,7 +73,8 @@ Back to the [feature index](README.md).
 
 **How it is implemented**
 
-- The keyboard pass, `keyboardPass()` in `src/keyboard.ts`, presses Tab up to 400 times. At each stop, the in-page helper records `hidden` (no size, transparent, or clipped by an `overflow: hidden` ancestor), `offscreen` (outside the viewport), and `covered` (fully under a fixed or sticky element).
+- The keyboard pass, `keyboardPass()` in `src/keyboard.ts`, presses Tab up to 400 times. At each stop, the in-page helper records `hidden` (no size, transparent, or clipped by an `overflow: hidden` ancestor), `offscreen` (outside the viewport), and `covered` (fully under a fixed or sticky element: every sample point on the element lands on one fixed or sticky layer that does not hold the element itself, looked at once scrolling has settled, so a link in a sticky header is not covered by that header).
+- A control that takes focus and whose own script removes it at once (`onfocus="blur()"`) is recorded as a stop and reported as `kb-focus-thrown` (2.4.7.a, failure), instead of the pass ending there as if the page had ended.
 - It then reports `kb-focus-hidden` and `kb-focus-covered`, plus `kb-no-indicator` when nothing changes on screen on focus. Stops whose computed styles stay the same when focused get a pixel check: `changesOnFocus()` screenshots the element with a 10 px margin focused and unfocused (animations off) and compares the pixels. It also reports `kb-no-indicator-forced-colors` after switching to `forcedColors: "active"` with `page.emulateMedia`, because a focus style made only of a shadow or background colour disappears in high contrast mode.
 - During journeys, the sequence check adds `sequence-hidden-focus` (section 1a). The keyboard explorer (section 6) checks again after every key, waiting 600 ms first because skip links often fade in.
 

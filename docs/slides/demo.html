@@ -379,6 +379,19 @@ npm run sign-in -- --role candidate \
   </div>
 </section>
 
+<section class="slide" aria-labelledby="h8c">
+  <div class="band b2"><b>Stage 2</b> New on December 25</div>
+  <div class="body">
+    <h2 id="h8c">Checked by hand on 7 real websites, then fixed</h2>
+    <div class="grid3">
+      <div class="card c2"><h3>Fewer false alarms</h3><p>Focus “covered” now needs fixed content that really sits over the control: Wikipedia went from 145 to 0 for its sidebar. Controls the reader said at a Tab stop are no longer “never announced”. Adverts and video frames from other sites are left out, and so are guesses such as long paragraphs called headings.</p></div>
+      <div class="card c2"><h3>Faults it used to miss</h3><p>A drop-down list that loads a page as the arrow key moves (3.2.2.a), and links whose own script removes focus (2.4.7.a), both on the W3C before-and-after demo. The crawler now tests pages near the start page before the header and footer links.</p></div>
+      <div class="card c2"><h3>Every site leaves a report</h3><p>Each page gets its own browser and a time limit, <code>A11Y_PAGE_MINUTES</code> (10 by default). IKEA used to run past 25 minutes with no report; now it finishes in 12 minutes on Linux and about 20 with VoiceOver or NVDA, and marks its slow pages as partly tested. A page that fails to load no longer stops the reader.</p></div>
+    </div>
+    <p class="small">Verdicts follow the Deque axe Auditor Checkpoint Guidelines. The real fault found by hand on gov.uk, focus lost after “No, this page is not useful”, is still reported. WCAG 2.2 A and AA: 6 criteria fully automated, 31 partly, 18 need judgment.</p>
+  </div>
+</section>
+
 <section class="slide" aria-labelledby="h9a">
   <div class="band b2"><b>Stage 2</b> In CI</div>
   <div class="body">

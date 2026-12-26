@@ -1,6 +1,6 @@
 import axe from "axe-core";
 import { acceptCookies, grantPermissions } from "./consent.ts";
-import { waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
+import { advertSelector, waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
 import type { Browser, BrowserContextOptions, ElementHandle, Page } from "playwright";
 import type { PageFinding } from "./discover.ts";
 
@@ -530,6 +530,8 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
   let openers: string[][] = [];
   let armed = false;
   let firstVisit = true;
+  // Page loads the page tried while controls were pressed or settings changed (blocked, so it stays in place).
+  let navigations = 0;
   try {
     if (!denyPermissions) await grantPermissions(context, url);
     const page = await context.newPage();
@@ -539,6 +541,12 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
       const request = route.request();
       if (armed && (!["GET", "HEAD", "OPTIONS"].includes(request.method()) || request.isNavigationRequest())) {
         stats.blocked++;
+        // A request for a new window has no frame yet, and asking for it throws.
+        if (request.isNavigationRequest()) {
+          try {
+            if (request.frame() === page.mainFrame()) navigations++;
+          } catch { /* a new window, which is closed at once */ }
+        }
         // An aborted navigation replaces the page with a browser error. An empty 204 response leaves it in place.
         return request.isNavigationRequest() ? route.fulfill({ status: 204 }) : route.abort();
       }
@@ -561,8 +569,10 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
       await page.evaluate(axe.source);
       armed = true;
     };
-    const report: Report = async (rule, element, summary, options = {}) =>
-      record(page, { rule, summary, count: 1, frame: page.mainFrame(), ...await describe(element), ...options } as PageFinding);
+    const report: Report = async (rule, element, summary, options = {}) => {
+      if (element && await element.evaluate((node, selector) => node instanceof Element && Boolean(node.closest(selector)), advertSelector).catch(() => false)) return;
+      return record(page, { rule, summary, count: 1, frame: page.mainFrame(), ...await describe(element), ...options } as PageFinding);
+    };
     // The control a press finding came from, and the message it showed, so the screen reader pass can press it
     // again and listen (src/heard-press.ts). Only controls on the page itself, not inside a frame or an opened panel.
     const pressedBy = async (trigger: ElementHandle, message: string | null = null) => {
@@ -895,6 +905,28 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
           const missing = [!facts.marked && "marked invalid (aria-invalid)", !facts.linked && "linked to its error (aria-describedby or aria-errormessage)"].filter(Boolean).join(" or ");
           await report("sr-error-not-associated", (await property.getProperty("field")).asElement(), `The field shows "${facts.text}" next to it, but is not ${missing}, so a screen reader moving to the field does not hear the error.`, options);
         }
+      }
+    }
+    // 3.2.2.a: changing a setting must not change the context. With the keyboard only, as the guideline says, move
+    // each drop-down list to its next option and watch whether the page tries to load another page.
+    const selects = await page.evaluate(() => [...document.querySelectorAll<HTMLSelectElement>("select")]
+      .filter((select) => !select.disabled && !select.multiple && select.options.length > 1 && select.getClientRects().length && getComputedStyle(select).visibility !== "hidden").length).catch(() => 0);
+    for (let index = 0; index < Math.min(selects, 10); index++) {
+      await open();
+      const select = (await page.$$("select")).length > index ? await page.evaluateHandle((at) => [...document.querySelectorAll<HTMLSelectElement>("select")]
+        .filter((item) => !item.disabled && !item.multiple && item.options.length > 1 && item.getClientRects().length && getComputedStyle(item).visibility !== "hidden")[at] ?? null, index) : null;
+      const element = select?.asElement() as ElementHandle<HTMLSelectElement> | null | undefined;
+      if (!element) continue;
+      const before = navigations;
+      const urlBefore = page.url();
+      await element.focus().catch(() => {});
+      await page.keyboard.press("ArrowDown").catch(() => {});
+      await page.waitForTimeout(600);
+      const left = await page.evaluate((item) => document.activeElement !== item && document.activeElement !== document.body, element).catch(() => false);
+      if (navigations > before || page.url() !== urlBefore || left) {
+        const warned = await element.evaluate((item) => /\b(?:go(?:es)? to|opens?|navigat|jump|takes you|redirect)\w*/i.test(`${item.labels?.[0]?.innerText ?? ""} ${item.getAttribute("aria-describedby") ? document.getElementById(item.getAttribute("aria-describedby")!)?.innerText ?? "" : ""} ${item.title}`));
+        const what = navigations > before || page.url() !== urlBefore ? "the page tried to load another page" : "focus moved away";
+        await report("sr-change-on-input", element, `Choosing the next option in this drop-down list with the arrow keys made a change of context: ${what}. Keyboard users cannot browse the options without leaving.${warned ? " A label or description mentions it; check that the warning is visible before the list." : ""}`, warned ? { result: "needs-review" } : {});
       }
     }
     openers = [...scanned.values()].filter((names) => names.length > 1);

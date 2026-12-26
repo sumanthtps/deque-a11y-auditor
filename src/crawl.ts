@@ -31,6 +31,16 @@ export function sectionOf(address: string) {
   return `${parts.length > 1 ? `/${parts.slice(0, -1).join("/")}/*` : `/${parts.join("/")}`}${query ? `?${query}` : ""}`;
 }
 
+// 0: under the start page (/news/... from /news), 1: in the start page's folder (/demo/news.html from
+// /demo/home.html), 2: anywhere else on the site.
+export function nearness(start: string, address: string) {
+  const [from, to] = [new URL(start).pathname, new URL(address).pathname];
+  const below = from.endsWith("/") ? from : `${from}/`;
+  if (to.startsWith(below) && to !== from) return 0;
+  const folder = from.replace(/[^/]*$/, "");
+  return folder.length > 1 && to.startsWith(folder) ? 1 : 2;
+}
+
 export const isUnsafeLink = (address: string, text: string) => unsafe.test(new URL(address).pathname + new URL(address).search) || unsafe.test(text);
 
 // Finds pages by following links in the order they appear, so the same site gives the same list.
@@ -57,6 +67,8 @@ export async function findPages(context: BrowserContext, { url, limit, perSectio
   if (!first) throw new Error(`${url} is not an http or https address.`);
   const queue = [first];
   const known = new Set(queue);
+  // How near each found address is to the start page, and whether its link was in the page's content (lower first).
+  const rank = new Map<string, number>([[first, 0]]);
   const pages: FoundPage[] = [];
   const untested: UntestedPage[] = [];
   const sections = new Map<string, number>();
@@ -73,7 +85,7 @@ export async function findPages(context: BrowserContext, { url, limit, perSectio
         untested.push({ url: address, reason: `Similar to other pages in ${section}` });
         continue;
       }
-      let links: { href: string; text: string }[];
+      let links: { href: string; text: string; chrome?: boolean }[];
       try {
         const response = await page.goto(address, { waitUntil: "domcontentloaded", timeout: 20000 });
         if (response && response.status() >= 400) throw new Error(`HTTP ${response.status()}`);
@@ -87,7 +99,8 @@ export async function findPages(context: BrowserContext, { url, limit, perSectio
         known.add(reached);
         // An SVG link's href is an object whose baseVal holds the address.
         links = await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].filter((link) => !link.hasAttribute("download"))
-          .map((link) => ({ href: String((link.href as unknown as SVGAnimatedString)?.baseVal ?? link.href), text: (link.innerText || link.getAttribute("aria-label") || "").trim().slice(0, 80) })));
+          .map((link) => ({ href: String((link.href as unknown as SVGAnimatedString)?.baseVal ?? link.href), text: (link.innerText || link.getAttribute("aria-label") || "").trim().slice(0, 80),
+            chrome: Boolean(link.closest("header,nav,footer,aside,[role=banner],[role=navigation],[role=contentinfo],[role=complementary]")) })));
       } catch (error) {
         // Without its first page there is nothing to test.
         if (!pages.length) throw new Error(`The first page could not be opened. ${messageOf(error).split("\n")[0]}`);
@@ -96,13 +109,18 @@ export async function findPages(context: BrowserContext, { url, limit, perSectio
       }
       sections.set(section, (sections.get(section) ?? 0) + 1);
       pages.push({ url: address, title: await page.title() });
-      for (const { href, text } of links) {
+      for (const { href, text, chrome } of links) {
         const next = pageAddress(href, new URL(first).origin);
         if (!next || known.has(next) || files.test(new URL(next).pathname)) continue;
         known.add(next);
         if (isUnsafeLink(next, text)) untested.push({ url: next, reason: "The link could sign out, change data, or download" });
         else queue.push(next);
+        rank.set(next, nearness(first, next) * 2 + (chrome ? 1 : 0));
       }
+      // Pages near the start page come first, and links in the page's content before links in the header,
+      // navigation and footer: otherwise the logo, home and sign-in links that every page starts with use up
+      // the page limit, and the pages next to the one asked for are never tested.
+      queue.sort((a, b) => (rank.get(a) ?? 9) - (rank.get(b) ?? 9));
     }
   } finally {
     await page.close();

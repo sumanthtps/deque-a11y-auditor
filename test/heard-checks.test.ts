@@ -64,6 +64,11 @@ test("developer text in the speech is found", () => {
   assert.deepEqual(rules({ speech: "IMG_2041.jpg link", name: "IMG_2041.jpg", role: "link" }), ["sr-developer-text"]);
 });
 
+test("VoiceOver's own unlabeled-image wording beside a named image is not developer text", () => {
+  assert.deepEqual(rules({ speech: "Unlabeled image Unlabeled image W3C logo. To get missing image descriptions, open the context menu.", name: "W3C logo", role: "link" }), []);
+  assert.deepEqual(rules({ speech: "unlabeled button", name: "", role: "button" }), ["sr-developer-text"]);
+});
+
 test("silence gives no speech finding, because the caller reports it as a silent stop", () => {
   assert.deepEqual(rules({ speech: "", name: "Save", role: "button" }), []);
 });

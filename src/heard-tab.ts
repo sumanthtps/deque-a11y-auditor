@@ -65,9 +65,26 @@ export function focusedFacts(): FocusedFacts | null {
     const clean = (value?: string | null) => (value ?? "").replace(/\s+/g, " ").trim();
     // The words a sighted person reads on the control: its own text, or the text of its label.
     const field = element.matches("input,select,textarea");
+    // Text hidden for screen readers only (a "visually hidden" class: clipped, or a 1 pixel box) is not on screen,
+    // so it is not part of what a sighted person reads. GOV.UK's search button shows only an icon this way.
+    const onScreenText = (root: Element) => {
+      const parts: string[] = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const holder = node.parentElement;
+        let hidden = false;
+        for (let item: Element | null = holder; item && item !== root.parentElement; item = item.parentElement) {
+          const style = getComputedStyle(item);
+          const box = item.getBoundingClientRect();
+          if (/^rect\(0/.test(style.clip) || /^inset\((?:50|100)%/.test(style.clipPath) || (box.width <= 1 && box.height <= 1 && style.overflow === "hidden") || style.display === "none" || style.visibility === "hidden") { hidden = true; break; }
+        }
+        if (!hidden) parts.push(node.textContent ?? "");
+      }
+      return parts.join(" ");
+    };
     const visible = field
-      ? clean([...(element.labels ?? [])].map((label) => label.innerText).join(" "))
-      : ["button", "link", "tab", "menuitem", "switch", "checkbox", "radio", "option"].includes(role) ? clean(element.innerText) : "";
+      ? clean([...(element.labels ?? [])].map((label) => onScreenText(label)).join(" "))
+      : ["button", "link", "tab", "menuitem", "switch", "checkbox", "radio", "option"].includes(role) ? clean(onScreenText(element)) : "";
     return {
       target: window.axe.utils.getSelector(element), tag: element.localName, classes: [...element.classList].sort().join("."), type: attribute("type") ?? "", role, name: clean(text.accessibleText(element)), states, visible: visible.slice(0, 200),
       popup: ["true", "menu", "listbox"].includes(attribute("aria-haspopup") ?? ""),

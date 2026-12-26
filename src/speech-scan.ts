@@ -436,7 +436,11 @@ function collect() {
     const style = getComputedStyle(element);
     const size = parseFloat(style.fontSize);
     const value = shown(element);
-    return value.length > 2 && value.length <= 80 && !/[.,:;]$/.test(value) && /\p{L}/u.test(value)
+    // A heading names what follows it in a few words. A sentence in larger type (a lead paragraph, a promotion)
+    // is not one, so a paragraph of more than eight words is left out.
+    const words = value.split(/\s+/).filter((word: string) => /\p{L}/u.test(word)).length;
+    if (element.localName === "p" && words > 8) return false;
+    return value.length > 2 && value.length <= 80 && !/[.,:;!?]$/.test(value) && /\p{L}/u.test(value)
       && ((size >= bodySize && [...element.classList].some((token) => /(?:^|[-_])(?:heading|title)$/i.test(token)))
         || size >= bodySize * 1.2 || (size >= bodySize * 1.1 && Number(style.fontWeight) >= 600));
   });
@@ -608,8 +612,10 @@ function collect() {
   const relations: { group: HTMLElement[]; sides: boolean }[] = [];
   for (const parent of all("body, body *")) {
     if (parent.children.length < 3 || parent.closest<HTMLElement>("svg,table,select,pre,code") || relations.length >= 5) continue;
+    // Only blocks can be indented as replies; italic or code words inside a sentence wrap from line to line.
     const items = [...parent.children].filter((element): element is HTMLElement => element instanceof HTMLElement && onScreen(element) && exposed(element)
-      && squash(shown(element)).length > 2 && !element.matches(`${controls},${headings}`) && !["fixed", "absolute", "sticky"].includes(getComputedStyle(element).position));
+      && squash(shown(element)).length > 2 && !element.matches(`${controls},${headings}`) && !["fixed", "absolute", "sticky"].includes(getComputedStyle(element).position)
+      && !getComputedStyle(element).display.startsWith("inline"));
     for (const group of groupBy(items, (element: HTMLElement) => element.localName).values()) {
       if (group.length < 3) continue;
       const boxes = group.map((element) => element.getBoundingClientRect());
@@ -636,7 +642,11 @@ function collect() {
   const textImages = all("img[alt]:not([alt=''])").filter((image) => {
     if (!exposed(image) || !onScreen(image)) return false;
     const alt = nameOf(image);
-    if (/\b(?:logo|brand|icon|avatar|photo|photograph|portrait|picture of|image of|screenshot|chart|graph|map|diagram)\b/i.test(alt)) return false;
+    if (/\b(?:logo|brand|icon|avatar|photo|photograph|portrait|portraits|picture of|image of|screenshot|chart|graph|map|diagram|badge|seal|rating)\b/i.test(alt)) return false;
+    // 1.4.5.a: words in a picture are fine when the same words are on the page as real text.
+    if (squash(alt).length > 3 && squash(document.body.innerText).includes(squash(alt))) return false;
+    // A description of a scene (a news photo) is not the text of the picture: long, or describing people and places.
+    if (alt.split(/\s+/).length > 10 || /\b(?:shows?|showing|seen|wearing|stand(?:s|ing)?|sits?|sitting|holds?|holding|walking|crowds?|people|man|woman|men|women|children)\b/i.test(alt)) return false;
     // Words separated by spaces, so a file name such as "icecream.jpg" (sr-placeholder-alt) counts as one.
     const wordCount = alt.split(/\s+/).filter((word: string) => /\p{L}/u.test(word)).length;
     const holder = image.closest<HTMLElement>(`${headings},a[href],button,label,[role=button],[role=link]`);
@@ -746,7 +756,17 @@ function collect() {
   const site = window === window.top ? {
     title: clean(document.title),
     heading: nameOf(all("h1,[role=heading][aria-level='1']").find(exposed) ?? document.body).slice(0, 120),
-    links: links.filter((element) => nameOf(element)).slice(0, 300).map((element) => ({ name: nameOf(element).slice(0, 120), href: destination(element) })),
+    // Shared: in the header, navigation or footer that pages repeat, where 3.2.4.a expects one name for one job.
+    // In-page: a link to a place on the same page, such as a skip link, which goes nowhere else.
+    links: links.filter((element) => nameOf(element)).slice(0, 300).map((element) => {
+      const href = destination(element);
+      let inPage = false;
+      try {
+        const url = new URL(href, location.href);
+        inPage = Boolean(url.hash) && url.origin + url.pathname + url.search === location.origin + location.pathname + location.search;
+      } catch { /* not an address */ }
+      return { name: nameOf(element).slice(0, 120), href, shared: Boolean(element.closest("header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]")), inPage };
+    }),
     controls: active.filter((element) => !element.matches("a[href]") && (element.id || element.dataset.testid) && nameOf(element)).slice(0, 200)
       .map((element) => ({ key: element.dataset.testid ? `data-testid=${element.dataset.testid}` : `#${element.id}`, name: nameOf(element).slice(0, 120) })),
   } : null;
@@ -779,6 +799,31 @@ export const watchStatusMessages = (page: Page) => page.addInitScript(installRec
 export const startStatusRecording = (page: Page) => page.evaluate(() => window.__speechRecorder?.start());
 
 // Returns findings plus any frame that could not be inspected, so gaps stay visible.
+// The site a host belongs to, such as bbc.com for www.bbc.com and bbc.co.uk for news.bbc.co.uk.
+export function siteOf(host: string) {
+  const parts = host.toLowerCase().replace(/\.$/, "").split(".");
+  if (parts.length <= 2 || /^\d+$/.test(parts.at(-1)!)) return parts.join(".");
+  const second = parts.at(-2)!;
+  const short = parts.at(-1)!.length === 2 && ["co", "com", "org", "net", "gov", "ac", "edu", "ne", "or"].includes(second);
+  return parts.slice(short ? -3 : -2).join(".");
+}
+
+// A frame from another site, such as an advert or an embedded video player, is that site's code, not the page's.
+// Its frame element is still checked on the page (a title for 2.4.1.b), but not what is inside it.
+export function thirdPartyFrame(frameUrl: string, pageUrl: string) {
+  try {
+    const [frame, page] = [new URL(frameUrl), new URL(pageUrl)];
+    if (!/^https?:$/.test(frame.protocol)) return false;
+    return siteOf(frame.hostname) !== siteOf(page.hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Adverts on the page itself: their wrappers, labels and loading messages are not part of the site's interface.
+// Adverts come from another company, so a finding inside one is not the site's to fix.
+export const advertSelector = '[id*="google_ads" i],[id^="div-gpt" i],[class*="dotcom-ad" i],[id*="dotcom-ad" i],[data-ad-slot],[data-google-query-id],ins.adsbygoogle,[aria-label="Advertisement" i],[class~="advert" i],[class~="advertisement" i],[id~="advert" i],[class~="ad-slot" i],[class~="ad-container" i]';
+
 export async function scanSpeech(page: Page) {
   type Collected = ReturnType<typeof collect>;
   const findings: PageFinding[] = [];
@@ -786,13 +831,25 @@ export async function scanSpeech(page: Page) {
   const inventory: Collected["inventory"] = [];
   let site: Collected["site"] = null;
   let failed = false;
+  let outside = 0;
   for (const frame of page.frames()) {
+    if (frame !== page.mainFrame() && thirdPartyFrame(frame.url(), page.url())) {
+      outside++;
+      continue;
+    }
     try {
       if (!await frame.evaluate(() => Boolean(window.axe?.commons))) await frame.evaluate(axe.source);
       const { found, inventory: listed, site: own } = await frame.evaluate(collect);
       inventory.push(...listed);
       if (own) site = own;
-      for (const { rule, result, ...finding } of found) {
+      // A finding only on adverts, or on frame elements from another site, is about the advert, not the page.
+      // A finding that also names the page's own elements is kept.
+      const ads = await frame.evaluate(([list, selector]: [string[][], string]) => list.map((targets) => targets.length > 0 && targets.every((target) => {
+        const element = typeof target === "string" ? document.querySelector(target) : null;
+        return Boolean(element && (element.closest(selector) || (element.localName === "iframe" && !element.getAttribute("src")?.startsWith(location.origin) && /ads|doubleclick|safeframe|syndication/i.test(element.getAttribute("src") ?? ""))));
+      })), [found.map((item) => (item.targets ?? []).filter((target): target is string => typeof target === "string")), advertSelector] as [string[][], string]).catch(() => found.map(() => false));
+      for (const [index, { rule, result, ...finding }] of found.entries()) {
+        if (ads[index]) continue;
         findings.push({ ...finding, rule, result: result ?? speechRules[rule].result, frame });
       }
     } catch (error) {
@@ -800,5 +857,5 @@ export async function scanSpeech(page: Page) {
       failed ||= frame === page.mainFrame();
     }
   }
-  return { findings, skipped, failed, inventory, site };
+  return { findings, skipped, failed, inventory, site, outside };
 }
