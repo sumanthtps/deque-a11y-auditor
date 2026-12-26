@@ -13,10 +13,11 @@ import { portOf } from "./helpers.ts";
 import type { Check, NavStep, Run } from "../src/types.ts";
 
 const fixture = await readFile(new URL("../fixtures/interact.html", import.meta.url));
+const todo = await readFile(new URL("../fixtures/todo.html", import.meta.url));
 const received: string[] = [];
 const server = createServer((request, response) => {
   if (request.url !== "/favicon.ico") received.push(`${request.method} ${request.url!.split("?")[0]}`);
-  response.writeHead(200, { "Content-Type": "text/html" }).end(fixture);
+  response.writeHead(200, { "Content-Type": "text/html" }).end(request.url!.startsWith("/todo") ? todo : fixture);
 });
 await once(server.listen(0, "127.0.0.1"), "listening");
 const temporary = await mkdtemp(join(tmpdir(), "deque-interact-"));
@@ -41,7 +42,8 @@ try {
   ]);
   const fixed = ["sr-abbreviation", "sr-decorative-alt", "sr-link-as-button"];
   const interactive = ["sr-change-on-input", "sr-dialog-focus", "sr-dialog-role", "sr-error-not-identified", "sr-form-message-silent", "sr-opened-silently"];
-  assert.deepEqual(rules(bad), [...fixed, ...interactive].sort());
+  assert.deepEqual(rules(bad), [...fixed, ...interactive, "sr-link-as-button"].sort());
+  assert.match(mine(bad).find(({ id, result }) => id === "sr-link-as-button" && result === "needs-review")!.summary!, /opens a dialog on this page/, "A link that opens a dialog in place acts as a button");
   assert.deepEqual(rules(still), fixed, "Nothing is activated without --interact");
   assert.deepEqual(mine(good).map(({ id, summary }) => `${id}: ${summary}`), [], "The corrected page must be silent");
   assert.equal(mine(bad).find(({ id }) => id === "sr-opened-silently")!.count, 2);
@@ -53,7 +55,31 @@ try {
   assert.ok(native.run!.coverage!.includes("submitted 1 empty forms"));
   assert.equal(refused.code, 2);
   assert.equal(unpaired.code, 2);
-  assert.deepEqual([...new Set(received)], ["GET /"], "No submission, navigation, or other write may reach the server");
+  assert.deepEqual([...new Set(received)].filter((request) => request !== "GET /todo"), ["GET /"], "No submission, navigation, or other write may reach the server");
+
+  // A to-do app has nothing to press until an item is typed in; the entry's unnamed delete button is then found.
+  const { probeInteractions } = await import("../src/interact.ts");
+  const todoRun = async (query: string) => {
+    const browser = await chromium.launch();
+    const unnamed: string[] = [];
+    try {
+      const stats = await probeInteractions(browser, {
+        url: base + query, ready: null, submitForms: false, record: async () => {},
+        scanOpened: async (probe) => {
+          const found = await probe.evaluate(() => window.axe.run({ include: window.__opened }, { runOnly: ["button-name"] }).then((result) => result.violations.flatMap(({ nodes }) => nodes.map(({ html }) => html))));
+          unnamed.push(...found);
+        },
+      });
+      return { stats, unnamed };
+    } finally {
+      await browser.close();
+    }
+  };
+  const [todoBad, todoGood] = [await todoRun("todo"), await todoRun("todo?good")];
+  assert.equal(todoBad.stats.typed, 1, "One entry is typed into the to-do field");
+  assert.ok(todoBad.unnamed.some((html) => html.includes("destroy")), "The delete button the entry brings has no name");
+  assert.equal(todoGood.stats.typed, 1);
+  assert.deepEqual(todoGood.unnamed, [], "A named delete button is not reported");
 
   const browser = await chromium.launch();
   try {

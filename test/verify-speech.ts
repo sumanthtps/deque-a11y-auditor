@@ -58,6 +58,8 @@ const patterns = {
   "sr-chart-data": ['<canvas width="300" height="150"></canvas>', '<canvas width="300" height="150" role="img" aria-label="Sales by month: January 10, February 20"></canvas>'],
   "sr-alt-redundant": ['<img alt="Image of a red bicycle" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">',
     '<img alt="A red bicycle" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><figure><img alt="" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><figcaption>A red bicycle</figcaption></figure>'],
+  "sr-alt-long": ['<a href="/"><img alt="Red and white CityLights logo showing the city skyline at night with lights in every window, the river below and the words Welcome to CityLights, the accessible city portal" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>',
+    '<a href="/"><img alt="CityLights home" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>'],
   "sr-link-no-context": ['<div><a href="/news">Read more</a></div>', '<p><a href="/news">Read more about the office opening</a></p>'],
 };
 // Seeded in verify-interact.ts, in the practice site that npm run selftest checks, or in the patterns above.
@@ -74,12 +76,12 @@ const interactRules = ["sr-change-on-input", "sr-change-silent", "sr-message-sil
   // AI findings are measured against expert verdicts by src/judgment-agreement.ts instead.
   ...Object.keys(speechRules).filter((rule) => speechRules[rule].ai), "sr-reading-jump", "sr-text-not-read", "sr-control-not-read", "sr-read-without-name", "sr-image-not-read", ...Object.keys(speechRules).filter((rule) => rule.startsWith("kb-")), ...Object.keys(patterns).map((key) => key.split(" ")[0])];
 const browser = await chromium.launch();
-async function scan(query: string, prepare?: () => void) {
+async function scan<A = undefined>(query: string, prepare?: (arg: A) => void, arg?: A) {
   const page = await browser.newPage();
   await watchStatusMessages(page);
   await page.goto(new URL(`../fixtures/speech.html${query}`, import.meta.url).href);
   await startStatusRecording(page);
-  if (prepare) await page.evaluate(prepare);
+  if (prepare) await page.evaluate(prepare as (arg: unknown) => void, arg);
   await page.locator("#save").focus();
   await page.keyboard.press("Enter");
   const result = await scanSpeech(page);
@@ -130,6 +132,33 @@ try {
   });
   assert.deepEqual(reactPage.map(({ rule }) => rule).sort(), ["sr-clickable-no-role", "sr-default-title", "sr-placeholder-alt", "sr-visual-heading"],
     "React handlers count as clickable, except on a wrapper around a real control");
+  // A grid of figures with labels in td cells, as on the UW Accessible University demo, has no headers.
+  const figures = await scan("?good", (headed: boolean) => {
+    const cell = headed ? "th" : "td";
+    document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<table id="enrolment"><tr><${cell}></${cell}><${cell}>Last year</${cell}><${cell}>This year</${cell}></tr>
+      <tr><${cell}>Undergraduate</${cell}><td>1481</td><td>1500</td></tr><tr><${cell}>Graduate</${cell}><td>310</td><td>350</td></tr><tr><${cell}>Total</${cell}><td>1791</td><td>1850</td></tr></table>`);
+  }, false);
+  assert.deepEqual(figures.map(({ rule, targets }) => `${rule} ${targets[0]}`), ["sr-table-headers #enrolment"], "A grid of figures with no header cells");
+  assert.match(figures[0].summary, /grid of figures/);
+  assert.deepEqual(await scan("?good", (headed: boolean) => {
+    const cell = headed ? "th" : "td";
+    document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<table id="enrolment"><tr><${cell}></${cell}><${cell}>Last year</${cell}><${cell}>This year</${cell}></tr>
+      <tr><${cell}>Undergraduate</${cell}><td>1481</td><td>1500</td></tr><tr><${cell}>Graduate</${cell}><td>310</td><td>350</td></tr><tr><${cell}>Total</${cell}><td>1791</td><td>1850</td></tr></table>`);
+  }, true), [], "The same table with th cells is fine");
+  // A logotype and a photograph are not images of text to replace (W3C demo: toplogo.png, a portrait JPEG).
+  assert.deepEqual(await scan("?good", () => {
+    document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<h2><img alt="Citylights: your access to the city" width="300" height="40" src="/img/toplogo.png"></h2>
+      <h2><a href="/people/clara"><img alt="Clara Frost, violinist" width="120" height="90" src="/img/clara-portrait.jpg"></a></h2>`);
+  }), [], "A logo file and a JPEG photo are not reported as images of text");
+  // The visible label must appear in the name as written, word for word (W3C ACT rule 2ee8b8, which the CI gate holds
+  // at 100%): an added word ("Download the specification") or symbols read as words ("11×3=33") fail, and so do
+  // Apple's buy buttons, where "128 GB 2 … /mo." is named "128GB Footnote 2 … per month".
+  const spelled = await scan("?good", () => {
+    document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<button id="storage" aria-label="128GB Footnote 2 Buy from $449 or $37.41 per month for 12 mo.">128 GB <sup>2</sup> Buy from $449 or $37.41 /mo. for 12 mo.</button>
+      <button id="wrong" aria-label="Send">Save draft</button><button id="spec" aria-label="Download the specification">Download specification</button>
+      <button id="sum" aria-label="11 times 3 equals 33">11×3=33</button>`);
+  });
+  assert.deepEqual(spelled.filter(({ rule }) => rule === "sr-label-in-name").map(({ targets }) => targets[0]).sort(), ["#spec", "#storage", "#sum", "#wrong"], "A label changed in its words fails");
   const changing = await scan("?good", () => {
     const link = document.querySelector<HTMLElement>("main a")!;
     link.innerHTML = '<img alt="icecream.jpg" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">';
@@ -163,6 +192,25 @@ try {
     <button aria-label="Search by date">Search by date (YYYY-MM-DD)</button><button aria-label="Next">Next…</button>
     <button aria-label="Save draft"><b>S</b>ave draft</button><button aria-label="Close">x</button>`), [], "These labels match their names");
   assert.deepEqual(await details('<a href="/i" aria-label="Discover Italy">Discover It</a>'), ["sr-label-in-name needs-review"]);
+  // Check boxes for one question with a name each that shares a start (UW demo: major_cs, major_eng) form a group.
+  const boxes = (inner: string) => `<!doctype html><html lang="en"><title>Boxes</title><main><h1>Apply</h1><p>Intended major:</p>${inner}</main></html>`;
+  const majors = '<label><input type="checkbox" name="major_cs"> Computer science</label><label><input type="checkbox" name="major_eng"> Engineering</label><label><input type="checkbox" name="major_econ"> Economics</label>';
+  for (const [inner, expected] of [[majors, 1], [`<fieldset><legend>Intended major</legend>${majors}</fieldset>`, 0],
+    ['<label><input type="checkbox" name="terms"> I agree</label><label><input type="checkbox" name="news"> Send news</label>', 0]] as const) {
+    await single.setContent(boxes(inner));
+    assert.equal((await scanSpeech(single)).findings.filter(({ rule }) => rule === "sr-ungrouped-options").length, expected, inner.slice(0, 60));
+  }
+  // Short forms along the edges of a grid of figures are its headers, so they need an expansion too (UW demo).
+  await single.setContent(`<!doctype html><html lang="en"><title>Grid</title><main><h1>Enrollment</h1><table id="enrollment">
+    <tr><td>Year</td><td>CS</td><td>Eng</td><td>Eco</td></tr><tr><td>2024</td><td>120</td><td>95</td><td>80</td></tr><tr><td>2025</td><td>130</td><td>99</td><td>85</td></tr><tr><td>2026</td><td>140</td><td>101</td><td>90</td></tr></table></main></html>`);
+  assert.ok((await scanSpeech(single)).findings.some(({ rule }) => rule === "sr-abbreviation"), "CS, Eng and Eco along the grid's edge need an expansion");
+  // An advert written into a blank frame on the page's own origin is not scanned (NPR's Google ad frames).
+  await single.setContent(`<!doctype html><html lang="en"><title>Ad frame</title><main><h1>News</h1>
+    <iframe id="google_ads_iframe_/6735/npr_0" title="3rd party ad content" srcdoc="<div onclick='go()' style='cursor:pointer'>Buy now</div><a href='/x'><img src='a.gif'></a>"></iframe></main></html>`);
+  await single.frames()[1]?.waitForLoadState();
+  const advert = await scanSpeech(single);
+  assert.equal(advert.outside, 1, "The advert frame is counted as not tested");
+  assert.ok(advert.findings.every(({ frame }) => frame === single.mainFrame()), "Nothing inside the advert frame is reported");
   assert.deepEqual(await details(`<a href="/a">build(deps-dev): bump the group</a><a href="/b" aria-label="build(deps-dev): bump two">build(deps-dev): bump two</a>
     <a href="/c">A story <b>about</b><span> names</span></a>`), [], "Brackets and inline markup in matching names are fine");
   assert.deepEqual(await details('<button aria-label="W3.CSS"><span aria-hidden="true">W3</span> W3.CSS</button>'), ["sr-label-in-name needs-review"]);

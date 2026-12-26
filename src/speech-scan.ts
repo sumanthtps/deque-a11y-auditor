@@ -357,7 +357,14 @@ function collect() {
   }
 
   const options = active.filter((element) => ["radio", "checkbox"].includes(roleOf(element)) && element.getAttribute("name"));
-  for (const [key, group] of groupBy(options, (element: HTMLElement) => `${roleOf(element)} ${element.getAttribute("name")}`)) {
+  // Check boxes for one question often get a name each with a shared start ("major_cs", "major_eng" on the UW demo,
+  // or "topics[]"), so they are grouped by that start.
+  const family = (element: HTMLElement) => {
+    const name = element.getAttribute("name") ?? "";
+    const stem = roleOf(element) === "checkbox" ? name.replace(/(?:\[\]|[_-][^_-]+)$/, "") : name;
+    return `${roleOf(element)} ${stem.length >= 3 ? stem : name}`;
+  };
+  for (const [key, group] of groupBy(options, family)) {
     const named = (element: HTMLElement) => {
       for (let group = element.closest<HTMLElement>("fieldset,[role=group],[role=radiogroup]"); group;
         group = group.parentElement?.closest<HTMLElement>("fieldset,[role=group],[role=radiogroup]") ?? null) if (nameOf(group)) return true;
@@ -407,20 +414,34 @@ function collect() {
   const isBold = (cell: Element) => textElements.filter((element) => cell.contains(element))
     .every((element) => Number(getComputedStyle(element).fontWeight) >= 600);
   const tables = (selector: string) => all(selector) as unknown as HTMLTableElement[];
+  // A data table without header cells, as on the UW Accessible University demo: at least three rows of three
+  // or more cells, where most cells past the first row and column are figures.
+  const numberGrid = (table: HTMLTableElement) => {
+    const grid = [...table.rows].map((row) => [...row.cells].filter((cell) => shown(cell)));
+    const body = grid.slice(1).flatMap((row) => row.slice(1)).map((cell) => shown(cell).trim()).filter(Boolean);
+    const figures = body.filter((text) => /\d/.test(text) && /^[-+$€£¥%.,:\s\d]+$/.test(text));
+    return grid.filter((row) => row.length >= 3).length >= 3 && body.length >= 6 && figures.length / body.length >= 0.6;
+  };
   const unmarkedTables = tables("table").filter((table) => {
     if (!exposed(table) || table.matches("[role=presentation],[role=none]")) return false;
     if (table.querySelector<HTMLElement>("table,th,[role=columnheader],[role=rowheader]")) return false;
     const [first, ...rest] = [...table.rows].map((row) => [...row.cells].filter((cell) => shown(cell)));
     // Cells in a thead were meant as headers, whatever they look like.
     if (table.tHead?.rows.length && first?.length > 1 && rest.flat().length) return true;
-    return first?.length > 1 && first.every((cell) => shown(cell).length <= 60 && isBold(cell)) && rest.flat().some((cell) => !isBold(cell));
+    if (first?.length > 1 && first.every((cell) => shown(cell).length <= 60 && isBold(cell)) && rest.flat().some((cell) => !isBold(cell))) return true;
+    return numberGrid(table);
   });
-  for (const table of unmarkedTables) emit("sr-table-headers", table, `The ${table.tHead?.rows.length ? "thead contains" : "first row is styled as"} headers, but the table has no header cells.`);
+  for (const table of unmarkedTables) {
+    const why = table.tHead?.rows.length ? "The thead contains headers" : numberGrid(table) ? "The table is a grid of figures with labels along its edges" : "The first row is styled as headers";
+    emit("sr-table-headers", table, `${why}, but the table has no header cells, so a screen reader cannot say which label goes with a figure.`);
+  }
   for (const table of tables("table").filter((element) => exposed(element) && !element.querySelector<HTMLElement>("table"))) {
     const common = /^(?:age|day|yes|no|id|all|new|old|top|key|tag|sum|min|max|job|who|why|how|end|url|pdf|usa|uk|us|eu|\p{Lu})$/iu;
     const short = [...table.rows].flatMap((row) => [...row.cells]).filter((cell) => {
       const value = shown(cell);
-      return (cell.matches("th") || isBold(cell)) && /^(?:\p{Lu}{2,5}|\p{Lu}\p{Ll}{1,2}\.?)$/u.test(value) && !common.test(value)
+      // In a grid of figures with no header cells, the labels along the edges act as its headers (UW demo).
+      const edge = numberGrid(table) && ((cell.parentElement as HTMLTableRowElement).rowIndex === 0 || (cell as HTMLTableCellElement).cellIndex === 0);
+      return (cell.matches("th") || isBold(cell) || edge) && /^(?:\p{Lu}{2,5}|\p{Lu}\p{Ll}{1,2}\.?)$/u.test(value) && !common.test(value)
         && !cell.querySelector<HTMLElement>("abbr[title]") && !cell.matches("[abbr],[aria-label],[title]");
     });
     const distinct = [...new Set(short.map((item) => shown(item)))];
@@ -643,6 +664,10 @@ function collect() {
     if (!exposed(image) || !onScreen(image)) return false;
     const alt = nameOf(image);
     if (/\b(?:logo|brand|icon|avatar|photo|photograph|portrait|portraits|picture of|image of|screenshot|chart|graph|map|diagram|badge|seal|rating)\b/i.test(alt)) return false;
+    // A logotype is allowed to be a picture (1.4.5), and a JPEG is almost always a photograph, not drawn words:
+    // the W3C demo's "toplogo.png" and its photo of a person were flagged.
+    const file = (image.getAttribute("src") ?? "").split(/[?#]/)[0].split("/").pop() ?? "";
+    if (/logo|brand/i.test(file) || /\.jpe?g$/i.test(file)) return false;
     // 1.4.5.a: words in a picture are fine when the same words are on the page as real text.
     if (squash(alt).length > 3 && squash(document.body.innerText).includes(squash(alt))) return false;
     // A description of a scene (a news photo) is not the text of the picture: long, or describing people and places.
@@ -732,6 +757,16 @@ function collect() {
     if (!hasData) charts.push({ element: svg, why: nameOf(svg) ? `The chart is named ${quote(nameOf(svg))}, but its values are not available as text or a table` : "The chart has no name, and its values are not available as text or a table" });
   }
   for (const { element, why } of charts.slice(0, 10)) emit("sr-chart-data", element, `${why}.`);
+
+  // Alternative text far longer than an image needs (1.1.1.b asks for a concise text). An image that names a link or
+  // button is read with every press, so it gets a lower limit (the W3C demo's logo).
+  for (const image of all("img[alt]:not([alt=''])").filter((element) => exposed(element) && onScreen(element))) {
+    const alt = clean(image.getAttribute("alt") ?? "");
+    const active = image.closest<HTMLElement>("a[href],button,[role=button],[role=link]");
+    if (alt.length > (active ? 100 : 150)) {
+      emit("sr-alt-long", image, `The alternative text is ${alt.length} characters long${active ? ", and the image names a link, so all of it is read as the link's name" : ""}: ${quote(alt)}.`, active ? { checkpoint: "1.1.1.a" } : {});
+    }
+  }
 
   // Alternative text that repeats what a screen reader already says.
   for (const image of all("img[alt]:not([alt=''])").filter((element) => exposed(element) && onScreen(element))) {
@@ -834,6 +869,13 @@ export async function scanSpeech(page: Page) {
   let outside = 0;
   for (const frame of page.frames()) {
     if (frame !== page.mainFrame() && thirdPartyFrame(frame.url(), page.url())) {
+      outside++;
+      continue;
+    }
+    // An advert can also be written into a blank frame on the page's own origin (NPR's Google ad frames), so the
+    // frame element is checked too.
+    if (frame !== page.mainFrame() && await frame.frameElement().then((element) => element.evaluate((node: Element, selector: string) =>
+      node.matches(selector) || /google_ads|aswift|safeframe|\bad[-_]?(?:frame|slot|unit)/i.test(`${node.id} ${node.getAttribute("name") ?? ""} ${node.getAttribute("title") ?? ""}`), advertSelector)).catch(() => false)) {
       outside++;
       continue;
     }
