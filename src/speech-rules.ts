@@ -33,6 +33,7 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "1.1.1.f": { title: "Alternative Text (Input Type Images)", page: 18, slug: "non-text-content", at: "optional" },
   "1.1.1.g": { title: "Alternative Text (Captcha)", page: 19, slug: "non-text-content", at: "optional" },
   "1.1.1.h": { title: "Alternative Text (Audio or Video)", page: 21, slug: "non-text-content", at: "optional" },
+  "1.2.1.a": { title: "Text Transcript (Prerecorded Audio Only)", page: 23, slug: "audio-only-and-video-only-prerecorded", at: "optional" },
   "1.3.1.a": { title: "Semantics", page: 33, slug: "info-and-relationships", at: "required" },
   "1.3.1.b": { title: "Data Tables", page: 35, slug: "info-and-relationships", at: "optional" },
   "1.3.1.d": { title: "Group Related Form Elements", page: 39, slug: "info-and-relationships", at: "optional" },
@@ -645,6 +646,11 @@ export const speechRules: Record<string, SpeechRule> = {
     checkpoint: "1.1.1.g", result: "needs-review", severity: "Serious", help: "A CAPTCHA needs a text that says what it is for, and a way to solve it without sight.",
     fix: ["Give the CAPTCHA a short text alternative that says what it is for, such as \"Security check: type the words shown\", not the answer.", "Offer another way to pass it, such as an audio CAPTCHA, or a check that needs no picture."],
     verify: ["Move to the CAPTCHA with a screen reader. Its purpose is announced, and an audio or other option can be reached and used."],
+  },
+  "sr-no-transcript": {
+    checkpoint: "1.2.1.a", result: "needs-review", severity: "Serious", help: "Recorded audio has no transcript.",
+    fix: ["Publish a transcript of the audio and link it next to the player, such as \"Read the transcript\"."],
+    verify: ["Find the transcript next to the player. It gives all the speech and the important sounds."],
   },
   "sr-media-unnamed": {
     checkpoint: "1.1.1.h", result: "needs-review", severity: "Moderate", help: "A video or audio clip has nothing that says what it is about.",

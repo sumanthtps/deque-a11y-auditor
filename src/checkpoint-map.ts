@@ -31,7 +31,7 @@ export const checkpoints: Row[] = [
   ["1.1.1.f", "Alternative Text (Input Type Images)", 18, "partial", "Whether the text says what the image button does.", []],
   ["1.1.1.g", "Alternative Text (Captcha)", 19, "judgment", "Whether the text says what the CAPTCHA is for, and whether the other option works.", []],
   ["1.1.1.h", "Alternative Text (Audio or Video)", 21, "partial", "Whether the text next to a player really names the clip.", []],
-  ["1.2.1.a", "Text Transcript (Prerecorded Audio Only)", 23, "none", "Whether a transcript exists and matches the audio.", []],
+  ["1.2.1.a", "Text Transcript (Prerecorded Audio Only)", 23, "partial", "Whether the transcript is complete and matches the audio.", []],
   ["1.2.1.b", "Text or Audio Description (Prerecorded Video Only - No Dialogue)", 24, "none", "Whether a text or audio description matches the silent video.", []],
   ["1.2.2.a", "Captions (Prerecorded)", 26, "partial", "Whether the captions are accurate and in sync.", ["video-caption"]],
   ["1.2.3.a", "Text or Audio Description (Prerecorded Video - with Dialogue)", 28, "none", "Whether a description or text alternative matches the video.", []],

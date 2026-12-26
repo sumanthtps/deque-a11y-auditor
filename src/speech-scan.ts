@@ -802,6 +802,12 @@ function collect() {
     if (!near) emit("sr-media-unnamed", media, `This ${media.localName} has no name, caption, heading, or sentence next to it that says what it is about.`);
   }
 
+  // Recorded audio needs a transcript (1.2.1.a): a link or text that offers one near the player or anywhere on
+  // the page. A player on screen with neither is flagged, at most once a page.
+  const transcript = all("a[href],button,[role=button],[role=link],h2,h3,h4,summary").some((item) => /\btranscripts?\b/i.test(nameOf(item) || shown(item)));
+  const silentAudio = all("audio").find((element) => (onScreen(element) || onScreen(element.parentElement ?? element)) && element.getAttribute("src") !== "" && !/\b(?:alert|notification|beep)\b/i.test(element.id + " " + (element.getAttribute("class") ?? "")));
+  if (silentAudio && !transcript) emit("sr-no-transcript", silentAudio, "This audio player has no transcript linked or shown on the page, so people who cannot hear it get none of its content.");
+
   // Instructions that point to a control by its shape or place alone (1.3.3.a), such as "press the round button"
   // or "click the link on the right", or that rely on a sound alone (1.3.3.b), such as "when you hear the beep".
   // Words such as "below" alone are left out: they usually sit next to a label or heading that says more.

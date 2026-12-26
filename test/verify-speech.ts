@@ -62,6 +62,7 @@ const patterns = {
     '<a href="/"><img alt="CityLights home" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>'],
   "sr-captcha": ['<form><p>Type the words you see</p><input aria-label="Words"><img src="/captcha.png" width="200" height="60"></form>',
     '<p>Contact us by email.</p>'],
+  "sr-no-transcript": ['<section><h2>Episode 12: Bees</h2><audio controls src="episode.mp3"></audio></section>', '<section><h2>Episode 12: Bees</h2><audio controls src="episode.mp3"></audio><p><a href="/episode-12-transcript">Read the transcript</a></p></section>'],
   "sr-media-unnamed": ['<div><div><video controls width="320" height="180"></video></div></div>', '<figure><video controls width="320" height="180"></video><figcaption>Campus tour, 2 minutes</figcaption></figure>'],
   "sr-control-boundary": ['<form><label>Comment <input style="border:1px solid #dddddd;background:#ffffff"></label></form>', '<form><label>Comment <input style="border:1px solid #767676;background:#ffffff"></label></form>'],
   "sr-sensory-only": ['<form><p>To continue, press the round button.</p><button aria-label="Next">&#9679;</button></form>', '<form><p>To continue, press Next.</p><button>Next</button></form>'],
