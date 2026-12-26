@@ -40,7 +40,7 @@ export const criteria: Criterion[] = [
   ["1.4.4", "Resize Text", "AA", "partial", "Zoom blocked by the viewport tag is found, and focus order is checked at 200% zoom.", ["meta-viewport"]],
   ["1.4.5", "Images of Text", "AA", "partial", "An image that is the only content of a heading or control and carries words is flagged; logos are skipped, and a person confirms the rest."],
   ["1.4.10", "Reflow", "AA", "partial", "Focus order is checked at 320 pixels wide; lost content and two-way scrolling need a person."],
-  ["1.4.11", "Non-text Contrast", "AA", "judgment", "Contrast of borders, icons, and focus outlines needs a person."],
+  ["1.4.11", "Non-text Contrast", "AA", "partial", "An empty form field, or a custom check box or radio button, shown only by a border under 3:1 against the background around it is flagged (browser default borders, fields with text, and fields with a fill that stands out are skipped); icons, states, focus outlines, and graphics need a person."],
   ["1.4.12", "Text Spacing", "AA", "partial", "Inline styles that block text spacing are found.", ["avoid-inline-spacing"]],
   ["1.4.13", "Content on Hover or Focus", "AA", "partial", "Content shown only on hover, tooltips that do not appear on keyboard focus, and Escape that does not close content, are found."],
   ["2.1.1", "Keyboard", "A", "partial", "Tab through the page, controls with no keyboard handler, page shortcuts on keys that VoiceOver and NVDA use, the keyboard explorer, and every scripted journey."],

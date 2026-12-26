@@ -56,7 +56,7 @@ export const checkpoints: Row[] = [
   ["1.4.4.a", "Resize (200%)", 64, "partial", "Whether text can be read at 200% zoom without loss.", ["meta-viewport"]],
   ["1.4.5.a", "Images of Text", 66, "judgment", "Whether a picture of words could be real text.", []],
   ["1.4.10.a", "Reflow", 68, "partial", "Lost content and two-way scrolling at 320 pixels wide.", ["kb-reflow-order"]],
-  ["1.4.11.a", "Non-Text Contrast - Active User Interface Components", 70, "none", "Contrast of control borders and icons.", []],
+  ["1.4.11.a", "Non-Text Contrast - Active User Interface Components", 70, "partial", "Borders drawn with shadows or images, icon-only controls, and sliders.", []],
   ["1.4.11.b", "Non-Text Contrast - States of User Interface Components", 73, "none", "Contrast of focus, checked and selected states.", []],
   ["1.4.11.c", "Non-Text Contrast - Graphical Objects", 76, "none", "Contrast of chart lines and other graphics.", []],
   ["1.4.12.a", "Text Spacing", 78, "partial", "Text that is cut off when spacing grows.", ["avoid-inline-spacing"]],

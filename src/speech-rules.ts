@@ -70,6 +70,7 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   // Checkpoints added for the team's KT sessions, with their pages in the axe Auditor Checkpoint Guidelines.
   "1.2.2": { title: "Captions (Prerecorded)", page: 26, slug: "captions-prerecorded", extra: true, listed: true, level: "A" },
   "1.4.1.a": { title: "Color as Information", page: 54, slug: "use-of-color", extra: true, listed: true, level: "A" },
+  "1.4.11.a": { title: "Non-Text Contrast - Active User Interface Components", page: 70, slug: "non-text-contrast", extra: true, listed: true, level: "AA" },
   "1.4.5": { title: "Images of Text", page: 66, slug: "images-of-text", extra: true, listed: true, level: "AA" },
   "1.4.13": { title: "Content on Hover or Focus", page: 80, slug: "content-on-hover-or-focus", extra: true, listed: true, level: "AA" },
   "2.2.1": { title: "Timing Adjustable", page: 89, slug: "timing-adjustable", extra: true, listed: true, level: "A" },
@@ -640,6 +641,11 @@ export const speechRules: Record<string, SpeechRule> = {
     checkpoint: "1.1.1.g", result: "needs-review", severity: "Serious", help: "A CAPTCHA needs a text that says what it is for, and a way to solve it without sight.",
     fix: ["Give the CAPTCHA a short text alternative that says what it is for, such as \"Security check: type the words shown\", not the answer.", "Offer another way to pass it, such as an audio CAPTCHA, or a check that needs no picture."],
     verify: ["Move to the CAPTCHA with a screen reader. Its purpose is announced, and an audio or other option can be reached and used."],
+  },
+  "sr-control-boundary": {
+    checkpoint: "1.4.11.a", result: "needs-review", severity: "Serious", help: "A form field is shown only by a border that is too faint to see.",
+    fix: ["Give the field's border at least 3:1 contrast with the background around it, for example #767676 on white.", "Or give the field a fill that stands out from the page at 3:1."],
+    verify: ["Measure the border colour against the background next to it. The ratio is at least 3:1, or the field has another edge that is."],
   },
   "sr-colour-only": {
     checkpoint: "1.4.1.a", result: "needs-review", severity: "Serious", help: "Text points to items by their colour alone.",

@@ -787,6 +787,77 @@ function collect() {
     emit("sr-captcha", element, `${named ? `A CAPTCHA named ${quote(named)}` : "A CAPTCHA with no text alternative"}${audio ? "" : ", and no way to solve it without sight (such as an audio option) was found next to it"}.`);
   }
 
+  // A form field whose only visible edge is a border too faint to see (1.4.11.a): the border must reach 3:1 against
+  // the background around it. Following the checkpoint, a field is skipped when it holds text (a value, or a
+  // placeholder of 4.5:1), when its fill already stands out at 3:1, when it has a shadow that may draw the edge,
+  // and when its border is the browser's own default, found by drawing a bare field of the same type out of
+  // reach of the page's styles.
+  const rgba = (value: string) => {
+    const match = value.match(/rgba?\(([^)]+)\)/);
+    if (!match) return null;
+    const [r, g, b, a = 1] = match[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    return { r, g, b, a };
+  };
+  type Colour = NonNullable<ReturnType<typeof rgba>>;
+  const luminance = ({ r, g, b }: Colour) => [r, g, b].map((value) => { const v = value / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+    .reduce((sum, v, index) => sum + v * [0.2126, 0.7152, 0.0722][index], 0);
+  const ratio = (a: Colour, b: Colour) => { const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+  const backdrop = (element: HTMLElement): Colour | null => {
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.backgroundImage !== "none") return null;
+      const colour = rgba(style.backgroundColor);
+      if (colour?.a === 1) return colour;
+      if (colour && colour.a > 0) return null;
+    }
+    return { r: 255, g: 255, b: 255, a: 1 };
+  };
+  const defaults = new Map<string, string>();
+  const defaultBorder = (field: HTMLElement) => {
+    const kind = field.localName === "textarea" ? "textarea" : (field.getAttribute("type") ?? "text").toLowerCase();
+    if (!defaults.has(kind)) {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const bare = document.createElement(kind === "textarea" ? "textarea" : "input");
+      if (kind !== "textarea") bare.setAttribute("type", kind);
+      host.attachShadow({ mode: "open" }).append(bare);
+      const style = getComputedStyle(bare);
+      defaults.set(kind, `${style.borderTopStyle} ${style.borderTopColor}`);
+      host.remove();
+    }
+    return defaults.get(kind)!;
+  };
+  const textual = "input:not([type]),input[type=text],input[type=email],input[type=search],input[type=tel],input[type=url],input[type=password],input[type=number],textarea";
+  const faint: { element: HTMLElement; best: number }[] = [];
+  for (const field of all(`${textual},input[type=checkbox],input[type=radio]`)) {
+    if ((field as HTMLInputElement).disabled || !onScreen(field) || !exposed(field)) continue;
+    const style = getComputedStyle(field);
+    const choice = /checkbox|radio/i.test(field.getAttribute("type") ?? "");
+    if (choice && style.appearance !== "none") continue;
+    if (style.boxShadow !== "none" || style.backgroundImage !== "none") continue;
+    const around = backdrop(field);
+    const fill = rgba(style.backgroundColor);
+    if (!around || !fill) continue;
+    if (fill.a === 1 && ratio(fill, around) >= 3) continue;
+    const inside = fill.a === 1 ? fill : around;
+    if (!choice) {
+      if ((field as HTMLInputElement).value) continue;
+      const hint = field.getAttribute("placeholder") && rgba(getComputedStyle(field, "::placeholder").color);
+      if (hint && hint.a === 1 && ratio(hint, inside) >= 4.5) continue;
+    }
+    const sides = (["Top", "Right", "Bottom", "Left"] as const).map((side) => ({
+      width: parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)), kind: style.getPropertyValue(`border-${side.toLowerCase()}-style`), colour: style.getPropertyValue(`border-${side.toLowerCase()}-color`),
+    })).filter(({ width, kind }) => width >= 1 && kind !== "none" && kind !== "hidden");
+    if (!sides.length || (!choice && sides.some(({ kind, colour }) => `${kind} ${colour}` === defaultBorder(field)))) continue;
+    const contrasts = sides.map(({ colour }) => rgba(colour)).filter((colour): colour is Colour => Boolean(colour && colour.a === 1)).map((colour) => ratio(colour, around));
+    if (contrasts.length !== sides.length) continue;
+    const best = Math.max(...contrasts);
+    if (best < 3) faint.push({ element: field, best });
+  }
+  for (const { element, best } of faint.slice(0, 3)) {
+    emit("sr-control-boundary", element, `${nameOf(element) ? quote(nameOf(element)) : "This field"} is shown only by its border, which has ${best.toFixed(2)}:1 contrast with the background around it; 3:1 is needed.`);
+  }
+
   // Text that points to things by colour alone, such as "required fields are in blue" (1.4.1.a).
   for (const element of all("p,span,div,li,label,legend,small,em,strong").filter((item) => onScreen(item) && [...item.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child as Text).data.trim()))) {
     const text = shown(element);
