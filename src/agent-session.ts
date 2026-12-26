@@ -343,6 +343,8 @@ export class AgentSession {
     this.count();
     const control = page.locator(selector).first();
     if (!await control.count().catch(() => 0)) throw new Error(`Control ${ref} is no longer on the page. Call list_controls again.`);
+    // An earlier Tab can leave the keyboard in the browser's own toolbar, where the next key would go.
+    await page.bringToFront();
     await control.evaluate((element) => {
       const marker = document.createElement("button");
       marker.id = "audit-agent-start";

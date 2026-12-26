@@ -6,7 +6,7 @@
 // With --native the sessions use this computer's screen reader (VoiceOver or NVDA); otherwise the virtual one.
 // The transcripts are saved in results/agent-demo/.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -125,8 +125,16 @@ try {
 }
 
 // 4. npm run agent: the same loop from the command line, with its transcript.
-const cli = spawnSync(process.execPath, [fileURLToPath(new URL("../src/agent.ts", import.meta.url)), new URL("heard.html", server.url).href, "--policy", "scripted", "--reader", reader, "--output", join(demo, `cli-${reader}`)], {
-  encoding: "utf8", timeout: 900_000, env: { ...process.env, A11Y_CONTEXT: join(workspace, "a11y-context.json") },
+// Run without blocking: the practice pages are served from this process, so it must keep answering.
+const cli = await new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
+  const child = spawn(process.execPath, [fileURLToPath(new URL("../src/agent.ts", import.meta.url)), new URL("heard.html", server.url).href, "--policy", "scripted", "--reader", reader, "--output", join(demo, `cli-${reader}`)], {
+    env: { ...process.env, A11Y_CONTEXT: join(workspace, "a11y-context.json") },
+  });
+  let [stdout, stderr] = ["", ""];
+  child.stdout.on("data", (chunk) => { stdout += chunk; });
+  child.stderr.on("data", (chunk) => { stderr += chunk; });
+  const timer = setTimeout(() => child.kill(), 900_000);
+  child.on("close", (status) => { clearTimeout(timer); done({ status, stdout, stderr }); });
 });
 console.log(cli.stdout.split("\n").slice(-8).join("\n"));
 assert.ok([0, 1].includes(cli.status ?? 2), `npm run agent finished: ${cli.stderr}`);
