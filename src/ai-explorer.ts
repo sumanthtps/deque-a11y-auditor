@@ -558,5 +558,5 @@ export async function explore(options: ExploreOptions) {
   };
   await writeJson(join(folder, "explorer.json"), explorer);
   await writeJson(join(folder, "transcript.json"), shared.transcript);
-  return { report, results, summary: data.summary, explorer, issues: issues.length };
+  return { report, results, summary: data.summary, explorer, issues: issues.length, tested: entries.length };
 }

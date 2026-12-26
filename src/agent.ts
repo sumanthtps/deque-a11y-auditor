@@ -181,7 +181,8 @@ async function main() {
     console.log(`What the explorer chose: ${join(folder, "explorer.json")}`);
     console.log(`Results: ${run.results}`);
     console.log(run.report);
-    process.exitCode = run.summary.result === "blocked" ? 2 : run.summary.result === "fail" ? 1 : 0;
+    if (!run.tested) console.error("No page could be tested. explorer.json lists why.");
+    process.exitCode = !run.tested || run.summary.result === "blocked" ? 2 : run.summary.result === "fail" ? 1 : 0;
     return;
   }
 

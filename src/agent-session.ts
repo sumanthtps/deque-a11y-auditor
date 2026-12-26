@@ -172,6 +172,7 @@ export class AgentSession {
   private bySelector = new Map<string, string>();
   private origin = "";
   private startUrl = "";
+  private opening = false;
   private ready: string | null = null;
   private appContext: ReturnType<typeof loadAppContext> = null;
   private label = "browser-only";
@@ -231,7 +232,8 @@ export class AgentSession {
       }
       return route.fallback();
     });
-    this.context.on("page", (popup) => { if (popup !== this.page) popup.close().catch(() => {}); });
+    // A popup a press opens is closed; the session's own tab, opened in open(), is not.
+    this.context.on("page", (popup) => { if (!this.opening && popup !== this.page) popup.close().catch(() => {}); });
     this.startUrl = address.href;
     this.ready = ready;
     this.appContext = context;
@@ -252,7 +254,12 @@ export class AgentSession {
   // more try with longer to load, the way the automatic mode does.
   private async open(href: string) {
     if (!this.page || this.page.isClosed()) {
-      this.page = await this.context!.newPage();
+      this.opening = true;
+      try {
+        this.page = await this.context!.newPage();
+      } finally {
+        this.opening = false;
+      }
       await watchStatusMessages(this.page);
     }
     const page = this.page;
