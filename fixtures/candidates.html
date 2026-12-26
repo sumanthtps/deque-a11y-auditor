@@ -26,6 +26,11 @@
       const button = document.createElement("button");
       button.id = "unnamed-action";
       document.querySelector("main").append(button);
+      // An advert slot with its own unnamed button: the ad network's fault, not the site's.
+      const advert = document.createElement("div");
+      advert.id = "google_ads_slot_1";
+      advert.innerHTML = '<button id="ad-close"></button>';
+      document.querySelector("main").append(advert);
     }
 
     refresh.addEventListener("click", () => {

@@ -40,6 +40,7 @@ export const guidedQuestions: Record<string, GuidedQuestion> = {
   "sr-captions-incomplete": captions,
   "ai-alt-text": altText,
   "sr-alt-redundant": altText,
+  "sr-alt-long": altText,
   "sr-redundant-image-name": altText,
   "sr-decorative-alt": decorative,
   "sr-exposed-svg": decorative,

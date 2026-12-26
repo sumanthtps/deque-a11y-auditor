@@ -4,6 +4,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import axe from "axe-core";
 import { chromium } from "playwright";
+import { electronBrowser, electronSetting, electronStart, frontAppPattern } from "./electron.ts";
+import type { ElectronSetting } from "./electron.ts";
 import { acceptCookies, bannerNote, grantPermissions, mediaArguments, passCookieNotice } from "./consent.ts";
 import { recordSpeech, runRecord } from "./discover.ts";
 import { evidenceMode, redactEvidence } from "./evidence.ts";
@@ -19,7 +21,7 @@ import { finishClip, startClip, videoSettings } from "./video.ts";
 import type { VideoRecorder, VideoSettings } from "./video.ts";
 import { writeHtmlReport } from "./reporting.ts";
 import { createReader, maximalPhrases, readerSetup } from "./screen-readers.ts";
-import { repeatMode, tabFindings, tabWalk } from "./heard-tab.ts";
+import { listenToApp, repeatMode, tabFindings, tabWalk } from "./heard-tab.ts";
 import { confirmFinding, pressAndListen, stateControls, stateFindings, unsafeSource } from "./heard-press.ts";
 import { speechLedger } from "./speech-rules.ts";
 import { waitForQuietDom } from "./speech-scan.ts";
@@ -69,9 +71,12 @@ function locateItem({ left, top, right, bottom }: Box): ItemPlace {
   };
 }
 
+// The app whose window is read, when it is not the browser: an Electron app (src/electron.ts).
+const frontApps = new WeakMap<Page, RegExp>();
+
 // VoiceOver follows the app in front. Text from any other app is private and never belongs in a report.
-function inBrowser(item: CursorItem) {
-  if (item.app && !/chrom/i.test(item.app)) throw new Error("Another app came to the front, so the read-through stopped and nothing it read was saved. Keep the browser window in front while VoiceOver speaks.");
+function inBrowser(item: CursorItem, page: Page) {
+  if (item.app && !(frontApps.get(page) ?? /chrom/i).test(item.app)) throw new Error("Another app came to the front, so the read-through stopped and nothing it read was saved. Keep the window being read in front while VoiceOver speaks.");
   return item;
 }
 
@@ -208,7 +213,7 @@ export async function startReading(page: Page, reader: Reader) {
     const deadline = Date.now() + 4000;
     while (Date.now() < deadline && !await started()) await delay(80);
   }
-  const current = inBrowser(await reader.cursorItem!());
+  const current = inBrowser(await reader.cursorItem!(), page);
   if (!/reading check starts/i.test(current.text) || !current.box) throw new Error("VoiceOver did not reach the start of the page. Keep the browser window in front and leave the keyboard alone.");
   // The known position of this button gives the offset between the screen and the page.
   const origin = await page.locator("#audit-reading-start").evaluate((element) => {
@@ -326,14 +331,28 @@ export async function readPage(page: Page, reader: Reader, { limit = 200 } = {})
   let end = "limit";
   while (items.length < limit) {
     await reader.cursorNext!();
-    let next = inBrowser(await reader.cursorItem!());
+    let next = inBrowser(await reader.cursorItem!(), page);
     const deadline = Date.now() + 1800;
     while (key(next) === key(current) && Date.now() < deadline) {
       await delay(50);
-      next = inBrowser(await reader.cursorItem!());
+      next = inBrowser(await reader.cursorItem!(), page);
     }
     if (key(next) === key(current)) {
-      end = "end-of-page";
+      // The cursor also stops moving when the reader cannot get past an element, such as a nested layout table.
+      // With much visible text still below the last item read, that is not the end of the page, and what lies
+      // below was never offered to the reader, so it is not reported as passed over.
+      const lastIndex = items.findLast(({ index }) => index !== null)?.index ?? null;
+      const rest = lastIndex === null ? 0 : await page.evaluate((index) => {
+        const element = window.__readElements?.[index];
+        if (!element?.isConnected) return 0;
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let length = 0;
+        for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+          if (element.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING && !element.contains(node) && node.parentElement?.checkVisibility()) length += node.data.trim().length;
+        }
+        return length;
+      }, lastIndex).catch(() => 0);
+      end = rest > 200 ? "stuck" : "end-of-page";
       break;
     }
     current = next;
@@ -419,6 +438,8 @@ export interface ReadThroughOptions {
   // A video of the reader's window (A11Y_VIDEO) and the numbered reading map (A11Y_SCREENSHOTS). Both on by default.
   video?: VideoSettings | null;
   screenshots?: boolean;
+  // Read an Electron app's window in place of a browser tab.
+  electron?: ElectronSetting | null;
 }
 
 // The full page with each item the reader read framed and numbered in the order it was read. A red frame is a
@@ -441,12 +462,12 @@ export async function saveReadingMap(page: Page, run: Run, source: string, items
 }
 
 export async function readThrough({ url, target, source, limit = 200, session, restricted = false, ready, role = "signed out", keepCookies = false, denyPermissions = false,
-  tabStops = 0, presses = [], stateLimit = 0, repeats = "each", progress = null, video = videoSettings(), screenshots = screenshotSetting() }: ReadThroughOptions) {
+  tabStops = 0, presses = [], stateLimit = 0, repeats = "each", progress = null, video = videoSettings(), screenshots = screenshotSetting(), electron = null }: ReadThroughOptions) {
   const reader = await createReader(process.platform, "applescript");
   const label = readerLabel();
-  const browser = await chromium.launch({ headless: false, args: denyPermissions ? [] : mediaArguments("chromium") });
+  const browser = electron ? await electronBrowser(electron) : await chromium.launch({ headless: false, args: denyPermissions ? [] : mediaArguments("chromium") });
   const run: Run & { checkpoints: unknown[]; review: ReviewNote[] } = {
-    ...runRecord(`${label} read-through`, target, browser, "chromium", restricted, role), review: [], screenReader: reader.name, driver: reader.driver, heard: [], readerSetup: await readerSetup(reader.name),
+    ...runRecord(`${label} read-through`, target, browser, electron ? "electron" : "chromium", restricted, role), review: [], screenReader: reader.name, driver: reader.driver, heard: [], readerSetup: await readerSetup(reader.name),
   };
   let clip: VideoRecorder | null = null;
   try {
@@ -465,6 +486,10 @@ export async function readThrough({ url, target, source, limit = 200, session, r
       return route.fallback();
     });
     const page = await context.newPage();
+    if (electron) {
+      frontApps.set(page, frontAppPattern(electron));
+      listenToApp(reader, frontAppPattern(electron));
+    }
     // The reader's window is recorded too, with no titles drawn on it, so the reader never hears them.
     if (!restricted) clip = await startClip(page, video, { file: source.replace(/\.json$/i, "-reader-video.webm"), realReader: true, log: (message: string) => run.errors.push(message) });
     context.on("page", (popup) => { if (popup !== page) popup.close().catch(() => {}); });
@@ -543,7 +568,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
       for (const finding of stateFindings(pressed.filter(({ rule }) => !rule), { reader: label })) await recordSpeech(page, run, source, { ...await listed(finding), foundBy: `${label} after a press` });
       if (blocked) run.review.push({ id: "requests-blocked", help: `${blocked} requests that could change data were blocked while ${label} pressed controls.`, count: blocked });
     }
-    const stopped = ({ limit: `the ${limit}-item limit, so the rest of the page is untested`, silent: "a point where it stopped speaking, so the rest of the page may be untested", "end-of-page": "the end of the page" } as Record<string, string>)[end];
+    const stopped = ({ limit: `the ${limit}-item limit, so the rest of the page is untested`, silent: "a point where it stopped speaking, so the rest of the page may be untested", "end-of-page": "the end of the page", stuck: "a place it could not move past, so the rest of the page is untested" } as Record<string, string>)[end];
     const order = reader.positions === false
       ? `${label} gives no positions, so ${placed ?? 0} of ${items.length} items were matched to the page by their words, and those were compared with the layout: ${jumps.length} backward jumps.`
       : `It found ${jumps.length} backward jumps.`;
@@ -577,10 +602,14 @@ async function main() {
     "tab-stops": { type: "string", default: "60" }, "press-toggles": { type: "string", default: "0" },
     "landing-ready": { type: "string" }, "storage-state": { type: "string" }, role: { type: "string" }, "sign-in": { type: "boolean" },
     "private-evidence": { type: "boolean" }, "masked-evidence": { type: "boolean" }, "keep-cookies": { type: "boolean" }, "deny-permissions": { type: "boolean" },
-    "listen-repeats": { type: "string" },
+    "listen-repeats": { type: "string" }, electron: { type: "string" },
   } });
+  // An Electron app is read from its first window: the window's own address stands in for the page.
+  const electron = electronSetting(values.electron);
+  if (electron && (values.url || values["sign-in"] || values["storage-state"])) throw new Error("--electron reads the app's own first window signed out, so it takes no --url, --sign-in, or --storage-state.");
+  if (electron) values.url = (await electronStart(electron)).url;
   if (!values.url && process.env.BASE_URL) values.url = process.env.BASE_URL;
-  if (!values.url) throw new Error("Pass --url, or set BASE_URL.");
+  if (!values.url) throw new Error("Pass --url, or set BASE_URL, or --electron with the app's folder.");
   const repeats = repeatMode(values["listen-repeats"] ?? process.env.A11Y_LISTEN_REPEATS);
   if (!["darwin", "win32"].includes(process.platform)) throw new Error("The read-through needs VoiceOver on macOS or NVDA on Windows.");
   const limit = Number(values.items);
@@ -588,7 +617,7 @@ async function main() {
   const [tabStops, stateLimit] = [Number(values["tab-stops"]), Number(values["press-toggles"])];
   if (!Number.isInteger(tabStops) || tabStops < 0 || tabStops > 300) throw new Error("--tab-stops must be 0–300.");
   if (!Number.isInteger(stateLimit) || stateLimit < 0 || stateLimit > 50) throw new Error("--press-toggles must be 0–50.");
-  const url = targetUrl(values.url);
+  const url = electron ? new URL(values.url) : targetUrl(values.url);
   if (values["sign-in"] && values["storage-state"]) throw new Error("Use --sign-in or --storage-state, not both.");
   if (values["sign-in"]) values["storage-state"] = await sessionForRole(values.role ?? "", { url: url.href });
   const session = values["storage-state"];
@@ -598,7 +627,7 @@ async function main() {
   const run = await readThrough({
     url, target: url.origin + url.pathname, source, limit, session, restricted, ready: values["landing-ready"], role: values.role,
     keepCookies: values["keep-cookies"], denyPermissions: values["deny-permissions"], tabStops, stateLimit, repeats,
-    progress: (line) => console.log(`${readerLabel()}: ${line}`),
+    progress: (line) => console.log(`${readerLabel()}: ${line}`), electron,
   });
   const saved = redactEvidence(run, restricted);
   await writeJson(source, saved);

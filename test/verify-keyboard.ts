@@ -47,11 +47,14 @@ try {
     await page.close();
     return result;
   };
-  const [trap, covered, popup, sticky] = await Promise.all(["?trap", "?covered", "?popup", "?sticky"].map(visit));
+  const [trap, covered, popup, sticky, consent] = await Promise.all(["?trap", "?covered", "?popup", "?sticky", "?consent"].map(visit));
   assert.equal(trap.end, "stuck");
   assert.ok(trap.findings.some(({ rule }) => rule === "kb-trap"));
   assert.ok(!trap.findings.some(({ rule }) => rule === "kb-not-reachable"), "An unfinished pass cannot say what was missed");
   assert.deepEqual(covered.findings.map(({ rule }) => rule), ["kb-focus-covered"]);
+  assert.equal(covered.findings[0].result ?? "needs-review", "needs-review", "The site's own fixed bar over a control is a finding");
+  assert.deepEqual(consent.findings.map(({ rule, result }) => `${rule} ${result}`), ["kb-focus-covered advisory"], "A consent notice left open is one note, not a fault of the page");
+  assert.match(consent.findings[0].summary, /cookie or consent notice/);
   assert.ok(!sticky.findings.some(({ rule }) => rule === "kb-focus-covered"), "Links in a sticky header, and wrapped links after a smooth scroll, are not covered");
   assert.ok(popup.findings.some(({ rule }) => rule === "kb-change-on-focus"));
   assert.deepEqual(new Set([...passive, ...active, "kb-trap", "kb-focus-covered", "kb-change-on-focus", ...practiceSite]), new Set(Object.keys(speechRules).filter((rule) => rule.startsWith("kb-"))), "Every keyboard rule needs a seeded fault");

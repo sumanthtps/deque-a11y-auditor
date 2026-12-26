@@ -53,6 +53,26 @@ try {
   await page.evaluate(axe.source);
   const fields: [string, string][] = [["a", "Start"], ["row", "Name:"], ["none", "edit text blank"], ["email", "Email edit text"], ["none", "unticked Tick box"], ["license", "Made by"], ["d", "End"]];
   assert.deepEqual(await find(fields, false), ["unnamed name", "unnamed agree", "text us"], "Fields without a position are matched by role and order");
+  // A reader that cannot move past an element (VoiceOver in the W3C demo's nested layout tables) has not reached the
+  // end of the page, so the text below is not reported as passed over.
+  const stuckAt = async (ids: string[]) => {
+    let at = 0;
+    const where = async () => {
+      const id = ids[Math.min(at, ids.length - 1)];
+      return page.evaluate((name) => {
+        const element = document.getElementById(name)!;
+        const { left, top, right, bottom } = element.getBoundingClientRect();
+        return { text: element.textContent!.trim(), phrase: "", app: "Google Chrome", box: { left, top, right, bottom } };
+      }, id);
+    };
+    const fake = { clearSpokenPhraseLog: async () => {}, cursorNext: async () => { at++; }, cursorItem: where };
+    return (await readPage(page, fake as unknown as Reader, { limit: 20 })).end;
+  };
+  const long = "This paragraph is long enough that a person reading the page would expect a screen reader to reach it. ".repeat(3);
+  await page.setContent(`<title>Stuck</title><p id="p1">First</p><table><tr><td><table><tr><td id="p2">Cell the reader cannot leave</td></tr></table></td></tr></table><p>${long}</p><p>${long}</p>`);
+  assert.equal(await stuckAt(["audit-reading-start", "p1", "p2"]), "stuck", "Much unread text below the last item means the reader got stuck");
+  await page.setContent('<title>End</title><p id="p1">First</p><p id="p2">Last words on the page</p>');
+  assert.equal(await stuckAt(["audit-reading-start", "p1", "p2"]), "end-of-page", "With nothing below, the reader reached the end");
 } finally {
   await silent.close();
 }

@@ -66,8 +66,10 @@
   <template id="covered"><main><h1>Covered</h1><div style="height:520px"></div><button id="under">Submit</button></main><div class="bar">Cookie notice</div></template>
   <script>
     const query = new URLSearchParams(location.search);
-    const kind = query.has("good") ? "good" : query.has("covered") ? "covered" : query.has("sticky") ? "sticky" : "bad";
+    const kind = query.has("good") ? "good" : query.has("covered") || query.has("consent") ? "covered" : query.has("sticky") ? "sticky" : "bad";
     document.body.prepend(document.querySelector(`#${kind}`).content.cloneNode(true));
+    // A consent manager's notice, as BBC showed on VoiceOver: counted once as a note, not as the page's fault.
+    if (query.has("consent")) document.querySelector(".bar").id = "sp_message_container_1536915";
     const $ = (selector) => document.querySelector(selector);
     $("#mute")?.addEventListener("click", () => {});
     $("#editor")?.addEventListener("keydown", (event) => { if (query.has("trap")) event.preventDefault(); });

@@ -1,0 +1,6 @@
+{
+  "name": "electron-practice",
+  "private": true,
+  "description": "A small Electron app with planted accessibility bugs, for testing the auditor's Electron support.",
+  "main": "main.cjs"
+}

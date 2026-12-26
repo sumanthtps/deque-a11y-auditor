@@ -66,6 +66,7 @@ Back to the [feature index](README.md).
 - `src/selftest.ts` serves the folder locally with `serveFolder()`, scans each page with the same `scanState()` that `discover` uses, and `grade()` compares the findings with `fixtures/practice/manifest.json`. A page passes when each expected group of rules fired (optionally only from a named tool, such as the keyboard explorer); a clean page passes only with no failure or Needs review finding. Where the manifest names a fix, it also checks the right suggested fix came with the finding.
 - It prints the catch rate, false positives, and "Right fix suggested for N of M", and exits non-zero on any miss.
 - CI: the `selftest` job runs it on `ubuntu-latest`, `macos-15`, and `windows-2025`. The Action's own test and the MCP `selftest` tool run it too.
+- **Inside Electron.** `npm run selftest -- --electron fixtures/electron-practice` opens each practice page in an Electron app's window in place of a browser tab (`electronBrowser()` in `src/electron.ts` starts the app afresh for each browser context), and the same job runs it on all three systems. The committed tree snapshots are skipped there, because they are Playwright Chromium's. See [Audit an Electron desktop app](../14-electron-apps.md).
 - The practice pages' accessibility trees are committed in `fixtures/practice/snapshots` for the tree snapshot check.
 
 **What it uses.** Playwright with Chromium, a local static server.
@@ -141,3 +142,28 @@ Back to the [feature index](README.md).
 - Resolve host names and check the resolved address in the MCP server, to close the private-address gap.
 - Add an MCP tool to file findings as GitHub issues, as first sketched in the design.
 - Let the MCP server run browser-only audits in parallel while keeping speech runs one at a time.
+
+## 6. Electron desktop apps
+
+**What it does.** Runs the automatic mode and the screen reader pass on an Electron app's first window: `npm run auto -- --electron <app folder>`, `npm run reading-order -- --electron <app folder>`, or `A11Y_ELECTRON_APP` / `A11Y_ELECTRON_EXECUTABLE` in `.env`.
+
+**How it is implemented**
+
+- `src/electron.ts`: `electronSetting()` reads the option and settings and finds the electron binary the app depends on (or the auditor's own). `launchElectron()` starts the app with Playwright's `_electron.launch()` and an empty `--user-data-dir` in a temporary folder, waits for its first window, and removes the profile on close. `electronBrowser()` returns an object with the Browser methods the auditor calls: each `newContext()` starts a fresh copy of the app, whose `newPage()` is the app's first window and whose `close()` quits that copy, so the scan, the presses, and the screen reader each start from a clean app, as each site page gets its own context.
+- `src/auto.ts` takes the first window's address as the page, skips the crawl and sign-in, names the run and the report after the window's title, and adds a note on what was untested. `readThrough()` in `src/reading-order.ts` reads the app's window, and its check that the reader stays on the window accepts "Electron" or the packaged app's name (`frontAppPattern()`).
+- `keyboardPass()` in `src/keyboard.ts` takes `wraps`: in an app window Tab goes from the last control back to the first, so a window with one control is not a keyboard trap.
+
+**What it uses.** Playwright's Electron support (experimental, Electron 32 and later); `electron` 45.8.2 as a development dependency for the practice app.
+
+**Limitations**
+
+- One window only. Other windows, native menus, the menu bar, operating system dialogs, and the tray are untested.
+- No sign-in, roles, or saved sessions.
+- A packaged app built with the `EnableNodeCliInspectArguments` fuse off may refuse automation.
+- Not yet in the MCP server or the GitHub Action inputs.
+
+**Possible improvements**
+
+- Test every window the app opens, and the app menu through Playwright's `ElectronApplication.evaluate()`.
+- An `electron` input for the Action and an `electron_app` field for the MCP run tools.
+- Native Mac and Windows apps, through the macOS accessibility API and Windows UI Automation.

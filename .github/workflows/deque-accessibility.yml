@@ -39,7 +39,10 @@ env:
 jobs:
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    # Ubuntu's AppArmor refuses Electron's sandbox for unprivileged users, so the practice Electron app runs without it here.
+    env:
+      A11Y_ELECTRON_ARGS: --no-sandbox
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,7 +69,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 35
+    env:
+      A11Y_ELECTRON_ARGS: ${{ matrix.os == 'ubuntu-latest' && '--no-sandbox' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,6 +82,10 @@ jobs:
       - run: npm ci
       - run: npx playwright install ${{ matrix.os == 'ubuntu-latest' && '--with-deps' || '' }} chromium
       - run: npm run selftest -- --output results/selftest
+      # The same practice pages inside an Electron app's window: the catch rate must match the browser's.
+      - name: Self-test inside Electron
+        shell: bash
+        run: ${{ matrix.os == 'ubuntu-latest' && 'xvfb-run -a ' || '' }}npm run selftest -- --electron fixtures/electron-practice --output results/selftest/electron
       - uses: actions/upload-artifact@v4
         if: always()
         with:
