@@ -187,6 +187,13 @@ try {
     <button aria-label="Search by date">Search by date (YYYY-MM-DD)</button><button aria-label="Next">Next…</button>
     <button aria-label="Save draft"><b>S</b>ave draft</button><button aria-label="Close">x</button>`), [], "These labels match their names");
   assert.deepEqual(await details('<a href="/i" aria-label="Discover Italy">Discover It</a>'), ["sr-label-in-name needs-review"]);
+  // An advert written into a blank frame on the page's own origin is not scanned (NPR's Google ad frames).
+  await single.setContent(`<!doctype html><html lang="en"><title>Ad frame</title><main><h1>News</h1>
+    <iframe id="google_ads_iframe_/6735/npr_0" title="3rd party ad content" srcdoc="<div onclick='go()' style='cursor:pointer'>Buy now</div><a href='/x'><img src='a.gif'></a>"></iframe></main></html>`);
+  await single.frames()[1]?.waitForLoadState();
+  const advert = await scanSpeech(single);
+  assert.equal(advert.outside, 1, "The advert frame is counted as not tested");
+  assert.ok(advert.findings.every(({ frame }) => frame === single.mainFrame()), "Nothing inside the advert frame is reported");
   assert.deepEqual(await details(`<a href="/a">build(deps-dev): bump the group</a><a href="/b" aria-label="build(deps-dev): bump two">build(deps-dev): bump two</a>
     <a href="/c">A story <b>about</b><span> names</span></a>`), [], "Brackets and inline markup in matching names are fine");
   assert.deepEqual(await details('<button aria-label="W3.CSS"><span aria-hidden="true">W3</span> W3.CSS</button>'), ["sr-label-in-name needs-review"]);

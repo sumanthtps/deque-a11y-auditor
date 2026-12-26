@@ -870,6 +870,13 @@ export async function scanSpeech(page: Page) {
       outside++;
       continue;
     }
+    // An advert can also be written into a blank frame on the page's own origin (NPR's Google ad frames), so the
+    // frame element is checked too.
+    if (frame !== page.mainFrame() && await frame.frameElement().then((element) => element.evaluate((node: Element, selector: string) =>
+      node.matches(selector) || /google_ads|aswift|safeframe|\bad[-_]?(?:frame|slot|unit)/i.test(`${node.id} ${node.getAttribute("name") ?? ""} ${node.getAttribute("title") ?? ""}`), advertSelector)).catch(() => false)) {
+      outside++;
+      continue;
+    }
     try {
       if (!await frame.evaluate(() => Boolean(window.axe?.commons))) await frame.evaluate(axe.source);
       const { found, inventory: listed, site: own } = await frame.evaluate(collect);
