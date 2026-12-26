@@ -1,0 +1,10 @@
+[
+  { "key": "nhs", "kind": "health", "url": "https://www.nhs.uk/" },
+  { "key": "python", "kind": "software", "url": "https://www.python.org/" },
+  { "key": "npr", "kind": "news", "url": "https://www.npr.org/" },
+  { "key": "apple", "kind": "shop", "url": "https://www.apple.com/" },
+  { "key": "uw-before", "kind": "known-bad demo (UW AccessComputing, issues documented)", "url": "https://www.washington.edu/accesscomputing/AU/before.html" },
+  { "key": "uw-after", "kind": "fixed demo (UW AccessComputing)", "url": "https://www.washington.edu/accesscomputing/AU/after.html" },
+  { "key": "w3c-bad-after", "kind": "fixed demo (W3C BAD after)", "url": "https://www.w3.org/WAI/demos/bad/after/home.html" },
+  { "key": "w3c-bad-survey", "kind": "known-bad form (W3C BAD survey)", "url": "https://www.w3.org/WAI/demos/bad/before/survey.html" }
+]
