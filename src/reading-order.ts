@@ -72,8 +72,10 @@ function locateItem({ left, top, right, bottom }: Box): ItemPlace {
 }
 
 // VoiceOver follows the app in front. Text from any other app is private and never belongs in a report.
+// The browser is Chromium for a read-through, and Playwright's WebKit (its app is named Playwright) in an
+// agent session, the same browsers the Tab pass accepts.
 function inBrowser(item: CursorItem) {
-  if (item.app && !/chrom/i.test(item.app)) throw new Error("Another app came to the front, so the read-through stopped and nothing it read was saved. Keep the browser window in front while VoiceOver speaks.");
+  if (item.app && !/chrom|webkit|playwright|safari/i.test(item.app)) throw new Error("Another app came to the front, so the read-through stopped and nothing it read was saved. Keep the browser window in front while VoiceOver speaks.");
   return item;
 }
 
