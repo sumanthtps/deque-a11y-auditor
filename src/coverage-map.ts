@@ -31,7 +31,7 @@ export const criteria: Criterion[] = [
   ["1.2.5", "Audio Description (Prerecorded)", "AA", "judgment", "Needs a person to watch the video."],
   ["1.3.1", "Info and Relationships", "A", "partial", "Tables, lists, headings, groups, and text styled as headings or lists are checked; struck-through text, chat messages and replies told apart only by layout, unexplained badges and dots, and unlinked tooltips are flagged for review; other meaning carried by layout needs a person.", ["list", "listitem", "definition-list", "dlitem", "td-headers-attr", "th-has-data-cells", "p-as-heading"]],
   ["1.3.2", "Meaningful Sequence", "A", "partial", "Visual order is compared with reading order, and with what VoiceOver and NVDA read."],
-  ["1.3.3", "Sensory Characteristics", "A", "judgment", "Instructions that rely on shape, size, or position need a person."],
+  ["1.3.3", "Sensory Characteristics", "A", "judgment", "Instructions that tell people to press or choose something by its shape or place alone (\"the round button\", \"the link on the right\"), or to wait for a sound, are flagged for a person; other wordings need a person."],
   ["1.3.4", "Orientation", "AA", "partial", "A page locked to one orientation in CSS is found.", ["css-orientation-lock"]],
   ["1.3.5", "Identify Input Purpose", "AA", "partial", "Invalid autocomplete values and sign-in fields without one are found; other personal fields need a person.", ["autocomplete-valid"]],
   ["1.4.1", "Use of Color", "A", "partial", "Links told apart from text only by colour are found, and text that points to items by colour alone (\"required fields are in blue\") is flagged; other colour-only meaning needs a person.", ["link-in-text-block"]],

@@ -71,6 +71,8 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "4.1.3.a": { title: "Status Messages", page: 148, slug: "status-messages", at: "required" },
   // Checkpoints added for the team's KT sessions, with their pages in the axe Auditor Checkpoint Guidelines.
   "1.2.2": { title: "Captions (Prerecorded)", page: 26, slug: "captions-prerecorded", extra: true, listed: true, level: "A" },
+  "1.3.3.a": { title: "Visual Cues", page: 49, slug: "sensory-characteristics", extra: true, listed: true, level: "A" },
+  "1.3.3.b": { title: "Sound Cues", page: 50, slug: "sensory-characteristics", extra: true, listed: true, level: "A" },
   "1.4.1.a": { title: "Color as Information", page: 54, slug: "use-of-color", extra: true, listed: true, level: "A" },
   "1.4.11.a": { title: "Non-Text Contrast - Active User Interface Components", page: 70, slug: "non-text-contrast", extra: true, listed: true, level: "AA" },
   "1.4.5": { title: "Images of Text", page: 66, slug: "images-of-text", extra: true, listed: true, level: "AA" },
@@ -653,6 +655,11 @@ export const speechRules: Record<string, SpeechRule> = {
     checkpoint: "1.4.11.a", result: "needs-review", severity: "Serious", help: "A form field is shown only by a border that is too faint to see.",
     fix: ["Give the field's border at least 3:1 contrast with the background around it, for example #767676 on white.", "Or give the field a fill that stands out from the page at 3:1."],
     verify: ["Measure the border colour against the background next to it. The ratio is at least 3:1, or the field has another edge that is."],
+  },
+  "sr-sensory-only": {
+    checkpoint: "1.3.3.a", result: "needs-review", severity: "Serious", help: "Instructions point to a control by its shape, place, or a sound alone.",
+    fix: ["Name the control in the instructions as well, such as \"press the round Start button\" or \"choose Next, on the right\".", "For a sound, also show a message or change on screen."],
+    verify: ["Follow the instructions with a screen reader and with the sound off. Each control or moment they refer to can be found."],
   },
   "sr-colour-only": {
     checkpoint: "1.4.1.a", result: "needs-review", severity: "Serious", help: "Text points to items by their colour alone.",

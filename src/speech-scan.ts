@@ -802,6 +802,20 @@ function collect() {
     if (!near) emit("sr-media-unnamed", media, `This ${media.localName} has no name, caption, heading, or sentence next to it that says what it is about.`);
   }
 
+  // Instructions that point to a control by its shape or place alone (1.3.3.a), such as "press the round button"
+  // or "click the link on the right", or that rely on a sound alone (1.3.3.b), such as "when you hear the beep".
+  // Words such as "below" alone are left out: they usually sit next to a label or heading that says more.
+  for (const element of all("p,span,div,li,label,legend,small,em,strong,td").filter((item) => onScreen(item) && [...item.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child as Text).data.trim()))) {
+    const text = shown(element);
+    if (text.length > 240) continue;
+    const visual = text.match(/\b(?:click|press|tap|select|choose|use|push)\b[^.!?]{0,30}?\b(?:the )?(?:round|square|circular|triangular|star-shaped|oval)\b|\b(?:click|press|tap|select|choose|use|push)\b[^.!?]{0,40}?\b(?:(?:on|at|in) the (?:left|right|top|bottom)(?: side| corner| column)?|(?:left|right)[- ]hand side)\b/i);
+    const sound = text.match(/\b(?:when|after|once|until) you hear (?:a|the) (?:beep|tone|chime|sound|bell|click)\b|\b(?:beep|tone|chime)s? (?:means|tells you|indicates)\b/i);
+    if (visual || sound) {
+      emit("sr-sensory-only", element, `${quote(text)} points to ${sound ? "a sound" : "a shape or position"} alone, which a ${sound ? "deaf person cannot hear" : "screen reader user cannot see"}.`, sound ? { checkpoint: "1.3.3.b" } : {});
+      break;
+    }
+  }
+
   // A form field whose only visible edge is a border too faint to see (1.4.11.a): the border must reach 3:1 against
   // the background around it. Following the checkpoint, a field is skipped when it holds text (a value, or a
   // placeholder of 4.5:1), when its fill already stands out at 3:1, when it has a shadow that may draw the edge,

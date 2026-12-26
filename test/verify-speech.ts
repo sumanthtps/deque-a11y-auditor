@@ -64,6 +64,7 @@ const patterns = {
     '<p>Contact us by email.</p>'],
   "sr-media-unnamed": ['<div><div><video controls width="320" height="180"></video></div></div>', '<figure><video controls width="320" height="180"></video><figcaption>Campus tour, 2 minutes</figcaption></figure>'],
   "sr-control-boundary": ['<form><label>Comment <input style="border:1px solid #dddddd;background:#ffffff"></label></form>', '<form><label>Comment <input style="border:1px solid #767676;background:#ffffff"></label></form>'],
+  "sr-sensory-only": ['<form><p>To continue, press the round button.</p><button aria-label="Next">&#9679;</button></form>', '<form><p>To continue, press Next.</p><button>Next</button></form>'],
   "sr-colour-only": ['<form><p>(required fields are in blue)</p><label>Name <input></label></form>', '<form><p>Required fields are marked with an asterisk (*).</p><label>Name * <input required></label></form>'],
   "sr-link-no-context": ['<div><a href="/news">Read more</a></div>', '<p><a href="/news">Read more about the office opening</a></p>'],
 };
