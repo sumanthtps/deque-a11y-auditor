@@ -77,7 +77,7 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "3.3.2.a": { title: "Visible Labels", page: 128, slug: "labels-or-instructions", extra: true, listed: true, level: "A" },
 };
 
-const axeCheckpoints: Record<string, string[]> = {
+export const axeCheckpoints: Record<string, string[]> = {
   "1.1.1.b": ["image-alt", "svg-img-alt", "role-img-alt", "object-alt"],
   "1.1.1.f": ["input-image-alt"],
   "1.3.1.b": ["td-headers-attr", "th-has-data-cells", "scope-attr-valid", "td-has-header", "table-fake-caption", "empty-table-header"],
