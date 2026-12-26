@@ -31,6 +31,7 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "1.1.1.d": { title: "Alternative Text (Decorative Images)", page: 15, slug: "non-text-content", at: "optional" },
   "1.1.1.e": { title: "Alternative Text (CSS Images)", page: 17, slug: "non-text-content", at: "optional" },
   "1.1.1.f": { title: "Alternative Text (Input Type Images)", page: 18, slug: "non-text-content", at: "optional" },
+  "1.1.1.g": { title: "Alternative Text (Captcha)", page: 19, slug: "non-text-content", at: "optional" },
   "1.3.1.a": { title: "Semantics", page: 33, slug: "info-and-relationships", at: "required" },
   "1.3.1.b": { title: "Data Tables", page: 35, slug: "info-and-relationships", at: "optional" },
   "1.3.1.d": { title: "Group Related Form Elements", page: 39, slug: "info-and-relationships", at: "optional" },
@@ -67,6 +68,7 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "4.1.3.a": { title: "Status Messages", page: 148, slug: "status-messages", at: "required" },
   // Checkpoints added for the team's KT sessions, with their pages in the axe Auditor Checkpoint Guidelines.
   "1.2.2": { title: "Captions (Prerecorded)", page: 26, slug: "captions-prerecorded", extra: true, listed: true, level: "A" },
+  "1.4.1.a": { title: "Color as Information", page: 54, slug: "use-of-color", extra: true, listed: true, level: "A" },
   "1.4.5": { title: "Images of Text", page: 66, slug: "images-of-text", extra: true, listed: true, level: "AA" },
   "1.4.13": { title: "Content on Hover or Focus", page: 80, slug: "content-on-hover-or-focus", extra: true, listed: true, level: "AA" },
   "2.2.1": { title: "Timing Adjustable", page: 89, slug: "timing-adjustable", extra: true, listed: true, level: "A" },
@@ -632,6 +634,16 @@ export const speechRules: Record<string, SpeechRule> = {
     checkpoint: "1.1.1.b", result: "advisory", severity: "Minor", help: "The alternative text repeats words the screen reader already says.",
     fix: ["Drop \"image of\" or \"picture of\": the screen reader already says it is an image.", "If a caption next to the image says the same, use alt=\"\" or describe something the caption does not."],
     verify: ["Read the image with a screen reader. Nothing is said twice."],
+  },
+  "sr-captcha": {
+    checkpoint: "1.1.1.g", result: "needs-review", severity: "Serious", help: "A CAPTCHA needs a text that says what it is for, and a way to solve it without sight.",
+    fix: ["Give the CAPTCHA a short text alternative that says what it is for, such as \"Security check: type the words shown\", not the answer.", "Offer another way to pass it, such as an audio CAPTCHA, or a check that needs no picture."],
+    verify: ["Move to the CAPTCHA with a screen reader. Its purpose is announced, and an audio or other option can be reached and used."],
+  },
+  "sr-colour-only": {
+    checkpoint: "1.4.1.a", result: "needs-review", severity: "Serious", help: "Text points to items by their colour alone.",
+    fix: ["Mark the items another way too, such as an asterisk or the word \"required\" in each label, and say so in the instructions.", "For required fields, also set the required attribute so a screen reader announces it."],
+    verify: ["Read the form with a screen reader and in grayscale. Each item the text refers to can be found without seeing colour."],
   },
   "sr-alt-long": {
     checkpoint: "1.1.1.b", result: "needs-review", severity: "Moderate", help: "The alternative text is very long, so a screen reader reads all of it each time.",

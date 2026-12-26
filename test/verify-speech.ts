@@ -60,6 +60,9 @@ const patterns = {
     '<img alt="A red bicycle" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><figure><img alt="" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><figcaption>A red bicycle</figcaption></figure>'],
   "sr-alt-long": ['<a href="/"><img alt="Red and white CityLights logo showing the city skyline at night with lights in every window, the river below and the words Welcome to CityLights, the accessible city portal" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>',
     '<a href="/"><img alt="CityLights home" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>'],
+  "sr-captcha": ['<form><p>Type the words you see</p><input aria-label="Words"><img src="/captcha.png" width="200" height="60"></form>',
+    '<p>Contact us by email.</p>'],
+  "sr-colour-only": ['<form><p>(required fields are in blue)</p><label>Name <input></label></form>', '<form><p>Required fields are marked with an asterisk (*).</p><label>Name * <input required></label></form>'],
   "sr-link-no-context": ['<div><a href="/news">Read more</a></div>', '<p><a href="/news">Read more about the office opening</a></p>'],
 };
 // Seeded in verify-interact.ts, in the practice site that npm run selftest checks, or in the patterns above.

@@ -209,6 +209,15 @@ function collect() {
     const skip = active.slice(0, 3).some((element) => /^#./.test(element.getAttribute("href") ?? ""));
     const reachable = all("main,[role=main]").some(exposed) || all(headings).some((element) => exposed(element) && nameOf(element));
     if (!skip && !reachable) emit("sr-no-bypass", document.body, "The page has no skip link, main landmark, or heading.", { computed: null });
+    // A skip link that lands before the page's own menu, with no heading or main region after it to jump to, skips
+    // only what comes before it (the W3C demo's wrapper skip link lands before the demo's menu).
+    const skipLink = active.slice(0, 3).find((element) => /^#./.test(element.getAttribute("href") ?? ""));
+    const landing = skipLink ? document.getElementById(decodeURIComponent((skipLink.getAttribute("href") ?? "").slice(1))) : null;
+    const after = (element: Element) => Boolean(landing && (landing === element || landing.contains(element) || landing.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING));
+    if (landing && !all(`main,[role=main],${headings}`).some((element) => exposed(element) && after(element))) {
+      const following = links.filter(after);
+      if (following.length >= 5) emit("sr-no-bypass", skipLink!, `The skip link ${quote(nameOf(skipLink!))} lands before ${following.length} links, and no heading or main region follows it, so the page's own menu cannot be skipped.`, { computed: null });
+    }
   }
   // SVG links expose an object as href, and a malformed address cannot be resolved.
   const destination = (element: HTMLElement) => {
@@ -765,6 +774,27 @@ function collect() {
     const active = image.closest<HTMLElement>("a[href],button,[role=button],[role=link]");
     if (alt.length > (active ? 100 : 150)) {
       emit("sr-alt-long", image, `The alternative text is ${alt.length} characters long${active ? ", and the image names a link, so all of it is read as the link's name" : ""}: ${quote(alt)}.`, active ? { checkpoint: "1.1.1.a" } : {});
+    }
+  }
+
+  // A CAPTCHA needs a short text that says what it is for, and a way to solve it without sight (1.1.1.g).
+  const captchas = all("img,canvas,[role=img],iframe").filter((element) => onScreen(element)
+    && /captcha|turnstile/i.test(`${element.getAttribute("src") ?? ""} ${element.id} ${element.getAttribute("class") ?? ""} ${element.getAttribute("alt") ?? ""} ${element.getAttribute("title") ?? ""}`));
+  for (const element of captchas.slice(0, 3)) {
+    const area = element.closest<HTMLElement>("form,fieldset,section,div") ?? document.body;
+    const audio = [...area.querySelectorAll<HTMLElement>("audio,a,button,[role=button]")].some((item) => /audio|listen|hear|sound|speak/i.test(`${nameOf(item)} ${item.localName}`));
+    const named = nameOf(element);
+    emit("sr-captcha", element, `${named ? `A CAPTCHA named ${quote(named)}` : "A CAPTCHA with no text alternative"}${audio ? "" : ", and no way to solve it without sight (such as an audio option) was found next to it"}.`);
+  }
+
+  // Text that points to things by colour alone, such as "required fields are in blue" (1.4.1.a).
+  for (const element of all("p,span,div,li,label,legend,small,em,strong").filter((item) => onScreen(item) && [...item.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child as Text).data.trim()))) {
+    const text = shown(element);
+    if (text.length > 200) continue;
+    const match = text.match(/\b(?:required|mandatory|errors?|fields?|items?|links?|options?|answers?)\b[^.!?]{0,40}?\b(?:in|shown in|marked in|highlighted in|coloured|colored)\s+(?:red|blue|green|orange|purple|yellow|pink|grey|gray)\b/i);
+    if (match) {
+      emit("sr-colour-only", element, `${quote(text)} tells people which items are meant by their colour alone, which a screen reader does not announce.`);
+      break;
     }
   }
 
