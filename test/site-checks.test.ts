@@ -88,3 +88,12 @@ test("repeated navigation in a different order on two pages is reported; added, 
     page("news", { links: [{ ...link("Story", "/c"), shared: false }, ...nav("/a", "/b", "/c")] }),
   ]), [], "Links in the content are not navigation");
 });
+
+test("pages whose only way in is the menu are flagged once; a search field, site map, or short visit is not", () => {
+  const menu = ["/", "/news", "/tickets", "/survey", "/help"].map((path) => link(path.slice(1) || "Home", path));
+  const found = siteFindings([page("home", { links: menu }), page("news", { links: menu }), page("tickets", { links: menu })]);
+  assert.deepEqual(found.map(({ rule, pages }) => [rule, pages]), [["sr-one-way", ["/home", "/news", "/tickets"]]]);
+  assert.deepEqual(siteFindings([page("home", { links: menu }), { ...page("news", { links: menu }), search: true }, page("tickets", { links: menu })]), [], "A search field on one page");
+  assert.deepEqual(siteFindings([page("home", { links: [...menu, link("Site map", "/sitemap")] }), page("news", { links: menu }), page("tickets", { links: menu })]), [], "A site map link");
+  assert.deepEqual(siteFindings([page("home", { links: menu }), page("news", { links: menu })]), [], "Two pages are too few to judge");
+});

@@ -53,7 +53,7 @@ export const criteria: Criterion[] = [
   ["2.4.2", "Page Titled", "A", "partial", "Missing and default titles, a title that stays the same when an app changes page, and one title shared by pages with different headings, or with no headings, are found; whether a title describes the page needs a person.", ["document-title"]],
   ["2.4.3", "Focus Order", "A", "partial", "Focus order against the layout, positive tabindex, dialogs that take and return focus, single-page app changes, and focus order baselines."],
   ["2.4.4", "Link Purpose (In Context)", "A", "partial", "Vague links with no context around them are found; links with the same name and different destinations, and vague links with context, are judged."],
-  ["2.4.5", "Multiple Ways", "AA", "judgment", "Needs a person to look at the whole site."],
+  ["2.4.5", "Multiple Ways", "AA", "judgment", "In an automatic audit of three or more pages with a menu, finding no search field, site map, or A to Z index on any page is flagged for a person; whether other ways exist (related links, a table of contents) needs a person to look at the whole site."],
   ["2.4.6", "Headings and Labels", "AA", "judgment", "Whether headings and labels describe their content is judged."],
   ["2.4.7", "Focus Visible", "AA", "full", "Each Tab stop is captured with and without focus, also in forced colors."],
   ["2.4.11", "Focus Not Obscured (Minimum)", "AA", "partial", "Focus covered by fixed content or left out of view is found."],

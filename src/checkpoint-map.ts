@@ -74,7 +74,7 @@ export const checkpoints: Row[] = [
   ["2.4.2.a", "Titles on Pages", 99, "partial", "Whether a title describes its page.", []],
   ["2.4.3.a", "Focus Order", 101, "partial", "Whether the focus order makes sense in complex layouts.", []],
   ["2.4.4.a", "Link Purpose (In Context)", 103, "partial", "Whether a link with context says where it goes (an AI check helps).", []],
-  ["2.4.5.a", "Multiple Ways", 106, "none", "Whether a page can be found more than one way.", []],
+  ["2.4.5.a", "Multiple Ways", 106, "judgment", "Whether related links, a table of contents, or other ways lead to each page.", []],
   ["2.4.6.a", "Descriptive Headings", 107, "judgment", "Whether headings describe their sections (an AI check helps).", []],
   ["2.4.6.b", "Descriptive Labels", 108, "judgment", "Whether labels describe their fields (an AI check helps).", []],
   ["2.4.7.a", "Focus Visible", 110, "full", "Nothing in the common cases.", []],

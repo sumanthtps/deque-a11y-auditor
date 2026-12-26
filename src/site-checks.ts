@@ -13,6 +13,7 @@ export interface SitePage {
   heading?: string;
   links?: { name: string; href: string; shared?: boolean; inPage?: boolean }[];
   controls?: { key: string; name: string }[];
+  search?: boolean;
 }
 
 export interface SiteFinding {
@@ -114,6 +115,18 @@ export function siteFindings(pages: SitePage[]) {
       });
       break clashes;
     }
+  }
+
+  // 2.4.5.a: a page can be found more than one way, such as the menu plus a search field, a site map or an A to Z
+  // index. Checked only when at least three pages were visited and each has a menu, since a single page or a
+  // short app has nothing to find.
+  const menus = pages.filter((page) => (page.links ?? []).filter((item) => item.shared !== false && !item.inPage).length >= 5);
+  const otherWay = (page: SitePage) => page.search || (page.links ?? []).some((item) => /\b(?:site ?map|a ?(?:to|-|–) ?z|index of)\b/i.test(`${item.name} ${item.href}`));
+  if (pages.length >= 3 && menus.length === pages.length && !pages.some(otherWay)) {
+    findings.push({
+      rule: "sr-one-way", page: pages[0].case ?? "", pages: pages.map((page) => page.case ?? ""),
+      summary: `No search field, site map, or A to Z index was found on any of the ${pages.length} pages visited, so the menu may be the only way to find a page.`,
+    });
   }
 
   // One title on several addresses, while their main headings differ.

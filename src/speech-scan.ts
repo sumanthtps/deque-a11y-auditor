@@ -903,6 +903,8 @@ function collect() {
       } catch { /* not an address */ }
       return { name: nameOf(element).slice(0, 120), href, shared: Boolean(element.closest("header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]")), inPage };
     }),
+    // A search field or search link, one of the ways besides the menu to find a page (2.4.5.a).
+    search: Boolean(document.querySelector("input[type=search],[role=search],search")) || active.some((element) => /\bsearch\b/i.test(nameOf(element)) || /\bsearch\b/i.test(element.getAttribute("placeholder") ?? "")),
     controls: active.filter((element) => !element.matches("a[href]") && (element.id || element.dataset.testid) && nameOf(element)).slice(0, 200)
       .map((element) => ({ key: element.dataset.testid ? `data-testid=${element.dataset.testid}` : `#${element.id}`, name: nameOf(element).slice(0, 120) })),
   } : null;
