@@ -16,6 +16,8 @@ export interface KeyboardStop {
   hidden: boolean;
   offscreen: boolean;
   covered: boolean;
+  // What covers it, as a short description of the fixed or sticky element, such as header.site-top.
+  coveredBy?: string | null;
   pinned: boolean;
   frame: boolean;
   static: boolean;
@@ -23,6 +25,8 @@ export interface KeyboardStop {
   looksDisabled: "announced" | "silent" | null;
   rtl: boolean;
   box: Box;
+  // The element took focus and its own script took focus away again at once (onfocus="blur()").
+  thrown?: boolean;
 }
 
 // Focus came back to a stop already seen.
@@ -76,12 +80,28 @@ function install() {
   // Read as form controls, since the checks below look at type, labels, href, name, and form where they exist.
   type Control = HTMLInputElement & { href?: string };
   const stops: Control[] = [];
+  // The last element that took focus, so a page that takes focus away at once can be told from the end of the page.
+  let lastIn: Control | null = null;
+  document.addEventListener("focus", (event) => { lastIn = (event.composedPath()[0] as Control | undefined) ?? null; }, true);
   window.__keyboard = {
     stops, look, textOf,
     async stop(selector: string): Promise<KeyboardStop | SeenStop | null> {
       let element = document.activeElement as Control | null;
       while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement as Control;
-      if (!element || element === document.body || element === document.documentElement) return null;
+      if (!element || element === document.body || element === document.documentElement) {
+        // Focus is on nothing, but Tab did move it to a control first: that control's own script took it away.
+        const lost = lastIn;
+        lastIn = null;
+        if (!lost || !lost.isConnected || lost === document.body || stops.includes(lost) || !lost.matches?.(selector)) return null;
+        stops.push(lost);
+        const rect = lost.getBoundingClientRect();
+        return {
+          index: stops.length - 1, text: textOf(lost), kind: lost.getAttribute("role") || (lost.localName === "a" ? "link" : lost.type || lost.localName), look: look(lost),
+          hidden: false, offscreen: false, covered: false, pinned: false, frame: false, static: false, field: false, looksDisabled: null, rtl: false, thrown: true,
+          box: { left: rect.left + scrollX, top: rect.top + scrollY, right: rect.right + scrollX, bottom: rect.bottom + scrollY },
+        };
+      }
+      lastIn = null;
       const known = stops.indexOf(element);
       if (known >= 0) return { index: known, seen: true, frame: inner(element) };
       const box = () => element!.getBoundingClientRect();
@@ -93,16 +113,33 @@ function install() {
       // A skip link can fade or slide in after it receives focus.
       for (const end = performance.now() + 600; invisible() && performance.now() < end;) await new Promise((resolve) => setTimeout(resolve, 40));
       const hidden = invisible();
+      // Scrolling into view can still be moving, which would put every sample point on other content. Wait
+      // until the box stays put for two frames (at most 800 ms) before looking at what is on top of it.
+      const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      for (let still = 0, last = box().top, end = performance.now() + 800; still < 2 && performance.now() < end;) {
+        await frame();
+        const now = box().top;
+        still = Math.abs(now - last) < 0.5 ? still + 1 : 0;
+        last = now;
+      }
       const { left, top, right, bottom, width, height } = box();
       let cover: Element | null = null;
       if (!hidden && inside()) {
+        const root = element.getRootNode() as Document | ShadowRoot;
+        const related = (item: Element) => item === element || element.contains(item) || item.contains(element) || [...element.labels ?? []].some((label) => label.contains(item));
+        // Fixed or sticky content covers the element only if it is not the same bar the element sits in.
+        const pinnedCover = (item: Element) => {
+          for (let at: Element | null = item; at; at = at.parentElement) {
+            if (["fixed", "sticky"].includes(getComputedStyle(at).position)) return at.contains(element) ? null : at;
+          }
+          return null;
+        };
         const points = [0.1, 0.5, 0.9].flatMap((x) => [0.2, 0.5, 0.8].map((y) => [left + width * x, top + height * y]))
           .filter(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight);
-        const tops = points.map(([x, y]) => (element!.getRootNode() as Document | ShadowRoot).elementFromPoint(x, y)).filter((item): item is Element => Boolean(item));
-        const related = (item: Element) => item === element || element.contains(item) || item.contains(element) || [...element.labels ?? []].some((label) => label.contains(item));
-        if (tops.length && !tops.some(related)) {
-          for (let item: Element | null = tops[0]; item; item = item.parentElement) if (["fixed", "sticky"].includes(getComputedStyle(item).position)) cover = item;
-        }
+        const tops = points.map(([x, y]) => root.elementFromPoint(x, y)).filter((item): item is Element => Boolean(item));
+        // "Fully covered" means every point that can be seen lands on one fixed or sticky layer, none on the element.
+        const covers = tops.map((item) => (related(item) ? null : pinnedCover(item)));
+        if (tops.length >= 3 && covers.every(Boolean)) cover = covers[0];
       }
       let pinned = false;
       for (let item: Element | null = element; item instanceof Element; item = item.parentElement) if (["fixed", "sticky"].includes(getComputedStyle(item).position)) pinned = true;
@@ -110,7 +147,7 @@ function install() {
       const scrolls = element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1;
       stops.push(element);
       return {
-        index: stops.length - 1, text: textOf(element), kind: element.getAttribute("role") || (element.localName === "a" ? "link" : element.type || element.localName), look: look(element), hidden, offscreen: !hidden && !inside(), covered: Boolean(cover), pinned,
+        index: stops.length - 1, text: textOf(element), kind: element.getAttribute("role") || (element.localName === "a" ? "link" : element.type || element.localName), look: look(element), hidden, offscreen: !hidden && !inside(), covered: Boolean(cover), coveredBy: cover ? `${cover.localName}${cover.id ? `#${cover.id}` : ""}${[...cover.classList].slice(0, 2).map((name) => `.${name}`).join("")}` : null, pinned,
         frame: inner(element),
         static: !element.matches(selector) && !role && !element.title && !scrolls && !inner(element) && !window.__speechRecorder?.clickable(element) && !reactClick(element)
           && !element.querySelector<HTMLElement>("[title]") && !element.closest<HTMLElement>("[contenteditable]"),
@@ -317,15 +354,16 @@ export async function keyboardPass(page: Page, { limit = 400, wraps = false } = 
     const found = stops.filter(matches);
     if (found.length) await add(rule, found.map(({ index }) => index), summary(found, found.slice(0, 4).map(({ text }) => `"${text || "unnamed"}"`).join(", ")), options);
   };
+  await each("kb-focus-thrown", (stop) => stop.thrown, (found, names) => `${names} ${found.length === 1 ? "takes" : "take"} focus and ${found.length === 1 ? "its" : "their"} own script removes it at once, so nothing on screen shows where focus is.`);
   await each("kb-focus-hidden", (stop) => stop.hidden, (found, names) => `${found.length} stop${found.length === 1 ? " is" : "s are"} invisible while focused: ${names}.`);
-  await each("kb-focus-covered", (stop) => stop.offscreen || stop.covered, (found, names) => `${names} received focus but ${found.some((stop) => stop.covered) ? "was fully covered by fixed content" : "stayed outside the visible area"}.`);
+  await each("kb-focus-covered", (stop) => stop.offscreen || stop.covered, (found, names) => `${names} received focus but ${found.some((stop) => stop.covered) ? `was fully covered by fixed content${found.find((stop) => stop.coveredBy)?.coveredBy ? ` (${found.find((stop) => stop.coveredBy)!.coveredBy})` : ""}` : "stayed outside the visible area"}.`);
   await each("kb-disabled-stop", (stop) => stop.looksDisabled === "silent", (_found, names) => `${names} looks disabled and takes focus, but is not announced as disabled.`);
   await each("kb-disabled-stop", (stop) => stop.looksDisabled === "announced", (_found, names) => `${names} is disabled but still takes focus. It is announced as disabled, so this is a best practice, not a WCAG failure.`, { result: "advisory" });
   await each("kb-static-stop", (stop) => stop.static, (_found, names) => `${names} takes focus, but is not interactive.`);
 
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const rest = await page.evaluate(() => window.__keyboard.looks());
-  const plain = stops.filter((stop) => !stop.frame && !stop.hidden && !stop.offscreen && !stop.covered && rest[stop.index] === stop.look).slice(0, 25);
+  const plain = stops.filter((stop) => !stop.thrown && !stop.frame && !stop.hidden && !stop.offscreen && !stop.covered && rest[stop.index] === stop.look).slice(0, 25);
   const silent: KeyboardStop[] = [];
   for (const stop of plain) if (!await changesOnFocus(page, stop.index).catch(() => true)) silent.push(stop);
   for (const [field, result] of [[false, undefined], [true, "needs-review"]] as const) {
@@ -338,7 +376,7 @@ export async function keyboardPass(page: Page, { limit = 400, wraps = false } = 
   // Windows high contrast (forced colors) removes box shadows and background colors, so a focus style
   // made only of those disappears. Look again at controls that do show focus normally.
   // Every visible stop that shows focus counts, also one whose style changed on focus (which "plain" leaves out).
-  const shown = stops.filter((stop) => !stop.frame && !stop.hidden && !stop.offscreen && !stop.covered && !silent.includes(stop)).slice(0, 12);
+  const shown = stops.filter((stop) => !stop.thrown && !stop.frame && !stop.hidden && !stop.offscreen && !stop.covered && !silent.includes(stop)).slice(0, 12);
   if (shown.length) {
     await page.emulateMedia({ forcedColors: "active" });
     try {

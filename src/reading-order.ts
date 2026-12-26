@@ -98,11 +98,16 @@ export function silentItems({ heard, whole, positions = true }: { heard: { index
   const spoken = heard.map(({ text: said }) => squashText(said)).join("|");
   const ordered = read.map(({ element }) => element).sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   const result: SilentItem[] = [];
+  // A read-through that stopped early covers the page from the top to the item it stopped at. The end is the
+  // last item in the order it was read, not the item furthest down the code: a sticky header or a sidebar that
+  // sits late in the code can be read early, and would otherwise make the whole page count as read. The block the
+  // reader stopped inside was only read in part, so it does not count either.
+  const last = read.at(-1)?.element;
   const covered = (element: HTMLElement) => {
     if (whole) return true;
-    if (ordered.length < 2) return false;
+    if (ordered.length < 2 || !last) return false;
     return Boolean(ordered[0].compareDocumentPosition(element) & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY)
-      && ordered.at(-1)!.compareDocumentPosition(element) & (Node.DOCUMENT_POSITION_PRECEDING | Node.DOCUMENT_POSITION_CONTAINS));
+      && (last === element || (last.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING && !element.contains(last))));
   };
   const seen = (element: HTMLElement) => {
     const box = element.getBoundingClientRect();
@@ -528,7 +533,16 @@ export async function readThrough({ url, target, source, limit = 200, session, r
       await saveReadingMap(page, run, source, spokenItems.map((item) => ({ box: item.box, jump: jumped.has(item) })), { reader: label, placedBy: reader.positions === false ? "words" : "reader-boxes" })
         .catch((error: unknown) => run.review.push({ id: "screenshot-failed", help: `The reading order map could not be saved: ${messageOf(error)}`, count: 1 }));
     }
-    for (const finding of findings) await recordSpeech(page, run, source, { ...finding, foundBy: finding.foundBy ?? label });
+    // A control the reader announced at a Tab stop was announced, even if the read-through passed it.
+    const squash = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+    const tabSpeech = (tab?.steps ?? []).map(({ speech }) => squash(speech ?? "")).join("|");
+    const heardAtTab = (finding: PageFinding) => {
+      const name = finding.rule === "sr-control-not-read" && /^"(.+?)" is visible/.exec(String(finding.summary ?? ""))?.[1];
+      return Boolean(name && squash(name).length > 2 && tabSpeech.includes(squash(name)));
+    };
+    const cleared = findings.filter(heardAtTab).length;
+    if (cleared) run.review.push({ id: "heard-at-tab-stop", help: `${cleared} ${cleared === 1 ? "control that the read-through passed was" : "controls that the read-through passed were"} announced at a Tab stop, so ${cleared === 1 ? "it is" : "they are"} not reported.`, count: cleared });
+    for (const finding of findings.filter((item) => !heardAtTab(item))) await recordSpeech(page, run, source, { ...finding, foundBy: finding.foundBy ?? label });
     const listed = async (finding: Finding): Promise<PageFinding> => ({ ...finding, count: 1, frame: page.mainFrame(),
       html: await page.locator(String(finding.targets[0])).first().evaluate((element) => (element.cloneNode(false) as Element).outerHTML.slice(0, 1200), undefined, { timeout: 1000 }).catch(() => "") });
     if (tab) {

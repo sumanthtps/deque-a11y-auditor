@@ -155,8 +155,11 @@ export function heardFindings(step: HeardStep, { reader = "The screen reader" } 
   const missing = expectedStates(step.role, step.states).filter((state) => !stateHeard(speech, state));
   if (missing.length) findings.push({ rule: "sr-state-not-heard", summary: `It is ${missing.join(" and ")}, but ${said}.`, states: missing });
 
-  const code = developerWords(speech);
-  if (code && !hasText(visible, code)) findings.push({ rule: "sr-developer-text", summary: `${said}, which includes "${code}".` });
+  // VoiceOver adds "Unlabeled image ... To get missing image descriptions, open the context menu" in its own words,
+  // even next to an image the browser names. That is the reader talking, not the page, when a name exists.
+  const code = developerWords(speech.replace(/to get missing image descriptions,? open the context menu\.?/gi, ""));
+  const readerOwn = Boolean(code && /^unlabell?ed$/i.test(code) && hasWords(name));
+  if (code && !readerOwn && !hasText(visible, code)) findings.push({ rule: "sr-developer-text", summary: `${said}, which includes "${code}".` });
   return findings;
 }
 
