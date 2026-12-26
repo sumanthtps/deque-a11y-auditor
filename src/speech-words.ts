@@ -55,6 +55,10 @@ export const stateWords: Record<string, { say: string[]; unless?: string[] }> = 
 export const anyPhrase = (speech: string, list: string[]) => list.some((phrase: string) => containsPhrase([speech], phrase));
 // NVDA can split a word such as "W3C" into "W 3C", so names also match with the spaces left out.
 export const squash = (value: string) => wordsOf(value).join("");
+// How a screen reader speaks symbols inside text: NVDA reads "111.nhs.uk" as "111 dot nhs dot uk", "3%" as
+// "3 percent" and "editors@w3.org" as "editors at w 3 dot org".
+const spokenSymbols = (text: string) => (text ?? "").replace(/(?<=[\p{L}\p{N}])\.(?=[\p{L}\p{N}])/gu, " dot ").replace(/%/g, " percent ")
+  .replace(/@/g, " at ").replace(/&/g, " and ").replace(/\+/g, " plus ");
 export const hasText = (speech: string, term: string) => containsPhrase([speech], term) || ` ${wordsOf(speech).join(" ")} `.includes(` ${wordsOf(term).join(" ")} `)
-  || (squash(term).length > 3 && squash(speech).includes(squash(term)));
+  || (squash(term).length > 3 && (squash(speech).includes(squash(term)) || squash(speech).includes(squash(spokenSymbols(term)))));
 
