@@ -527,7 +527,7 @@ export interface PageWatch {
 
 export async function probeInteractions(browser: Browser, { url, ready, submitForms, record, scanOpened = null, storageState, keepCookies = false, denyPermissions = false, watch = null }: ProbeOptions) {
   const context = await browser.newContext({ locale: "en-US", storageState, serviceWorkers: "block", acceptDownloads: false });
-  const stats = { menus: 0, controls: 0, forms: 0, blocked: 0, untried: 0, failed: 0, opened: 0, inner: 0, alike: 0 };
+  const stats = { menus: 0, controls: 0, forms: 0, blocked: 0, untried: 0, failed: 0, opened: 0, inner: 0, alike: 0, typed: 0 };
   let openers: string[][] = [];
   let armed = false;
   let firstVisit = true;
@@ -601,6 +601,35 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
       await scanOpened(page, name);
       return true;
     };
+    await open();
+    // In an app where typing is the main action, such as a to-do list, the page has little to press until something
+    // is added. One entry is typed into a field that sends nothing to a server (no form with an address or a submit
+    // button, and never a search, sign-in, contact or payment field), and Enter is pressed. Writes stay blocked, as for
+    // every press. What the entry brings (done, edit, delete) is scanned, and later visits see it if the app keeps it.
+    const entry = await page.evaluateHandle(() => {
+      const visible = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+      const personal = /search|query|\bq\b|e-?mail|user|login|log in|sign in|password|card|phone|\btel\b|zip|post(?:al)? ?code|address|\bname\b|\bcode\b|otp|coupon|promo/i;
+      return [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input:not([type]),input[type=text],textarea")].find((field) => {
+        const form = field.form;
+        const sends = form && ((form.getAttribute("action") ?? "").replace(/^#.*/, "") !== "" || form.querySelector("button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]"));
+        return visible(field) && !field.disabled && !field.readOnly && !field.value && !sends && !field.closest("[role=search],form[role=search]")
+          && !personal.test(`${field.name} ${field.id} ${field.getAttribute("placeholder") ?? ""} ${field.getAttribute("aria-label") ?? ""} ${field.getAttribute("autocomplete") ?? ""}`);
+      }) ?? null;
+    }).then((handle) => handle.asElement() as ElementHandle<HTMLInputElement> | null);
+    if (entry) {
+      const text = "Item added by the accessibility check";
+      await page.evaluate(remember);
+      await entry.focus().catch(() => {});
+      await page.keyboard.type(text);
+      await page.keyboard.press("Enter");
+      await waitForQuietDom(page, { quiet: 300, limit: 2000 });
+      const added = await page.evaluate((words) => [...document.querySelectorAll<HTMLElement>("body *")].some((element) => !window.__visibleBefore.has(element)
+        && element.checkVisibility() && element.innerText?.includes(words)), text);
+      if (added) {
+        stats.typed++;
+        await examine("typing an entry and pressing Enter");
+      }
+    }
     await open();
     const menus = await count(page, "menus");
     const silent = [];
