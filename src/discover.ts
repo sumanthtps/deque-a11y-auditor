@@ -29,7 +29,7 @@ import { probeInteractions } from "./interact.ts";
 import type { PageWatch } from "./interact.ts";
 import { acceptCookies, bannerNote, grantPermissions, mediaArguments, passCookieNotice } from "./consent.ts";
 import { checkpointForAxeRule, speechLedger, speechRule, speechRules } from "./speech-rules.ts";
-import { scanSpeech, startStatusRecording, waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
+import { scanSpeech, startStatusRecording, waitForQuietDom, watchStatusMessages, advertSelector } from "./speech-scan.ts";
 import { writeViolations } from "./violations.ts";
 import type { Browser, Frame, FrameLocator, Locator, Page } from "playwright";
 import type { Check, Checkpoint, Finding, NavStep, Run, RunEntry } from "./types.ts";
@@ -199,6 +199,9 @@ async function recordAxe(page: Page, run: Run, output: string, violations: AxeRe
     const { id, description, help, helpUrl, impact, tags } = finding;
     const bestPractice = tags.includes("best-practice");
     for (const node of finding.nodes) {
+      // A finding inside an advert, or on the advert's own frame, belongs to the ad network, not the site.
+      const outer = typeof node.target[0] === "string" ? node.target[0] : null;
+      if (outer && await page.locator(outer).first().evaluate((element, selector) => Boolean(element.closest(selector)), advertSelector, { timeout: 1000 }).catch(() => false)) continue;
       const severity = node.impact ?? impact;
       const locator = node.target.every((part) => typeof part === "string")
         ? (node.target as string[]).slice(0, -1).reduce<Page | FrameLocator>((scope, frame) => scope.frameLocator(frame), page).locator(node.target.at(-1) as string).first() : null;

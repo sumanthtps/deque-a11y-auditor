@@ -12,6 +12,7 @@ const [run] = await readJson<import("../src/types.ts").Run[]>(output);
 const finding = run.checks.find(({ id, result }) => id === "button-name" && result === "fail");
 assert.ok(finding);
 assert.match(finding.selector ?? "", /unnamed-action/);
+assert.ok(!run.checks.some(({ selector }) => /ad-close|google_ads/.test(selector ?? "")), "A finding inside an advert is not reported");
 assert.match(finding.rule?.url ?? "", /dequeuniversity\.com/);
 const step = run.navigation!.find(({ number }) => number === finding.step);
 assert.ok(step?.screenshot);
