@@ -315,8 +315,8 @@ async function explorePage(page: { url: string; number: number }, options: Setti
     try {
       const answer = await options.planner({
         page: { url: here, title: info.title, number: page.number, of: options.pages }, state,
-        controls: rankControls(candidates), tried, heard, findings: [...new Set(pageFindings)],
-        links: withLinks ? links.filter((link) => !shared.queued.has(link.url)).slice(0, 40) : [], visited: [...shared.queued], context: options.context ?? [],
+        controls: rankControls(candidates, 40), tried, heard, findings: [...new Set(pageFindings)],
+        links: withLinks ? links.filter((link) => !shared.queued.has(link.url)).slice(0, 25) : [], visited: [...shared.queued], context: options.context ?? [],
       });
       shared.aiFailuresInRow = 0;
       return answer;
