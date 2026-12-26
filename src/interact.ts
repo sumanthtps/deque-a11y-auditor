@@ -142,7 +142,10 @@ async function findOverlay() {
     if (!panel) return null;
     const several = panel.querySelectorAll<HTMLElement>("a,button,[role=menuitem],[role=option],[role=menuitemradio]").length > 1;
     if (!dialog && !mask && !called && !several) return null;
-    return { panel, modal: Boolean(dialog || mask || called), certain: Boolean(dialog || mask), hasRole: Boolean(dialog ?? panel.querySelector<HTMLElement>("[role=dialog],[role=alertdialog],dialog")) };
+    // A dialog role alone does not make a dialog modal: one that is not :modal, has no aria-modal and no backdrop
+    // (Able Player's transcript window) leaves the page usable, so focus may leave it. An alert dialog is modal.
+    const modalDialog = dialog && (dialog.matches(":modal,[aria-modal=true],[role=alertdialog]") || mask);
+    return { panel, modal: Boolean(modalDialog || mask || (!dialog && called)), certain: Boolean(dialog || mask), hasRole: Boolean(dialog ?? panel.querySelector<HTMLElement>("[role=dialog],[role=alertdialog],dialog")) };
   };
   const end = performance.now() + 700;
   let found = look();
@@ -771,7 +774,8 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
           dialogs.add(seen);
           if (panel) await checkDialog(page, panel, trigger, opener, report);
         }
-        if (!state.modal && !await trigger.evaluate((element: HTMLElement) => element.hasAttribute("aria-expanded"))) {
+        // A dialog role says what opened, so only a plain panel needs aria-expanded.
+        if (!state.modal && !state.hasRole && !await trigger.evaluate((element: HTMLElement) => element.hasAttribute("aria-expanded"))) {
           await report("sr-opened-silently", trigger, `${opener} opens a panel, but has no aria-expanded.`, await pressedBy(trigger));
         }
       }

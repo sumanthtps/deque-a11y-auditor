@@ -4,6 +4,8 @@ Checkpoints 2.4.3.a, 4.1.2.b, 1.3.2.a, and 2.1.1.a.
 
 A dialog is modal when the page behind it cannot be used, usually because it is dimmed. Tooltips, popovers, and menus are not modal, so focus does not have to stay in them.
 
+The auditor holds a dialog to the modal rules when it is opened with `showModal()`, has `aria-modal="true"` or `role="alertdialog"`, or a backdrop covers the page. A `role="dialog"` window with none of these, such as a video player's transcript window, is not modal. Neither is a panel opened by a button with `aria-expanded`, such as a shopping bag menu, even when the page dims behind it.
+
 ## Test every modal dialog
 
 1. Open it with Enter or Space. Focus moves into it.

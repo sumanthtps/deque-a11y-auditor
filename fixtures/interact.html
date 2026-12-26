@@ -42,6 +42,8 @@
       <dialog id="dialog" aria-label="Keyboard shortcuts"><p>Keyboard shortcuts</p><button>Close</button></dialog>
       <!-- A disclosure that dims the page, like Apple's shopping bag: aria-expanded says it opened, so it is not a dialog. -->
       <button id="bag" aria-expanded="false" aria-controls="bagpanel">Bag</button><div id="bagmask" class="mask" hidden></div><div id="bagpanel" class="panel" hidden><a href="/bag">Review bag</a> <a href="/orders">Orders</a></div>
+      <!-- A non-modal dialog, like Able Player's transcript window: the page behind stays usable, so Tab may leave it. -->
+      <button id="tx" aria-pressed="false">Transcript</button><div id="txpanel" role="dialog" aria-label="Transcript" class="panel" style="top: 420px" hidden><p>Welcome to the campus tour.</p><a href="/tour.txt">Download transcript</a> <button id="txclose">Close transcript</button></div>
       <label>Topic <select id="jump"><option value="/arrays">Arrays</option><option value="/graphs">Graphs</option></select></label>
       <form id="form" action="/submit" method="post"><label>Name <input id="name" name="name"></label><div id="error" role="alert"></div><button id="go">Submit</button></form>
     </main>
@@ -70,6 +72,11 @@
       $("#bagpanel").hidden = $("#bagmask").hidden = !open;
       $("#bag").setAttribute("aria-expanded", String(open));
     });
+    $("#tx")?.addEventListener("click", () => {
+      $("#txpanel").hidden = !$("#txpanel").hidden;
+      $("#tx").setAttribute("aria-pressed", String(!$("#txpanel").hidden));
+    });
+    $("#txclose")?.addEventListener("click", () => { $("#txpanel").hidden = true; $("#tx").setAttribute("aria-pressed", "false"); $("#tx").focus(); });
     $("#go").addEventListener("click", (event) => {
       if (new URLSearchParams(location.search).has("native")) return;
       event.preventDefault();
