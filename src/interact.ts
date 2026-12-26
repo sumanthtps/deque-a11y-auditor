@@ -718,6 +718,11 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
       }
       const overlay = await page.evaluateHandle(findOverlay);
       const state = await overlay.evaluate((found) => found && { modal: found.modal, certain: found.certain, hasRole: found.hasRole, focused: found.focused });
+      // A control with aria-expanded, and no popup type of dialog, opens a disclosure or menu, even when the page
+      // dims behind it (Apple's shopping bag), so the dialog rules do not apply.
+      if (state?.modal && !state.hasRole && await trigger.evaluate((element: HTMLElement) => element.hasAttribute("aria-expanded") && !/^dialog$/i.test(element.getAttribute("aria-haspopup") ?? ""))) {
+        state.modal = false;
+      }
       // Scan before the dialog checks, because those close it again.
       const bare = (text: string) => text.replace(/^"(.*)"$/, "$1");
       const revealed = page.url() === before && await examine(parentName ? `${bare(own)}, inside ${bare(parentName)}` : bare(own));
