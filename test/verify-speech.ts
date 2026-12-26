@@ -148,6 +148,12 @@ try {
     document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<h2><img alt="Citylights: your access to the city" width="300" height="40" src="/img/toplogo.png"></h2>
       <h2><a href="/people/clara"><img alt="Clara Frost, violinist" width="120" height="90" src="/img/clara-portrait.jpg"></a></h2>`);
   }), [], "A logo file and a JPEG photo are not reported as images of text");
+  // The same words written a little differently are still the label (Apple: "128 GB … /mo." named "128GB Footnote 2 … per month").
+  const spelled = await scan("?good", () => {
+    document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<button id="storage" aria-label="128GB Footnote 2 Buy from $449 or $37.41 per month for 12 mo.">128 GB <sup>2</sup> Buy from $449 or $37.41 /mo. for 12 mo.</button>
+      <button id="wrong" aria-label="Send">Save draft</button>`);
+  });
+  assert.deepEqual(spelled.filter(({ rule }) => rule === "sr-label-in-name").map(({ targets }) => targets[0]), ["#wrong"], "Only the button whose name drops its label fails");
   const changing = await scan("?good", () => {
     const link = document.querySelector<HTMLElement>("main a")!;
     link.innerHTML = '<img alt="icecream.jpg" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">';
