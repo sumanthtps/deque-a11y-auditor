@@ -124,7 +124,7 @@ Back to the [feature index](README.md).
 
 **What it uses.** `@modelcontextprotocol/sdk` 1.32, `zod`, GitHub composite actions.
 
-**Note on the wording in the feature list.** It is **not on npm yet**. `package.json` is `"private": true`, so today the CLI runs from GitHub: `npx --yes github:sumanthtps/deque-a11y-auditor <command>`. Publishing needs an npm account and a version, which is waiting for a decision. The Action is used as `sumanthtps/deque-a11y-auditor@main`; there is no release tag yet.
+**Note on the wording in the feature list.** It is **not on npm yet**. `package.json` is `"private": true`, so today the CLI runs from GitHub: `npx --yes --allow-git=all github:sumanthtps/deque-a11y-auditor <command>`. Publishing needs an npm account and a version, which is waiting for a decision. The Action is used as `sumanthtps/deque-a11y-auditor@main`; there is no release tag yet.
 
 **Limitations**
 

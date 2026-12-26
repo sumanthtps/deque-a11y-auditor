@@ -186,7 +186,7 @@ async function main() {
   if (existsSync(report) && code !== 2) {
     console.log(`\nDone. The report is ${report}${code === 1 ? ": it lists the issues found, worst first" : ""}.`);
     if (interactive && (process.env.A11Y_OPEN_REPORT ?? "on").trim().toLowerCase() !== "off") openReport(report);
-  } else console.log("\nThe run could not finish. The message above says why; npm run cli -- doctor checks the setup.");
+  } else console.log("\nThe run could not finish. The message above says why; npm run doctor checks the setup.");
   process.exitCode = code ?? 2;
 }
 
