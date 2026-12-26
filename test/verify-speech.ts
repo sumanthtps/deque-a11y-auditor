@@ -191,6 +191,14 @@ try {
     <button aria-label="Search by date">Search by date (YYYY-MM-DD)</button><button aria-label="Next">Next…</button>
     <button aria-label="Save draft"><b>S</b>ave draft</button><button aria-label="Close">x</button>`), [], "These labels match their names");
   assert.deepEqual(await details('<a href="/i" aria-label="Discover Italy">Discover It</a>'), ["sr-label-in-name needs-review"]);
+  // Check boxes for one question with a name each that shares a start (UW demo: major_cs, major_eng) form a group.
+  const boxes = (inner: string) => `<!doctype html><html lang="en"><title>Boxes</title><main><h1>Apply</h1><p>Intended major:</p>${inner}</main></html>`;
+  const majors = '<label><input type="checkbox" name="major_cs"> Computer science</label><label><input type="checkbox" name="major_eng"> Engineering</label><label><input type="checkbox" name="major_econ"> Economics</label>';
+  for (const [inner, expected] of [[majors, 1], [`<fieldset><legend>Intended major</legend>${majors}</fieldset>`, 0],
+    ['<label><input type="checkbox" name="terms"> I agree</label><label><input type="checkbox" name="news"> Send news</label>', 0]] as const) {
+    await single.setContent(boxes(inner));
+    assert.equal((await scanSpeech(single)).findings.filter(({ rule }) => rule === "sr-ungrouped-options").length, expected, inner.slice(0, 60));
+  }
   // An advert written into a blank frame on the page's own origin is not scanned (NPR's Google ad frames).
   await single.setContent(`<!doctype html><html lang="en"><title>Ad frame</title><main><h1>News</h1>
     <iframe id="google_ads_iframe_/6735/npr_0" title="3rd party ad content" srcdoc="<div onclick='go()' style='cursor:pointer'>Buy now</div><a href='/x'><img src='a.gif'></a>"></iframe></main></html>`);

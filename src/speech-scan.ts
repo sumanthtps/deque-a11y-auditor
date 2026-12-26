@@ -377,7 +377,14 @@ function collect() {
   }
 
   const options = active.filter((element) => ["radio", "checkbox"].includes(roleOf(element)) && element.getAttribute("name"));
-  for (const [key, group] of groupBy(options, (element: HTMLElement) => `${roleOf(element)} ${element.getAttribute("name")}`)) {
+  // Check boxes for one question often get a name each with a shared start ("major_cs", "major_eng" on the UW demo,
+  // or "topics[]"), so they are grouped by that start.
+  const family = (element: HTMLElement) => {
+    const name = element.getAttribute("name") ?? "";
+    const stem = roleOf(element) === "checkbox" ? name.replace(/(?:\[\]|[_-][^_-]+)$/, "") : name;
+    return `${roleOf(element)} ${stem.length >= 3 ? stem : name}`;
+  };
+  for (const [key, group] of groupBy(options, family)) {
     const named = (element: HTMLElement) => {
       for (let group = element.closest<HTMLElement>("fieldset,[role=group],[role=radiogroup]"); group;
         group = group.parentElement?.closest<HTMLElement>("fieldset,[role=group],[role=radiogroup]") ?? null) if (nameOf(group)) return true;

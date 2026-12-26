@@ -767,6 +767,10 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
         const options: Partial<PageFinding> = state.certain ? {} : { result: "needs-review" };
         if (!reported.has(seen)) {
           reported.add(seen);
+          // A link with a real address that opens a dialog in place acts as a button (UW demo: "click here").
+          if (state.modal && page.url() === before && await trigger.evaluate((element: HTMLElement) => element.matches("a[href]") && !/^(?:#|javascript:)/i.test((element.getAttribute("href") ?? "").trim()))) {
+            await report("sr-link-as-button", trigger, `${opener} is a link to another address, but pressing it opens a dialog on this page, so a screen reader announces a link where it acts as a button.`, { result: "needs-review" });
+          }
           if (state.modal && !state.hasRole) await report("sr-dialog-role", panel, `${opener} opens a dialog that is exposed without a dialog role.`, options);
           if (state.modal && !state.focused) await report("sr-dialog-focus", panel, `${opener} opens a dialog, but focus stays outside it.`, options);
         }

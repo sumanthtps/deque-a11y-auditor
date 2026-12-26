@@ -6,6 +6,8 @@ A dialog is modal when the page behind it cannot be used, usually because it is 
 
 The auditor holds a dialog to the modal rules when it is opened with `showModal()`, has `aria-modal="true"` or `role="alertdialog"`, or a backdrop covers the page. A `role="dialog"` window with none of these, such as a video player's transcript window, is not modal. Neither is a panel opened by a button with `aria-expanded`, such as a shopping bag menu, even when the page dims behind it.
 
+A link with a real address that opens a dialog in place, instead of going to that address, acts as a button. With `--interact`, the auditor flags it for review (`sr-link-as-button`), because a screen reader announces it as a link.
+
 ## Test every modal dialog
 
 1. Open it with Enter or Space. Focus moves into it.

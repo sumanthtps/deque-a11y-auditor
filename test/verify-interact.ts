@@ -42,7 +42,8 @@ try {
   ]);
   const fixed = ["sr-abbreviation", "sr-decorative-alt", "sr-link-as-button"];
   const interactive = ["sr-change-on-input", "sr-dialog-focus", "sr-dialog-role", "sr-error-not-identified", "sr-form-message-silent", "sr-opened-silently"];
-  assert.deepEqual(rules(bad), [...fixed, ...interactive].sort());
+  assert.deepEqual(rules(bad), [...fixed, ...interactive, "sr-link-as-button"].sort());
+  assert.match(mine(bad).find(({ id, result }) => id === "sr-link-as-button" && result === "needs-review")!.summary!, /opens a dialog on this page/, "A link that opens a dialog in place acts as a button");
   assert.deepEqual(rules(still), fixed, "Nothing is activated without --interact");
   assert.deepEqual(mine(good).map(({ id, summary }) => `${id}: ${summary}`), [], "The corrected page must be silent");
   assert.equal(mine(bad).find(({ id }) => id === "sr-opened-silently")!.count, 2);
