@@ -85,10 +85,14 @@ export function siteFindings(pages: SitePage[]) {
   for (const group of byTitle.values()) {
     const distinct = [...new Map(group.map((page) => [pathOf(page.url ?? ""), page])).values()];
     const headings = new Set(distinct.map((page) => normal(page.heading ?? "")));
-    if (distinct.length > 1 && headings.size > 1) {
+    // With no headings at all, nothing else tells the pages apart, as on the W3C demo ("Welcome to CityLights!").
+    const unheaded = [...headings].every((heading) => !heading);
+    if (distinct.length > 1 && (headings.size > 1 || unheaded)) {
       findings.push({
         rule: "sr-repeated-title", page: distinct[1].case ?? "", pages: distinct.map((page) => page.case ?? ""),
-        summary: `${distinct.length} pages share the title ${quote(group[0].title ?? "")}, but their main headings differ: ${distinct.slice(0, 4).map((page) => quote(page.heading || "none")).join(", ")}.`,
+        summary: unheaded
+          ? `${distinct.length} different pages share the title ${quote(group[0].title ?? "")}, and none has a heading that tells them apart.`
+          : `${distinct.length} pages share the title ${quote(group[0].title ?? "")}, but their main headings differ: ${distinct.slice(0, 4).map((page) => quote(page.heading || "none")).join(", ")}.`,
       });
     }
   }

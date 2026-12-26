@@ -633,6 +633,11 @@ export const speechRules: Record<string, SpeechRule> = {
     fix: ["Drop \"image of\" or \"picture of\": the screen reader already says it is an image.", "If a caption next to the image says the same, use alt=\"\" or describe something the caption does not."],
     verify: ["Read the image with a screen reader. Nothing is said twice."],
   },
+  "sr-alt-long": {
+    checkpoint: "1.1.1.b", result: "needs-review", severity: "Moderate", help: "The alternative text is very long, so a screen reader reads all of it each time.",
+    fix: ["Keep the alternative text to what the image is for, in a short phrase. A logo needs only the name of the site or company.", "Put a long description in the page text, or in a description that aria-describedby points to."],
+    verify: ["Move to the image with a screen reader. What it says is short and gives the image's purpose."],
+  },
   "sr-link-no-context": {
     checkpoint: "2.4.4.a", result: "fail", severity: "Serious", help: "A vague link has no context that explains where it goes.",
     fix: ["Write link text that names the destination, such as \"Read more about the office opening\".", "Or put the link in a sentence, list item, or table cell that explains it, or reference that text with aria-describedby."],

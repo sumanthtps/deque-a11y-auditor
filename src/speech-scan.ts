@@ -766,6 +766,16 @@ function collect() {
   }
   for (const { element, why } of charts.slice(0, 10)) emit("sr-chart-data", element, `${why}.`);
 
+  // Alternative text far longer than an image needs (1.1.1.b asks for a concise text). An image that names a link or
+  // button is read with every press, so it gets a lower limit (the W3C demo's logo).
+  for (const image of all("img[alt]:not([alt=''])").filter((element) => exposed(element) && onScreen(element))) {
+    const alt = clean(image.getAttribute("alt") ?? "");
+    const active = image.closest<HTMLElement>("a[href],button,[role=button],[role=link]");
+    if (alt.length > (active ? 100 : 150)) {
+      emit("sr-alt-long", image, `The alternative text is ${alt.length} characters long${active ? ", and the image names a link, so all of it is read as the link's name" : ""}: ${quote(alt)}.`, active ? { checkpoint: "1.1.1.a" } : {});
+    }
+  }
+
   // Alternative text that repeats what a screen reader already says.
   for (const image of all("img[alt]:not([alt=''])").filter((element) => exposed(element) && onScreen(element))) {
     const alt = nameOf(image);
