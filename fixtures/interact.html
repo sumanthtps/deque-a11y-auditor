@@ -18,11 +18,15 @@
       <li><a class="menu" href="#">Practice</a><ul hidden><li><a href="/a">Easy</a></li><li><a href="/b">Hard</a></li></ul></li>
       <li><a class="menu" href="#">Library</a><ul hidden><li><a href="/c">Arrays</a></li><li><a href="/d">Graphs</a></li></ul></li>
     </ul>
+    <!-- An advert from another company: the site cannot fix it, so nothing in it is reported. -->
+    <div class="ad-container"><a class="menu" href="#">Sponsored</a><ul hidden><li><a href="/offer">Offer</a></li></ul><button id="offer" onclick="this.nextElementSibling.textContent = 'Twenty percent off sofas this week'">Show offer</button><p></p></div>
     <img id="rule" alt="horizontal line graphic" width="300" height="4" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
     <table id="abbr"><tr><th>CS</th><th>Eng</th><th>Phy</th></tr><tr><td>1</td><td>2</td><td>3</td></tr></table>
     <a id="help" href="/help">Shortcuts</a>
     <div id="mask" class="mask" hidden></div>
     <div id="dialog" class="panel" hidden><p>Keyboard shortcuts</p><button>x</button></div>
+    <button id="popup" onclick="window.open('/report')">Open report</button>
+    <select id="jump" onchange="location.href = this.value"><option value="/">Quick menu</option><option value="/arrays">Arrays</option><option value="/graphs">Graphs</option></select>
     <form id="form" action="/submit" method="post"><div>Name: <input name="name"></div><div>Please enter your town <input name="town"></div><div id="error"></div><button id="go">Submit</button></form>
   </template>
   <template id="good">
@@ -36,6 +40,7 @@
       <table><tr><th><abbr title="Computer Science">CS</abbr></th><th><abbr title="English">Eng</abbr></th><th><abbr title="Physics">Phy</abbr></th></tr><tr><td>1</td><td>2</td><td>3</td></tr></table>
       <button id="help">Shortcuts</button>
       <dialog id="dialog" aria-label="Keyboard shortcuts"><p>Keyboard shortcuts</p><button>Close</button></dialog>
+      <label>Topic <select id="jump"><option value="/arrays">Arrays</option><option value="/graphs">Graphs</option></select></label>
       <form id="form" action="/submit" method="post"><label>Name <input id="name" name="name"></label><div id="error" role="alert"></div><button id="go">Submit</button></form>
     </main>
   </template>

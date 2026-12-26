@@ -54,6 +54,7 @@ Every other choice is a line in `.env` too. An option on the command line, such 
 | Press more or fewer toggles with the screen reader listening (12 by default) | | `--press-toggles 20`, or `--press-toggles 0` to skip them |
 | Listen once to each repeated control, such as the same button on every row, instead of at every copy (off by default) | `A11Y_LISTEN_REPEATS=once` | `--listen-repeats once` |
 | Test fewer or more pages (20 by default) | `A11Y_MAX_PAGES=5` | `--max-pages 5` |
+| Stop one page's scan after this many minutes (10 by default), so a page that never settles still leaves a report | `A11Y_PAGE_MINUTES=5` | |
 | Press nothing | `A11Y_PRESS_CONTROLS=off` | `--look-only` |
 | Write the report somewhere else | `A11Y_OUTPUT=results/interviewer` | `--output results/interviewer` |
 | Wait for an element that only signed-in users see | `A11Y_LANDING_READY="#dashboard"` | `--landing-ready '#dashboard'` |
@@ -62,7 +63,7 @@ Without a ready selector, a signed-in page counts as signed in unless loading it
 
 ## What it does
 
-1. Follows links on the same site, in page order, up to `--max-pages` (20). It tests up to `--per-section` (3) pages of a section such as `/items/*`, because they usually share a layout.
+1. Follows links on the same site, up to `--max-pages` (20). Pages near the start page come first (under it, then in its folder), and links in the page's content come before links in the header, navigation, and footer, so the logo, home, and sign-in links that every page has do not use up the limit. It tests up to `--per-section` (3) pages of a section such as `/items/*`, because they usually share a layout.
 2. Accepts cookie notices and simulates the camera and microphone.
 3. Scans each page and presses Tab through it.
 4. Presses every control it can find: buttons, links that open something on the page, tabs, switches, comboboxes, disclosure buttons, and the clickable `div` and `span` elements that web apps use, which have a click handler or a pointer cursor and no role. Then it presses the controls inside each menu, dialog, or panel that opened, such as Copy link in a row's menu. It scans what each press revealed, and checks dialogs (role, focus, Escape, focus return), toggles (does the state change, not only the look), content that opens in place (`aria-expanded`), and messages (is it announced, does it stay long enough). The report names the control that was pressed.
@@ -70,9 +71,12 @@ Without a ready selector, a signed-in page counts as signed in unless loading it
 6. Lets VoiceOver or NVDA read the first pages found, the start page first. On each of those pages the screen reader then does three more things, one at a time, on a freshly opened page:
    - **Listens at each Tab stop**, up to `--tab-stops` (60). At a Tab stop a reader speaks in focus mode, where states and group names are said. Each stop's speech is compared with the name, role, and states the browser exposes: a visible label or name it did not say, a state it did not say, a role or state said twice (`Submit button, button`), or a file name or code in the speech (`IMG_2041.jpg`). With `A11Y_LISTEN_REPEATS=once`, a stop that copies a control already heard (same tag, role, classes and states, and the same name once numbers are taken out) is pressed past without listening, which saves about 6 seconds a stop on a long table. The copies are assumed to sound like the first, so a difference in one row would be missed; the report's review notes and coverage line say how many stops were skipped. It is off by default.
    - **Presses the controls the scan found silent** (up to 10) and listens. If the reader announced the message, the new state, or that something opened, the scan's finding is dropped. If it said nothing about it, the finding becomes Must fix, with what the reader said.
+   - A control that the read-through passed but the reader announced at a Tab stop counts as announced. When the read-through stops early (at the item limit), only the part before the item it stopped at is checked for content it skipped.
    - **Presses toggles** (disclosure buttons, toggle buttons, switches, check boxes, and tabs), up to `--press-toggles` (12), and checks that the reader said the new state, such as expanded or pressed. Each control is pressed once and the page is opened again before the next one. This step is skipped with `--look-only`.
    The report's notes say how many scan findings were dropped or confirmed, and which screen reader version and settings ran.
 7. Compares the pages with each other. It flags a link to one address, or a control with one id, that is named differently on two pages, and one title used by pages whose main headings differ. Both are for a person to confirm.
+
+Frames from other sites, such as adverts and embedded video players, are that site's code: what is inside them is not tested, and the notes say how many there were. Adverts on the page itself (their wrappers, labels, and loading messages) are left out of the issues too. Each frame element on the page is still checked for a title (2.4.1.b).
 
 Pages that open only through buttons are not found. Give their address in a separate run.
 

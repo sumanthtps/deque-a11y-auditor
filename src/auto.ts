@@ -5,11 +5,11 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { grantPermissions, mediaArguments } from "./consent.ts";
 import { findPages } from "./crawl.ts";
-import { exploreOptions, judgmentModels, pageSite, requireTestSite, scanState } from "./discover.ts";
+import { exploreOptions, judgmentModels, pageSite, requireTestSite, runRecord, scanState } from "./discover.ts";
 import { addSiteFindings, siteFindings } from "./site-checks.ts";
 import { evidenceMode, redactEvidence } from "./evidence.ts";
 export { evidenceMode };
-import { codeOf, readJson, targetUrl, writeJson } from "./files.ts";
+import { codeOf, messageOf, readJson, targetUrl, writeJson } from "./files.ts";
 import { roles, sessionForRole } from "./sign-in.ts";
 import { readThrough } from "./reading-order.ts";
 import { repeatMode } from "./heard-tab.ts";
@@ -257,6 +257,9 @@ async function main() {
   // controls the scan found silent. 0 turns either pass off.
   const [tabStops, pressToggles] = [countOrZero(values, "tab-stops", 300), countOrZero(values, "press-toggles", 50)];
   const repeats = repeatMode(values["listen-repeats"] ?? process.env.A11Y_LISTEN_REPEATS);
+  // The most time one page's scan may take, in minutes.
+  const pageMinutes = Number(process.env.A11Y_PAGE_MINUTES || 10);
+  if (!(pageMinutes > 0 && pageMinutes <= 120)) throw new Error("A11Y_PAGE_MINUTES must be a number of minutes from 1 to 120.");
   if (values["sign-in"] && values["storage-state"]) throw new Error("Use --sign-in or --storage-state, not both.");
   if (values["signed-out"] && (values.role || values["sign-in"] || values["storage-state"])) throw new Error("--signed-out cannot be used with --role, --sign-in, or --storage-state.");
   values.role = defaultRole(values, process.env, url) ?? undefined;
@@ -303,14 +306,32 @@ async function main() {
         const index = next++;
         const address = new URL(toScan[index].url);
         const name = restricted ? `Page ${index + 1}` : address.pathname + address.search;
-        runs[index] = await scanState(browser, { name, actions: [] }, {
+        // Each page gets its own browser and a time limit, so one page that never settles (seen on a large shop)
+        // cannot hold up the run or leave it with no report: at the limit its browser is closed, and the page is
+        // listed with what was found before then.
+        const own = await chromium.launch({ args: values["deny-permissions"] ? [] : mediaArguments("chromium") });
+        let timedOut = false;
+        const timer = setTimeout(() => { timedOut = true; own.close().catch(() => {}); }, pageMinutes * 60000);
+        runs[index] = await scanState(own, { name, actions: [] }, {
           ...common, url: address, target: address.origin + address.pathname, source: join(folder, `page-${index + 1}.json`),
           browserName: "chromium", interact, submitForms: values["submit-empty-forms"], openStates: true, waivers,
           explore: explore.presses, exploreSeed: explore.seed,
           ariaBaseline: values["aria-baselines"] && join(values["aria-baselines"], baselineName(address)),
           updateAria: values["update-aria-baselines"], aiJudgment,
+        }).catch((error: unknown) => {
+          const run = runRecord(name, address.origin + address.pathname, own, "chromium", restricted, values.role ?? "signed out");
+          run.result = "blocked";
+          run.errors.push(messageOf(error));
+          return run;
+        }).finally(async () => {
+          clearTimeout(timer);
+          await own.close().catch(() => {});
         });
-        console.log(`${name}: ${runs[index].result}`);
+        if (timedOut) {
+          runs[index].result = "blocked";
+          runs[index].errors = [`The scan stopped after the ${pageMinutes}-minute limit for one page (A11Y_PAGE_MINUTES), so the page is only partly tested.`, ...runs[index].errors.filter((message) => !/closed|Target page/i.test(message))];
+        }
+        console.log(`${name}: ${runs[index].result}${timedOut ? ` (stopped at the ${pageMinutes}-minute limit)` : ""}`);
       }
     }));
   } finally {
@@ -343,7 +364,9 @@ async function main() {
       spoken[index] = run;
       console.log(`${run.case}: ${run.result}`);
       // A reader that cannot start on the first page will not start on the next one either.
-      if (run.result === "blocked" && !run.heard?.length) {
+      // A page that did not load (a network error, an HTTP error) says nothing about the reader, so the next page is tried.
+      const pageFailed = (run.errors ?? []).some((message) => /net::ERR_|returned HTTP \d{3}|page\.goto/i.test(message));
+      if (run.result === "blocked" && !run.heard?.length && !pageFailed) {
         readerProblem = run.errors[0] ?? `${readerName} read nothing.`;
         console.log(`${readerName} could not read the page, so the other pages are not read: ${readerProblem} Run npx deque-a11y-auditor doctor for the setup steps.`);
         break;

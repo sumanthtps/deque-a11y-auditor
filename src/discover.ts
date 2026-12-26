@@ -228,7 +228,7 @@ async function recordAxe(page: Page, run: Run, output: string, violations: AxeRe
 async function scanOpened(page: Page, run: Run, output: string, state: string) {
   const speech = await scanSpeech(page);
   await page.evaluate(axe.source);
-  const violations = await page.evaluate(() => window.axe.run({ include: window.__opened.filter((element) => element.isConnected) }, { resultTypes: ["violations"] }).then((result) => result.violations));
+  const violations = await page.evaluate(() => window.axe.run({ include: window.__opened.filter((element) => element.isConnected) }, { resultTypes: ["violations"], frameWaitTime: 3000 }).then((result) => result.violations));
   const inside = await page.evaluate((targets) => targets.map((target) => {
     const element = typeof target === "string" ? document.querySelector<HTMLElement>(target) : null;
     return Boolean(element) && window.__opened.some((root) => root.contains(element));
@@ -246,9 +246,13 @@ async function scanPage(page: Page, run: Run, output: string) {
   const speech = await scanSpeech(page);
   if (speech.site) sites.set(run, { ...speech.site, url: page.url() });
   await page.evaluate(axe.source);
+  // Frames from other sites (adverts, video players) are not scanned, so axe-core is not loaded in them; a short
+  // wait keeps axe-core from waiting a minute for an answer from each.
   const results = await page.evaluate(() => window.axe.run(document, {
-    resultTypes: ["violations", "incomplete", "passes", "inapplicable"],
+    resultTypes: ["violations", "incomplete", "passes", "inapplicable"], frameWaitTime: 3000,
   }));
+  results.incomplete = results.incomplete.filter(({ id }) => id !== "frame-tested");
+  if (speech.outside) review(run).push({ id: "third-party-frames", help: `${speech.outside} ${speech.outside === 1 ? "frame comes" : "frames come"} from other sites, such as adverts or embedded players, so what is inside ${speech.outside === 1 ? "it was" : "them was"} not tested. Each frame element on the page is still checked for a title.`, count: speech.outside });
   const advisories = results.violations.filter(({ tags }) => tags.includes("best-practice")).length;
   const count = (result: string) => speech.findings.filter((finding) => finding.result === result).length;
   run.coverage = `Axe-core ${results.testEngine.version} found ${results.violations.length - advisories} failing rules, ${advisories} best-practice advisories, and ${results.incomplete.length} rules requiring review in this state. The page scan added ${count("fail")} failures, ${count("advisory")} advisories, and ${count("needs-review")} items for a person to confirm. The navigation trace shows browser keyboard focus and accessible labels. Real screen reader announcements require a separate native run.`;
@@ -373,7 +377,12 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
   try {
     video?.phase("Opening the page");
     await watchStatusMessages(page);
-    const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 20000 });
+    // A busy site often answers the second time (IKEA timed out on 2 of 4 pages), so a load that ran out of time
+    // is tried once more, with longer to wait.
+    const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 20000 }).catch(async (error: unknown) => {
+      if (!/Timeout \d+ms exceeded/.test(messageOf(error))) throw error;
+      return page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 45000 });
+    });
     if (response && response.status() >= 400) {
       throw new Error(`The target returned HTTP ${response.status()}. The application state was unavailable to automation.`);
     }

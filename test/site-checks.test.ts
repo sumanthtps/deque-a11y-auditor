@@ -16,11 +16,22 @@ test("a link to one page named differently on two pages is reported once", () =>
   assert.match(found[0].summary, /"Pricing" on \/home, but "Plans" on \/about/);
 });
 
+test("only links in the repeated header, navigation or footer are compared, and never a link to a place on the page", () => {
+  assert.deepEqual(siteFindings([
+    page("home", { links: [{ ...link("Skip to content", "/"), inPage: true }, link("W3C", "/"), { ...link("Content categories", "/guides/categories"), shared: false }] }),
+    page("about", { links: [link("W3C logo", "/"), { ...link("sectioning content", "/guides/categories"), shared: false }] }),
+  ]), []);
+});
+
 test("names that share one wording, or differ only in a count, are consistent", () => {
   assert.deepEqual(siteFindings([
     page("home", { links: [link("Cart (2)", "/cart"), link("Acme logo", "/"), link("Home", "/")] }),
     page("about", { links: [link("Cart (3)", "/cart"), link("Home", "/")] }),
   ]), []);
+  assert.deepEqual(siteFindings([
+    page("article", { controls: [{ key: "#languages", name: "27 languages" }] }),
+    page("help", { controls: [{ key: "#languages", name: "1 language" }] }),
+  ]), [], "A count that turns one word into many is the same name");
 });
 
 test("a control with one id named differently on two pages is reported", () => {

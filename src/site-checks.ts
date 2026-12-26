@@ -10,7 +10,7 @@ export interface SitePage {
   url?: string;
   title?: string;
   heading?: string;
-  links?: { name: string; href: string }[];
+  links?: { name: string; href: string; shared?: boolean; inPage?: boolean }[];
   controls?: { key: string; name: string }[];
 }
 
@@ -22,7 +22,8 @@ export interface SiteFinding {
 }
 
 // Counts and dates change from page to page without changing what a control is.
-const normal = (name: string) => name.toLowerCase().replace(/\d+/g, "#").replace(/[^\p{L}\p{N}#]+/gu, " ").trim();
+// A count also changes one word to many ("1 language", "27 languages"), so a plural s is dropped too.
+const normal = (name: string) => name.toLowerCase().replace(/\d+/g, "#").replace(/[^\p{L}\p{N}#]+/gu, " ").trim().replace(/(\p{L}{3,})s\b/gu, "$1");
 const pathOf = (address: string) => {
   try {
     const url = new URL(address);
@@ -58,7 +59,10 @@ export function siteFindings(pages: SitePage[]) {
     for (const [key, perPage] of byKey) {
       const entries = [...perPage];
       for (let first = 0; first < entries.length; first++) {
-        const clash = entries.slice(first + 1).find(([, other]) => ![...other.keys()].some((name) => entries[first][1].has(name)));
+        // Names agree when they match, or when one holds the other as whole words ("W3C" and "W3C logo",
+        // "Home" and "Home page"): consistent identification does not ask for identical words.
+        const agree = (a: string, b: string) => a === b || ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `);
+        const clash = entries.slice(first + 1).find(([, other]) => ![...other.keys()].some((name) => [...entries[first][1].keys()].some((mine) => agree(mine, name))));
         if (!clash) continue;
         const [pageA, namesA] = entries[first];
         const [pageB, namesB] = clash;
@@ -70,7 +74,10 @@ export function siteFindings(pages: SitePage[]) {
       }
     }
   };
-  compare(names((page) => page.links, (link) => link.href && !/^(?:javascript:|#)/i.test(link.href) && pathOf(link.href)), (key: string) => `A link to ${key.replace(/^https?:\/\/[^/]+/, "") || "/"}`);
+  // 3.2.4.a asks that a component with one job is named the same wherever it repeats, such as the navigation and
+  // footer. Links in the content name what they point to in their own sentence, and links to a place on the same
+  // page (a skip link) go nowhere else, so neither is compared.
+  compare(names((page) => page.links, (link) => link.href && link.shared !== false && !link.inPage && !/^(?:javascript:|#)/i.test(link.href) && pathOf(link.href)), (key: string) => `A link to ${key.replace(/^https?:\/\/[^/]+/, "") || "/"}`);
   compare(names((page) => page.controls, (control) => control.key), (key: string) => `The control ${key}`);
 
   // One title on several addresses, while their main headings differ.

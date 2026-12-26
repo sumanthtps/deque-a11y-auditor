@@ -1,0 +1,13 @@
+- main:
+  - heading "Sign in" [level=1]
+  - paragraph:
+    - text: User name
+    - textbox "User name"
+  - paragraph:
+    - text: Password
+    - textbox "Password"
+  - paragraph:
+    - text: What is 6 + 3?
+    - textbox "What is 6 + 3?"
+  - paragraph:
+    - button "Sign in"

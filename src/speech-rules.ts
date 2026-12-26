@@ -53,9 +53,10 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "3.1.1.a": { title: "Default Page Language", page: 119, slug: "language-of-page", at: "optional" },
   "3.1.2.a": { title: "Language of Parts", page: 120, slug: "language-of-parts", at: "optional" },
   "3.2.1.a": { title: "Context Changes (on Focus)", page: 121, slug: "on-focus", at: "optional" },
+  "3.2.2.a": { title: "Context Changes (on Input)", page: 122, slug: "on-input", at: "not applicable (test with the screen reader off)" },
   "pdf-ua": { title: "Linked PDF documents (PDF/UA)", slug: "info-and-relationships", extra: true, level: "PDF/UA-1, checked by veraPDF" },
   "3.3.8": { title: "Accessible Authentication (Minimum)", slug: "accessible-authentication-minimum", extra: true, level: "AA, added in WCAG 2.2" },
-  "1.3.5": { title: "Identify Input Purpose", slug: "identify-input-purpose", extra: true, level: "AA" },
+  "1.3.5": { title: "Identify Input Purpose", page: 53, slug: "identify-input-purpose", extra: true, listed: true, level: "AA" },
   "3.3.1.b": { title: "Errors Identification", page: 126, slug: "error-identification", at: "optional" },
   "3.3.2.b": { title: "Missing Instructions", page: 130, slug: "labels-or-instructions", at: "optional" },
   "3.3.2.c": { title: "Required Form Fields", page: 132, slug: "labels-or-instructions", at: "optional" },
@@ -64,14 +65,14 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "4.1.2.a": { title: "Name, Role, Value", page: 143, slug: "name-role-value", at: "required" },
   "4.1.2.b": { title: "Custom Controls", page: 145, slug: "name-role-value", at: "required" },
   "4.1.3.a": { title: "Status Messages", page: 148, slug: "status-messages", at: "required" },
-  // Checkpoints added for the team's KT sessions. Their axe Auditor page numbers are not recorded here.
-  "1.2.2": { title: "Captions (Prerecorded)", slug: "captions-prerecorded", extra: true, listed: true, level: "A" },
-  "1.4.5": { title: "Images of Text", slug: "images-of-text", extra: true, listed: true, level: "AA" },
-  "1.4.13": { title: "Content on Hover or Focus", slug: "content-on-hover-or-focus", extra: true, listed: true, level: "AA" },
-  "2.2.1": { title: "Timing Adjustable", slug: "timing-adjustable", extra: true, listed: true, level: "A" },
-  "2.2.2": { title: "Pause, Stop, Hide", slug: "pause-stop-hide", extra: true, listed: true, level: "A" },
-  "3.2.4": { title: "Consistent Identification", slug: "consistent-identification", extra: true, listed: true, level: "AA" },
-  "3.3.2.a": { title: "Visible Labels", slug: "labels-or-instructions", extra: true, listed: true, level: "A" },
+  // Checkpoints added for the team's KT sessions, with their pages in the axe Auditor Checkpoint Guidelines.
+  "1.2.2": { title: "Captions (Prerecorded)", page: 26, slug: "captions-prerecorded", extra: true, listed: true, level: "A" },
+  "1.4.5": { title: "Images of Text", page: 66, slug: "images-of-text", extra: true, listed: true, level: "AA" },
+  "1.4.13": { title: "Content on Hover or Focus", page: 80, slug: "content-on-hover-or-focus", extra: true, listed: true, level: "AA" },
+  "2.2.1": { title: "Timing Adjustable", page: 89, slug: "timing-adjustable", extra: true, listed: true, level: "A" },
+  "2.2.2": { title: "Pause, Stop, Hide", page: 91, slug: "pause-stop-hide", extra: true, listed: true, level: "A" },
+  "3.2.4": { title: "Consistent Identification", page: 125, slug: "consistent-identification", extra: true, listed: true, level: "AA" },
+  "3.3.2.a": { title: "Visible Labels", page: 128, slug: "labels-or-instructions", extra: true, listed: true, level: "A" },
 };
 
 const axeCheckpoints: Record<string, string[]> = {
@@ -289,10 +290,20 @@ export const speechRules: Record<string, SpeechRule> = {
     fix: ["Show the element while it has focus, or take it out of the Tab order while it is hidden."],
     verify: ["Press Tab through the area. Every stop can be seen."],
   },
+  "kb-focus-thrown": {
+    checkpoint: "2.4.7.a", result: "fail", severity: "Serious", help: "A control removes keyboard focus as soon as it receives it.",
+    fix: ["Remove onfocus=\"blur()\" and any script that calls blur() or moves focus away when the control gets focus.", "Style the focus instead of hiding it, for example with :focus-visible."],
+    verify: ["Press Tab to the control. Focus stays on it, a visible indicator shows, and the next Tab moves to the next control."],
+  },
   "kb-focus-covered": {
     checkpoint: "2.4.11", result: "needs-review", severity: "Serious", help: "The focused element is covered or out of view.",
     fix: ["Scroll the focused element into view, and use scroll-padding to keep it clear of sticky headers and banners."],
     verify: ["Press Tab and Shift+Tab through the page at 100% and 200% zoom. Part of every focused element stays visible."],
+  },
+  "sr-change-on-input": {
+    checkpoint: "3.2.2.a", result: "fail", severity: "Serious", help: "Changing a setting changes the context without warning.",
+    fix: ["Let people choose an option first, then act with a separate Go button.", "If the change must happen at once, say so in visible text before the control."],
+    verify: ["With the screen reader off, Tab to the drop-down list and press the arrow keys. The page stays where it is until you press a button."],
   },
   "kb-change-on-focus": {
     checkpoint: "3.2.1.a", result: "fail", severity: "Serious", help: "Moving focus changes the page.",

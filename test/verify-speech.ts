@@ -61,7 +61,7 @@ const patterns = {
   "sr-link-no-context": ['<div><a href="/news">Read more</a></div>', '<p><a href="/news">Read more about the office opening</a></p>'],
 };
 // Seeded in verify-interact.ts, in the practice site that npm run selftest checks, or in the patterns above.
-const interactRules = ["sr-change-silent", "sr-message-silent", "nav-ambiguous-links", "sr-abbreviation", "sr-decorative-alt", "sr-link-as-button", "sr-no-bypass", "sr-opened-silently", "sr-dialog-role",
+const interactRules = ["sr-change-on-input", "sr-change-silent", "sr-message-silent", "nav-ambiguous-links", "sr-abbreviation", "sr-decorative-alt", "sr-link-as-button", "sr-no-bypass", "sr-opened-silently", "sr-dialog-role",
   "sr-dialog-focus", "sr-form-message-silent", "sr-error-not-identified", "sr-error-not-associated", "sr-state-not-updated", "sr-route-focus",
   // Seeded on the practice site (a message that vanishes, an app page that keeps its title, a tooltip shown only on hover).
   "sr-message-brief", "sr-route-title",
