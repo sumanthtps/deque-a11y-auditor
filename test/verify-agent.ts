@@ -134,6 +134,7 @@ const cli = await new Promise<{ status: number | null; stdout: string; stderr: s
   child.stdout.on("data", (chunk) => { stdout += chunk; });
   child.stderr.on("data", (chunk) => { stderr += chunk; });
   const timer = setTimeout(() => child.kill(), 900_000);
+  child.on("error", (error) => { clearTimeout(timer); done({ status: null, stdout, stderr: `${stderr}\n${error.message}` }); });
   child.on("close", (status) => { clearTimeout(timer); done({ status, stdout, stderr }); });
 });
 console.log(cli.stdout.split("\n").slice(-8).join("\n"));

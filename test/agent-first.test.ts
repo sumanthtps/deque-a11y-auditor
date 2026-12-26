@@ -219,6 +219,7 @@ test("over MCP, get_results reads results.json by section and get_app_context re
     assert.deepEqual([issues.total, issues.items[0].speech], [3, "Create interview, button"]);
     const outside = await client.callTool({ name: "get_results", arguments: { results: "/etc/hosts" } });
     assert.equal(outside.isError, true);
+    assert.match(textOf(outside), /is outside|was not found/, "a path outside the results and project folders is refused");
 
     const none = JSON.parse(textOf(await client.callTool({ name: "get_app_context", arguments: {} })));
     assert.equal(none.found, false);
