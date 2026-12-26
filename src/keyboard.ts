@@ -18,6 +18,8 @@ export interface KeyboardStop {
   covered: boolean;
   // What covers it, as a short description of the fixed or sticky element, such as header.site-top.
   coveredBy?: string | null;
+  // The cover is a cookie or consent notice that stayed open, not part of the page's own design.
+  consentCover?: boolean;
   pinned: boolean;
   frame: boolean;
   static: boolean;
@@ -147,7 +149,9 @@ function install() {
       const scrolls = element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1;
       stops.push(element);
       return {
-        index: stops.length - 1, text: textOf(element), kind: element.getAttribute("role") || (element.localName === "a" ? "link" : element.type || element.localName), look: look(element), hidden, offscreen: !hidden && !inside(), covered: Boolean(cover), coveredBy: cover ? `${cover.localName}${cover.id ? `#${cover.id}` : ""}${[...cover.classList].slice(0, 2).map((name) => `.${name}`).join("")}` : null, pinned,
+        index: stops.length - 1, text: textOf(element), kind: element.getAttribute("role") || (element.localName === "a" ? "link" : element.type || element.localName), look: look(element), hidden, offscreen: !hidden && !inside(), covered: Boolean(cover), coveredBy: cover ? `${cover.localName}${cover.id ? `#${cover.id}` : ""}${[...cover.classList].slice(0, 2).map((name) => `.${name}`).join("")}` : null,
+        consentCover: Boolean(cover && (/consent|cookie|gdpr|sp_message|onetrust|didomi|truste|usercentrics|qc-cmp|cybot|\bcmp/i.test(`${cover.id} ${cover.getAttribute("class") ?? ""}`)
+          || [...cover.querySelectorAll("iframe")].some((frame) => /consent|privacy-mgmt|sourcepoint|onetrust|didomi|trustarc|cookie|\bcmp/i.test(`${frame.getAttribute("src") ?? ""} ${frame.id} ${frame.title}`)))), pinned,
         frame: inner(element),
         static: !element.matches(selector) && !role && !element.title && !scrolls && !inner(element) && !window.__speechRecorder?.clickable(element) && !reactClick(element)
           && !element.querySelector<HTMLElement>("[title]") && !element.closest<HTMLElement>("[contenteditable]"),
@@ -356,7 +360,10 @@ export async function keyboardPass(page: Page, { limit = 400, wraps = false } = 
   };
   await each("kb-focus-thrown", (stop) => stop.thrown, (found, names) => `${names} ${found.length === 1 ? "takes" : "take"} focus and ${found.length === 1 ? "its" : "their"} own script removes it at once, so nothing on screen shows where focus is.`);
   await each("kb-focus-hidden", (stop) => stop.hidden, (found, names) => `${found.length} stop${found.length === 1 ? " is" : "s are"} invisible while focused: ${names}.`);
-  await each("kb-focus-covered", (stop) => stop.offscreen || stop.covered, (found, names) => `${names} received focus but ${found.some((stop) => stop.covered) ? `was fully covered by fixed content${found.find((stop) => stop.coveredBy)?.coveredBy ? ` (${found.find((stop) => stop.coveredBy)!.coveredBy})` : ""}` : "stayed outside the visible area"}.`);
+  // A cookie notice that the scan could not close covers everything behind it. That says nothing about the page itself,
+  // so those stops are counted once, as a note to close the notice and test again.
+  await each("kb-focus-covered", (stop) => stop.covered && stop.consentCover, (found) => `A cookie or consent notice that stayed open (${found[0].coveredBy}) covered ${found.length} focused ${found.length === 1 ? "control" : "controls"}. Close the notice, then check focus again.`, { result: "advisory" });
+  await each("kb-focus-covered", (stop) => stop.offscreen || (stop.covered && !stop.consentCover), (found, names) => `${names} received focus but ${found.some((stop) => stop.covered) ? `was fully covered by fixed content${found.find((stop) => stop.coveredBy)?.coveredBy ? ` (${found.find((stop) => stop.coveredBy)!.coveredBy})` : ""}` : "stayed outside the visible area"}.`);
   await each("kb-disabled-stop", (stop) => stop.looksDisabled === "silent", (_found, names) => `${names} looks disabled and takes focus, but is not announced as disabled.`);
   await each("kb-disabled-stop", (stop) => stop.looksDisabled === "announced", (_found, names) => `${names} is disabled but still takes focus. It is announced as disabled, so this is a best practice, not a WCAG failure.`, { result: "advisory" });
   await each("kb-static-stop", (stop) => stop.static, (_found, names) => `${names} takes focus, but is not interactive.`);

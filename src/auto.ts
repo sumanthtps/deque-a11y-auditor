@@ -302,7 +302,7 @@ async function main() {
   if (listen && repeats === "once") console.log(`Listening once per repeat is on (A11Y_LISTEN_REPEATS=once): copies of a control already heard, such as the same button on each row, are not listened to. The report says how many.`);
 
   const browser = electron ? await electronBrowser(electron) : await chromium.launch({ args: values["deny-permissions"] ? [] : mediaArguments("chromium") });
-  let found: { pages: FoundPage[]; untested: UntestedPage[] } | undefined;
+  let found: { pages: FoundPage[]; untested: UntestedPage[]; movedTo?: string } | undefined;
   const runs: Awaited<ReturnType<typeof scanState>>[] = [];
   try {
     if (electron) {
@@ -313,6 +313,7 @@ async function main() {
       if (!values["deny-permissions"]) await grantPermissions(context, url.href);
       found = await findPages(context, { url: url.href, limit, perSection, ready: values["landing-ready"], keepCookies: values["keep-cookies"] });
       await context.close();
+      if (found.movedTo) console.log(`The start page moved to ${found.movedTo}, so the scan tests that site.`);
     }
     console.log(`Found ${found.pages.length} pages to test and ${found.untested.length} to list as untested.`);
     let next = 0;

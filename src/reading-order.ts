@@ -338,7 +338,21 @@ export async function readPage(page: Page, reader: Reader, { limit = 200 } = {})
       next = inBrowser(await reader.cursorItem!(), page);
     }
     if (key(next) === key(current)) {
-      end = "end-of-page";
+      // The cursor also stops moving when the reader cannot get past an element, such as a nested layout table.
+      // With much visible text still below the last item read, that is not the end of the page, and what lies
+      // below was never offered to the reader, so it is not reported as passed over.
+      const lastIndex = items.findLast(({ index }) => index !== null)?.index ?? null;
+      const rest = lastIndex === null ? 0 : await page.evaluate((index) => {
+        const element = window.__readElements?.[index];
+        if (!element?.isConnected) return 0;
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        let length = 0;
+        for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+          if (element.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING && !element.contains(node) && node.parentElement?.checkVisibility()) length += node.data.trim().length;
+        }
+        return length;
+      }, lastIndex).catch(() => 0);
+      end = rest > 200 ? "stuck" : "end-of-page";
       break;
     }
     current = next;
@@ -554,7 +568,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
       for (const finding of stateFindings(pressed.filter(({ rule }) => !rule), { reader: label })) await recordSpeech(page, run, source, { ...await listed(finding), foundBy: `${label} after a press` });
       if (blocked) run.review.push({ id: "requests-blocked", help: `${blocked} requests that could change data were blocked while ${label} pressed controls.`, count: blocked });
     }
-    const stopped = ({ limit: `the ${limit}-item limit, so the rest of the page is untested`, silent: "a point where it stopped speaking, so the rest of the page may be untested", "end-of-page": "the end of the page" } as Record<string, string>)[end];
+    const stopped = ({ limit: `the ${limit}-item limit, so the rest of the page is untested`, silent: "a point where it stopped speaking, so the rest of the page may be untested", "end-of-page": "the end of the page", stuck: "a place it could not move past, so the rest of the page is untested" } as Record<string, string>)[end];
     const order = reader.positions === false
       ? `${label} gives no positions, so ${placed ?? 0} of ${items.length} items were matched to the page by their words, and those were compared with the layout: ${jumps.length} backward jumps.`
       : `It found ${jumps.length} backward jumps.`;

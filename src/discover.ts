@@ -18,6 +18,7 @@ import { finishClip, finishVideo, startClip, startVideo, videoSettings } from ".
 import { screenshotSetting, takeRunShot } from "./run-media.ts";
 import { evidenceMode, redactEvidence } from "./evidence.ts";
 import { messageOf, readJson, targetUrl, writeJson } from "./files.ts";
+import { openPage } from "./navigate.ts";
 import { sessionForRole } from "./sign-in.ts";
 import { keyboardMarkup, keyboardPass, reflowPass, skipLinkCheck, startAtTop } from "./keyboard.ts";
 import { quickNavFindings, quickNavLists } from "./quick-nav.ts";
@@ -28,7 +29,7 @@ import { probeInteractions } from "./interact.ts";
 import type { PageWatch } from "./interact.ts";
 import { acceptCookies, bannerNote, grantPermissions, mediaArguments, passCookieNotice } from "./consent.ts";
 import { checkpointForAxeRule, speechLedger, speechRule, speechRules } from "./speech-rules.ts";
-import { scanSpeech, startStatusRecording, waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
+import { scanSpeech, startStatusRecording, waitForQuietDom, watchStatusMessages, advertSelector } from "./speech-scan.ts";
 import { writeViolations } from "./violations.ts";
 import type { Browser, Frame, FrameLocator, Locator, Page } from "playwright";
 import type { Check, Checkpoint, Finding, NavStep, Run, RunEntry } from "./types.ts";
@@ -198,6 +199,9 @@ async function recordAxe(page: Page, run: Run, output: string, violations: AxeRe
     const { id, description, help, helpUrl, impact, tags } = finding;
     const bestPractice = tags.includes("best-practice");
     for (const node of finding.nodes) {
+      // A finding inside an advert, or on the advert's own frame, belongs to the ad network, not the site.
+      const outer = typeof node.target[0] === "string" ? node.target[0] : null;
+      if (outer && await page.locator(outer).first().evaluate((element, selector) => Boolean(element.closest(selector)), advertSelector, { timeout: 1000 }).catch(() => false)) continue;
       const severity = node.impact ?? impact;
       const locator = node.target.every((part) => typeof part === "string")
         ? (node.target as string[]).slice(0, -1).reduce<Page | FrameLocator>((scope, frame) => scope.frameLocator(frame), page).locator(node.target.at(-1) as string).first() : null;
@@ -377,12 +381,7 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
   try {
     video?.phase("Opening the page");
     await watchStatusMessages(page);
-    // A busy site often answers the second time (IKEA timed out on 2 of 4 pages), so a load that ran out of time
-    // is tried once more, with longer to wait.
-    const response = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 20000 }).catch(async (error: unknown) => {
-      if (!/Timeout \d+ms exceeded/.test(messageOf(error))) throw error;
-      return page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 45000 });
-    });
+    const response = await openPage(page, url.href);
     if (response && response.status() >= 400) {
       throw new Error(`The target returned HTTP ${response.status()}. The application state was unavailable to automation.`);
     }
@@ -448,7 +447,7 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
         review(run).push({ id: "keyboard-check", count: 1, help: pass.end === "page-changed" ? `Moving focus past "${pass.moved}" loaded another page, so the rest was not checked.` : "Tab did not reach the end of the page, so missed controls are not reported." });
       }
       if (pass.end === "page-changed") {
-        await page.goto(url.href, { waitUntil: "load", timeout: 20000 });
+        await openPage(page, url.href, "load");
       }
       await startAtTop(page);
     }
@@ -466,7 +465,7 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
       });
       for (const names of tried.openers) for (const check of run.checks) if (check.state === names[0]) check.states = names;
       run.interaction = { controls: tried.controls, opened: tried.opened, inside: tried.inner, alike: tried.alike, untried: tried.untried, blocked: tried.blocked };
-      addCoverage(run, ` The interaction check opened ${tried.menus} menus, activated ${tried.controls} controls${tried.inner ? ` (${tried.inner} of them inside menus, dialogs, and panels that others opened)` : ""}, and submitted ${tried.forms} empty forms.${openStates ? ` It scanned ${tried.opened} opened parts of the page.` : ""}${tried.alike ? ` It skipped ${tried.alike} controls that look like one it pressed, such as the same button on every row.` : ""} It blocked ${tried.blocked} outgoing requests.`);
+      addCoverage(run, ` The interaction check opened ${tried.menus} menus, activated ${tried.controls} controls${tried.inner ? ` (${tried.inner} of them inside menus, dialogs, and panels that others opened)` : ""}, and submitted ${tried.forms} empty forms.${tried.typed ? ` It typed an entry into ${tried.typed} field${tried.typed === 1 ? "" : "s"} and pressed Enter, as a person adds an item, so what the entry brings was tested too.` : ""}${openStates ? ` It scanned ${tried.opened} opened parts of the page.` : ""}${tried.alike ? ` It skipped ${tried.alike} controls that look like one it pressed, such as the same button on every row.` : ""} It blocked ${tried.blocked} outgoing requests.`);
       if (tried.untried || tried.failed) review(run).push({ id: "interaction-check", help: "Some controls could not be activated or exceeded the limit. They are untested.", count: tried.untried + tried.failed });
     }
     // AI checks for judgment checkpoints: advisory AI findings with evidence and confidence.

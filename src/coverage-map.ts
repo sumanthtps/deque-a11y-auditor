@@ -23,7 +23,7 @@ export type Agreement = Partial<Record<string, { agreement: number; cases: numbe
 
 // [criterion, title, level, status, how it is checked, extra axe-core rules not tied to a Deque checkpoint]
 export const criteria: Criterion[] = [
-  ["1.1.1", "Non-text Content", "A", "partial", "Missing, placeholder, and file-name alternatives, alt text that starts with \"image of\" or repeats its caption, and charts whose values are not available as text are found; whether the text fits the image is judged.", ["image-alt", "input-image-alt", "role-img-alt", "svg-img-alt", "object-alt"]],
+  ["1.1.1", "Non-text Content", "A", "partial", "Missing, placeholder, and file-name alternatives, alt text that starts with \"image of\", repeats its caption, or runs far longer than an image needs, and charts whose values are not available as text are found; whether the text fits the image is judged.", ["image-alt", "input-image-alt", "role-img-alt", "svg-img-alt", "object-alt"]],
   ["1.2.1", "Audio-only and Video-only (Prerecorded)", "A", "judgment", "Whether a transcript or alternative matches the media needs a person."],
   ["1.2.2", "Captions (Prerecorded)", "A", "partial", "A video without a captions track, and a captions file that cannot be loaded, is empty, or stops long before the video, are found; whether captions are accurate needs a person.", ["video-caption"]],
   ["1.2.3", "Audio Description or Media Alternative (Prerecorded)", "A", "judgment", "Needs a person to watch the video."],
@@ -50,7 +50,7 @@ export const criteria: Criterion[] = [
   ["2.2.2", "Pause, Stop, Hide", "A", "partial", "Blinking and scrolling elements, and animations or self-playing carousels that run more than five seconds with no Pause control, are found; other movement needs a person.", ["blink", "marquee"]],
   ["2.3.1", "Three Flashes or Below Threshold", "A", "judgment", "Needs a person or a flash analysis tool."],
   ["2.4.1", "Bypass Blocks", "A", "full", "A skip link must really move focus, or a main landmark must exist.", ["bypass", "region", "landmark-one-main"]],
-  ["2.4.2", "Page Titled", "A", "partial", "Missing and default titles, a title that stays the same when an app changes page, and one title shared by pages with different headings are found; whether a title describes the page needs a person.", ["document-title"]],
+  ["2.4.2", "Page Titled", "A", "partial", "Missing and default titles, a title that stays the same when an app changes page, and one title shared by pages with different headings, or with no headings, are found; whether a title describes the page needs a person.", ["document-title"]],
   ["2.4.3", "Focus Order", "A", "partial", "Focus order against the layout, positive tabindex, dialogs that take and return focus, single-page app changes, and focus order baselines."],
   ["2.4.4", "Link Purpose (In Context)", "A", "partial", "Vague links with no context around them are found; links with the same name and different destinations, and vague links with context, are judged."],
   ["2.4.5", "Multiple Ways", "AA", "judgment", "Needs a person to look at the whole site."],
