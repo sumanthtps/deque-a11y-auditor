@@ -789,15 +789,20 @@ function collect() {
 
   // Audio and video need a short text that says what they are about before they are played (1.1.1.h): a name, a
   // caption, or a heading or sentence next to them. Players often hide the element and draw their own controls,
-  // so hidden media count as long as their player is on screen. The search stops at the main region, whose
+  // so hidden media count as long as their player is on screen. Players nest the element deeply, so up to eight
+  // levels around it are searched, and a titled wrapper or a heading or sentence just before it counts (not the
+  // page's own h1, which names the page). The search stops at the main region, whose
   // heading names the page rather than the clip.
   for (const media of all("video,audio").filter((element) => onScreen(element) || onScreen(element.parentElement ?? element)).slice(0, 5)) {
     if (nameOf(media) || media.getAttribute("title")) continue;
     let near = "";
-    for (let node: HTMLElement | null = media.parentElement, depth = 0; node && depth < 4 && !near && !node.matches("main,body,[role=main]"); node = node.parentElement, depth++) {
+    for (let node: HTMLElement | null = media.parentElement, depth = 0; node && depth < 8 && !near && !node.matches("main,body,[role=main]"); node = node.parentElement, depth++) {
       const caption = node.matches("figure") ? node.querySelector<HTMLElement>("figcaption") : null;
       const heading = [...node.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,[role=heading],figcaption,p")].find((item) => !item.closest("video,audio,button,[role=toolbar],[role=slider]") && shown(item).length > 2);
-      near = shown(caption ?? heading ?? document.createElement("i"));
+      // A player's wrapper often carries the title (aria-label or title), or a heading sits just before it.
+      const before = node.previousElementSibling as HTMLElement | null;
+      const titled = node.getAttribute("aria-label") && !/^(?:video|audio|media)?\s*player$/i.test(node.getAttribute("aria-label")!) ? node.getAttribute("aria-label")! : node.getAttribute("title") ?? "";
+      near = shown(caption ?? heading ?? document.createElement("i")) || titled || (before?.matches("h2,h3,h4,h5,h6,[role=heading]:not([aria-level='1']),p") ? shown(before) : "");
     }
     if (!near) emit("sr-media-unnamed", media, `This ${media.localName} has no name, caption, heading, or sentence next to it that says what it is about.`);
   }
@@ -816,7 +821,9 @@ function collect() {
     if (text.length > 240) continue;
     const visual = text.match(/\b(?:click|press|tap|select|choose|use|push)\b[^.!?]{0,30}?\b(?:the )?(?:round|square|circular|triangular|star-shaped|oval)\b|\b(?:click|press|tap|select|choose|use|push)\b[^.!?]{0,40}?\b(?:(?:on|at|in) the (?:left|right|top|bottom)(?: side| corner| column)?|(?:left|right)[- ]hand side)\b/i);
     const sound = text.match(/\b(?:when|after|once|until) you hear (?:a|the) (?:beep|tone|chime|sound|bell|click)\b|\b(?:beep|tone|chime)s? (?:means|tells you|indicates)\b/i);
-    if (visual || sound) {
+    // An instruction that also names the control ("the checkbox that says Show Preview", a quoted label) is fine.
+    const named = /[“"'‘][^“”"'‘’]{2,40}[”"'’]|\b(?:labell?ed|named|called|says|marked|titled)\b/i.test(text);
+    if ((visual && !named) || sound) {
       emit("sr-sensory-only", element, `${quote(text)} points to ${sound ? "a sound" : "a shape or position"} alone, which a ${sound ? "deaf person cannot hear" : "screen reader user cannot see"}.`, sound ? { checkpoint: "1.3.3.b" } : {});
       break;
     }
@@ -936,7 +943,7 @@ function collect() {
         const url = new URL(href, location.href);
         inPage = Boolean(url.hash) && url.origin + url.pathname + url.search === location.origin + location.pathname + location.search;
       } catch { /* not an address */ }
-      return { name: nameOf(element).slice(0, 120), href, shared: Boolean(element.closest("header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]")), inPage };
+      return { name: nameOf(element).slice(0, 120), href, shared: Boolean(element.closest("header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]")), menu: Boolean(element.closest("nav,[role=navigation]")), inPage };
     }),
     // A search field or search link, one of the ways besides the menu to find a page (2.4.5.a).
     search: Boolean(document.querySelector("input[type=search],[role=search],search")) || active.some((element) => /\bsearch\b/i.test(nameOf(element)) || /\bsearch\b/i.test(element.getAttribute("placeholder") ?? "")),

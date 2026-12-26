@@ -87,6 +87,14 @@ test("repeated navigation in a different order on two pages is reported; added, 
     page("home", { links: [...nav("/a", "/b", "/c"), { ...link("Story", "/c"), shared: false }] }),
     page("news", { links: [{ ...link("Story", "/c"), shared: false }, ...nav("/a", "/b", "/c")] }),
   ]), [], "Links in the content are not navigation");
+  assert.deepEqual(siteFindings([
+    page("home", { links: [...nav("/a", "/b", "/c"), { ...link("Legal", "/legal"), menu: false }, { ...link("Terms", "/terms"), menu: false }] }),
+    page("news", { links: [...nav("/a", "/b", "/c"), { ...link("Terms", "/terms"), menu: false }, { ...link("Legal", "/legal"), menu: false }] }),
+  ]), [], "Footer links outside a navigation region can change with the page");
+  assert.deepEqual(siteFindings([
+    page("home", { links: nav("/app", "/a", "/b", "/policies") }),
+    page("cookies", { links: [link("Policies", "/policies"), ...nav("/app", "/a", "/b", "/policies")] }),
+  ]), [], "A destination linked twice on a page (a breadcrumb and the menu) is left out of its order");
 });
 
 test("pages whose only way in is the menu are flagged once; a search field, site map, or short visit is not", () => {

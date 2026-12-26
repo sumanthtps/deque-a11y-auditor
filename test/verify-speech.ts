@@ -63,9 +63,9 @@ const patterns = {
   "sr-captcha": ['<form><p>Type the words you see</p><input aria-label="Words"><img src="/captcha.png" width="200" height="60"></form>',
     '<p>Contact us by email.</p>'],
   "sr-no-transcript": ['<section><h2>Episode 12: Bees</h2><audio controls src="episode.mp3"></audio></section>', '<section><h2>Episode 12: Bees</h2><audio controls src="episode.mp3"></audio><p><a href="/episode-12-transcript">Read the transcript</a></p></section>'],
-  "sr-media-unnamed": ['<div><div><video controls width="320" height="180"></video></div></div>', '<figure><video controls width="320" height="180"></video><figcaption>Campus tour, 2 minutes</figcaption></figure>'],
+  "sr-media-unnamed": ['<div><div><video controls width="320" height="180"></video></div></div>', '<section><h2>Campus tour, 2 minutes</h2><div><div><div><div><div><video controls width="320" height="180"></video></div></div></div></div></div></section>'],
   "sr-control-boundary": ['<form><label>Comment <input style="border:1px solid #dddddd;background:#ffffff"></label></form>', '<form><label>Comment <input style="border:1px solid #767676;background:#ffffff"></label></form>'],
-  "sr-sensory-only": ['<form><p>To continue, press the round button.</p><button aria-label="Next">&#9679;</button></form>', '<form><p>To continue, press Next.</p><button>Next</button></form>'],
+  "sr-sensory-only": ['<form><p>To continue, press the round button.</p><button aria-label="Next">&#9679;</button></form>', '<form><p>To continue, select the checkbox that says "Show preview" at the bottom, then press Next.</p><label><input type="checkbox"> Show preview</label><button>Next</button></form>'],
   "sr-colour-only": ['<form><p>(required fields are in blue)</p><label>Name <input></label></form>', '<form><p>Required fields are marked with an asterisk (*).</p><label>Name * <input required></label></form>'],
   "sr-link-no-context": ['<div><a href="/news">Read more</a></div>', '<p><a href="/news">Read more about the office opening</a></p>'],
 };

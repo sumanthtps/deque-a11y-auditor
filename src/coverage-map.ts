@@ -67,7 +67,7 @@ export const criteria: Criterion[] = [
   ["3.1.2", "Language of Parts", "AA", "partial", "Passages and names in another language or script, and right-to-left text, are found; short phrases need a person.", ["valid-lang"]],
   ["3.2.1", "On Focus", "A", "full", "A change of page or context when a control gets focus is found."],
   ["3.2.2", "On Input", "A", "partial", "Each drop-down list is moved to its next option with the arrow keys; a page load or a jump of focus is found. Text fields, check boxes and leaving a form's last field need a person."],
-  ["3.2.3", "Consistent Navigation", "AA", "partial", "In an automatic audit, links repeated in the header, navigation or footer that come in a different relative order on two pages are flagged (added links, missing links and the current page are allowed); search fields and other repeated components need a person to compare."],
+  ["3.2.3", "Consistent Navigation", "AA", "partial", "In an automatic audit, links in the navigation regions that come in a different relative order on two pages are flagged (added links, missing links and the current page are allowed); search fields and other repeated components need a person to compare."],
   ["3.2.4", "Consistent Identification", "AA", "partial", "In an automatic audit, a link in the repeated header, navigation or footer, or a control with one id, named differently on different pages is flagged (names that hold each other, such as Home and Home page, agree); other components need a person to compare."],
   ["3.2.6", "Consistent Help", "A", "judgment", "Needs a person to compare pages."],
   ["3.3.1", "Error Identification", "A", "partial", "Forms are sent empty: errors must be announced, name the field, and be tied to it."],

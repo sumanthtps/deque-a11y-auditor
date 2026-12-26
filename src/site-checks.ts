@@ -11,7 +11,7 @@ export interface SitePage {
   url?: string;
   title?: string;
   heading?: string;
-  links?: { name: string; href: string; shared?: boolean; inPage?: boolean }[];
+  links?: { name: string; href: string; shared?: boolean; menu?: boolean; inPage?: boolean }[];
   controls?: { key: string; name: string }[];
   search?: boolean;
 }
@@ -82,20 +82,19 @@ export function siteFindings(pages: SitePage[]) {
   compare(names((page) => page.links, (link) => link.href && link.shared !== false && !link.inPage && !/^(?:javascript:|#)/i.test(link.href) && pathOf(link.href)), (key: string) => `A link to ${key.replace(/^https?:\/\/[^/]+/, "") || "/"}`);
   compare(names((page) => page.controls, (control) => control.key), (key: string) => `The control ${key}`);
 
-  // 3.2.3.a: links repeated in the header, navigation or footer come in the same relative order on every page.
-  // Each page's repeated links are taken in order, each destination once. Two pages are compared only on the
+  // 3.2.3.a: links repeated in the site's navigation come in the same relative order on every page.
+  // Each page's navigation links are taken in order. Two pages are compared only on the
   // destinations both have, leaving out each page's own address, since a menu often shows the current page as
   // plain text and its footer then holds the first link to it. A clash needs three shared destinations, so a
   // short pair of links that swaps places does not count.
+  // Only links inside a navigation region (nav, role=navigation) count, since a footer's legal links and notes can
+  // change with the page. A destination linked more than once on a page (a breadcrumb and the footer) is left out
+  // of that page's order, since which of its places counts is unclear.
   const sequence = (page: SitePage) => {
     const own = pathOf(page.url ?? "");
-    const seen: string[] = [];
-    for (const item of page.links ?? []) {
-      if (item.shared === false || item.inPage || !item.href || /^(?:javascript:|#|mailto:|tel:)/i.test(item.href)) continue;
-      const key = pathOf(item.href);
-      if (key !== own && !seen.includes(key)) seen.push(key);
-    }
-    return seen;
+    const keys = (page.links ?? []).filter((item) => item.shared !== false && item.menu !== false && !item.inPage && item.href && !/^(?:javascript:|#|mailto:|tel:)/i.test(item.href))
+      .map((item) => pathOf(item.href)).filter((key) => key !== own);
+    return keys.filter((key) => keys.indexOf(key) === keys.lastIndexOf(key));
   };
   const orders = pages.map((page) => ({ page, order: sequence(page) }));
   const nameOf = (page: SitePage, key: string) => page.links?.find((item) => item.href && pathOf(item.href) === key)?.name ?? key;
