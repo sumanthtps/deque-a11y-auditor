@@ -23,7 +23,7 @@ export type Agreement = Partial<Record<string, { agreement: number; cases: numbe
 
 // [criterion, title, level, status, how it is checked, extra axe-core rules not tied to a Deque checkpoint]
 export const criteria: Criterion[] = [
-  ["1.1.1", "Non-text Content", "A", "partial", "Missing, placeholder, and file-name alternatives, alt text that starts with \"image of\", repeats its caption, or runs far longer than an image needs, CAPTCHAs without a purpose or a way to solve them without sight, and charts whose values are not available as text are found; whether the text fits the image is judged.", ["image-alt", "input-image-alt", "role-img-alt", "svg-img-alt", "object-alt"]],
+  ["1.1.1", "Non-text Content", "A", "partial", "Missing, placeholder, and file-name alternatives, alt text that starts with \"image of\", repeats its caption, or runs far longer than an image needs, CAPTCHAs without a purpose or a way to solve them without sight, audio or video with nothing next to it that says what it is about, and charts whose values are not available as text are found; whether the text fits the image is judged.", ["image-alt", "input-image-alt", "role-img-alt", "svg-img-alt", "object-alt"]],
   ["1.2.1", "Audio-only and Video-only (Prerecorded)", "A", "judgment", "Whether a transcript or alternative matches the media needs a person."],
   ["1.2.2", "Captions (Prerecorded)", "A", "partial", "A video without a captions track, and a captions file that cannot be loaded, is empty, or stops long before the video, are found; whether captions are accurate needs a person.", ["video-caption"]],
   ["1.2.3", "Audio Description or Media Alternative (Prerecorded)", "A", "judgment", "Needs a person to watch the video."],

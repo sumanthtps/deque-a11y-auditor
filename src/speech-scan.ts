@@ -787,6 +787,21 @@ function collect() {
     emit("sr-captcha", element, `${named ? `A CAPTCHA named ${quote(named)}` : "A CAPTCHA with no text alternative"}${audio ? "" : ", and no way to solve it without sight (such as an audio option) was found next to it"}.`);
   }
 
+  // Audio and video need a short text that says what they are about before they are played (1.1.1.h): a name, a
+  // caption, or a heading or sentence next to them. Players often hide the element and draw their own controls,
+  // so hidden media count as long as their player is on screen. The search stops at the main region, whose
+  // heading names the page rather than the clip.
+  for (const media of all("video,audio").filter((element) => onScreen(element) || onScreen(element.parentElement ?? element)).slice(0, 5)) {
+    if (nameOf(media) || media.getAttribute("title")) continue;
+    let near = "";
+    for (let node: HTMLElement | null = media.parentElement, depth = 0; node && depth < 4 && !near && !node.matches("main,body,[role=main]"); node = node.parentElement, depth++) {
+      const caption = node.matches("figure") ? node.querySelector<HTMLElement>("figcaption") : null;
+      const heading = [...node.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,[role=heading],figcaption,p")].find((item) => !item.closest("video,audio,button,[role=toolbar],[role=slider]") && shown(item).length > 2);
+      near = shown(caption ?? heading ?? document.createElement("i"));
+    }
+    if (!near) emit("sr-media-unnamed", media, `This ${media.localName} has no name, caption, heading, or sentence next to it that says what it is about.`);
+  }
+
   // A form field whose only visible edge is a border too faint to see (1.4.11.a): the border must reach 3:1 against
   // the background around it. Following the checkpoint, a field is skipped when it holds text (a value, or a
   // placeholder of 4.5:1), when its fill already stands out at 3:1, when it has a shadow that may draw the edge,
