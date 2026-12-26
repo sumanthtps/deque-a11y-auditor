@@ -133,31 +133,11 @@ function collect() {
       const replaced = isField || element.matches("[aria-label],[aria-labelledby]");
       // Inline markup can split a word in the visible text ("<b>S</b>ave"), so innerText is read too.
       const readings = [visible, label, element.innerText ?? visible, (element.innerText ?? visible).replace(brackets, " ")].filter((value) => squash(value));
-      // The same words in the same order, written a little differently: "128 GB" and "128GB", "/mo." and "per month",
-      // a footnote mark read as "Footnote 2" (Apple's buy buttons). Every visible word is in the name, in order.
-      // A word that ends in a full stop is an abbreviation ("mo."), so it may start the spoken word ("month").
-      // Text from separate elements can run together in the name ("$6.58per month", "12monthsFootnote"), so words
-      // are split where figures meet letters and where a capital follows a small letter, in both texts alike.
-      const words = (value: string) => (clean(value).normalize("NFKC").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").replace(/(\p{N})(\p{L})/gu, "$1 $2").replace(/(\p{L})(\p{N})/gu, "$1 $2")
-        .toLowerCase().match(/[\p{L}\p{N}]+\.?/gu) ?? []);
-      const loose = (value: string) => {
-        const said = words(name).map((item) => item.replace(/\.$/, ""));
-        const shownWords = words(value);
-        let at = 0;
-        for (const written of shownWords) {
-          const word = written.replace(/\.$/, "");
-          const short = written.endsWith(".") && word.length >= 2;
-          const next = said.findIndex((item, index) => index >= at && (item === word || (short && item.startsWith(word))));
-          if (next < 0) return false;
-          at = next + 1;
-        }
-        return shownWords.length >= 2;
-      };
-      if (!has(visible) && !has(label) && !loose(label)) {
+      if (!has(visible) && !has(label)) {
         const announced = isField ? "" : shown(element, true);
         const certain = replaced && visible.length <= 80 && !(squash(announced).length > 1 && has(announced));
         emit("sr-label-in-name", element, `Visible label ${quote(visible)} is missing from the accessible name ${quote(name)}.`, certain ? {} : { result: "needs-review" });
-      } else if (replaced && !readings.some((value) => tokens(name).includes(tokens(value))) && !loose(label)) {
+      } else if (replaced && !readings.some((value) => tokens(name).includes(tokens(value)))) {
         // Inline markup can split a word, so this difference needs a person.
         emit("sr-label-in-name", element, `The words of the visible label ${quote(visible)} are not whole words in the accessible name ${quote(name)}.`, { result: "needs-review" });
       } else if (replaced && !readings.some((value) => tokens(name).startsWith(tokens(value)))) {

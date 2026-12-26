@@ -150,14 +150,15 @@ try {
     document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<h2><img alt="Citylights: your access to the city" width="300" height="40" src="/img/toplogo.png"></h2>
       <h2><a href="/people/clara"><img alt="Clara Frost, violinist" width="120" height="90" src="/img/clara-portrait.jpg"></a></h2>`);
   }), [], "A logo file and a JPEG photo are not reported as images of text");
-  // The same words written a little differently are still the label (Apple: "128 GB … /mo." named "128GB Footnote 2 … per month"),
-  // also when text from separate elements runs together in the name ("$6.58per month for 12monthsFootnote").
+  // The visible label must appear in the name as written, word for word (W3C ACT rule 2ee8b8, which the CI gate holds
+  // at 100%): an added word ("Download the specification") or symbols read as words ("11×3=33") fail, and so do
+  // Apple's buy buttons, where "128 GB 2 … /mo." is named "128GB Footnote 2 … per month".
   const spelled = await scan("?good", () => {
     document.querySelector<HTMLElement>("main")!.insertAdjacentHTML("beforeend", `<button id="storage" aria-label="128GB Footnote 2 Buy from $449 or $37.41 per month for 12 mo.">128 GB <sup>2</sup> Buy from $449 or $37.41 /mo. for 12 mo.</button>
-      <button id="wrong" aria-label="Send">Save draft</button>
-      <input type="radio" id="pencil" name="extra"><label for="pencil"><div>Add Apple Pencil (USB‑C)</div><div>$79.00 or $6.58<span aria-hidden="true">/mo.</span><span style="position:absolute;clip:rect(1px,1px,1px,1px);width:1px;height:1px;overflow:hidden">per month</span> for 12<span aria-hidden="true"> mo.</span><span style="position:absolute;clip:rect(1px,1px,1px,1px);width:1px;height:1px;overflow:hidden">months</span><sup><span style="position:absolute;clip:rect(1px,1px,1px,1px);width:1px;height:1px;overflow:hidden">Footnote</span> †</sup></div></label>`);
+      <button id="wrong" aria-label="Send">Save draft</button><button id="spec" aria-label="Download the specification">Download specification</button>
+      <button id="sum" aria-label="11 times 3 equals 33">11×3=33</button>`);
   });
-  assert.deepEqual(spelled.filter(({ rule }) => rule === "sr-label-in-name").map(({ targets }) => targets[0]), ["#wrong"], "Only the button whose name drops its label fails");
+  assert.deepEqual(spelled.filter(({ rule }) => rule === "sr-label-in-name").map(({ targets }) => targets[0]).sort(), ["#spec", "#storage", "#sum", "#wrong"], "A label changed in its words fails");
   const changing = await scan("?good", () => {
     const link = document.querySelector<HTMLElement>("main a")!;
     link.innerHTML = '<img alt="icecream.jpg" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">';
