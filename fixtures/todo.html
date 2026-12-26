@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>To-do fixture</title>
+  <style>body { font: 16px/1.5 sans-serif } li { display: flex; gap: 8px; align-items: center } .destroy { width: 24px; height: 24px }</style>
+</head>
+<body>
+  <main>
+    <h1>To do</h1>
+    <!-- Typing is the main action: there is nothing to press until an item is added. -->
+    <input id="new" aria-label="New to-do" placeholder="What needs to be done?">
+    <ul id="list"></ul>
+  </main>
+  <script>
+    const list = document.querySelector("#list");
+    const good = new URLSearchParams(location.search).has("good");
+    const saved = JSON.parse(localStorage.getItem("todos") ?? "[]");
+    const draw = () => {
+      list.replaceChildren(...saved.map((text, index) => {
+        const item = document.createElement("li");
+        item.innerHTML = `<input type="checkbox" aria-label="Done"><span></span><button class="destroy"${good ? ' aria-label="Delete"' : ""}></button>`;
+        item.querySelector("span").textContent = text;
+        item.querySelector("button").addEventListener("click", () => { saved.splice(index, 1); localStorage.setItem("todos", JSON.stringify(saved)); draw(); });
+        return item;
+      }));
+    };
+    document.querySelector("#new").addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || !event.target.value.trim()) return;
+      saved.push(event.target.value.trim());
+      localStorage.setItem("todos", JSON.stringify(saved));
+      event.target.value = "";
+      draw();
+    });
+    draw();
+  </script>
+</body>
+</html>
