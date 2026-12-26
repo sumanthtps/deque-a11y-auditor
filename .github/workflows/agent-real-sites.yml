@@ -52,7 +52,7 @@ jobs:
               (ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ;;
             Windows)
               curl -fsSL -o "$RUNNER_TEMP/ollama.zip" https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip
-              mkdir -p "$RUNNER_TEMP/ollama" && unzip -q "$RUNNER_TEMP/ollama.zip" -d "$RUNNER_TEMP/ollama"
+              pwsh -NoProfile -Command "Expand-Archive -Path \"$RUNNER_TEMP/ollama.zip\" -DestinationPath \"$RUNNER_TEMP/ollama\" -Force"
               echo "$RUNNER_TEMP/ollama" >> "$GITHUB_PATH"
               ("$RUNNER_TEMP/ollama/ollama.exe" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ;;
           esac
