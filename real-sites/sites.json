@@ -1,0 +1,61 @@
+[
+  {
+    "key": "nhs",
+    "kind": "health",
+    "url": "https://www.nhs.uk/"
+  },
+  {
+    "key": "python",
+    "kind": "software",
+    "url": "https://www.python.org/"
+  },
+  {
+    "key": "npr",
+    "kind": "news",
+    "url": "https://www.npr.org/"
+  },
+  {
+    "key": "apple",
+    "kind": "shop",
+    "url": "https://www.apple.com/"
+  },
+  {
+    "key": "w3c-bad",
+    "kind": "known-bad demo (W3C BAD before, issues documented)",
+    "url": "https://www.w3.org/WAI/demos/bad/before/home.html"
+  },
+  {
+    "key": "uw-before",
+    "kind": "known-bad demo (UW AccessComputing, issues documented)",
+    "url": "https://www.washington.edu/accesscomputing/AU/before.html",
+    "args": [
+      "--submit-empty-forms"
+    ]
+  },
+  {
+    "key": "uw-after",
+    "kind": "fixed demo (UW AccessComputing)",
+    "url": "https://www.washington.edu/accesscomputing/AU/after.html",
+    "args": [
+      "--submit-empty-forms"
+    ]
+  },
+  {
+    "key": "w3c-bad-after",
+    "kind": "fixed demo (W3C BAD after)",
+    "url": "https://www.w3.org/WAI/demos/bad/after/home.html"
+  },
+  {
+    "key": "w3c-bad-survey",
+    "kind": "known-bad form (W3C BAD survey)",
+    "url": "https://www.w3.org/WAI/demos/bad/before/survey.html",
+    "args": [
+      "--submit-empty-forms"
+    ]
+  },
+  {
+    "key": "todomvc",
+    "kind": "web app (typing is the main action)",
+    "url": "https://todomvc.com/examples/react/dist/"
+  }
+]

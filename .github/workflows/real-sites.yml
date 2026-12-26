@@ -1,0 +1,34 @@
+# Test-only branch: the other workflows are removed here so this push runs only this.
+# Round 5 checks the false-alarm fixes on Linux only; the round 4 run covers the screen readers.
+name: Real site test
+on:
+  push:
+    branches: [claude/real-site-round5b]
+
+permissions:
+  contents: read
+
+jobs:
+  linux-defaults:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # Same page counts as the reader runs: 4 pages a site, controls pressed, no screen reader on Linux.
+      - run: node real-sites/run.ts linux 25 --max-pages 4
+      - if: always()
+        run: node real-sites/digest.ts results/real-sites/linux
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-sites-linux-defaults
+          path: results/real-sites
+          if-no-files-found: ignore
+
