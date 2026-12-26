@@ -459,7 +459,9 @@ function collect() {
     const common = /^(?:age|day|yes|no|id|all|new|old|top|key|tag|sum|min|max|job|who|why|how|end|url|pdf|usa|uk|us|eu|\p{Lu})$/iu;
     const short = [...table.rows].flatMap((row) => [...row.cells]).filter((cell) => {
       const value = shown(cell);
-      return (cell.matches("th") || isBold(cell)) && /^(?:\p{Lu}{2,5}|\p{Lu}\p{Ll}{1,2}\.?)$/u.test(value) && !common.test(value)
+      // In a grid of figures with no header cells, the labels along the edges act as its headers (UW demo).
+      const edge = numberGrid(table) && ((cell.parentElement as HTMLTableRowElement).rowIndex === 0 || (cell as HTMLTableCellElement).cellIndex === 0);
+      return (cell.matches("th") || isBold(cell) || edge) && /^(?:\p{Lu}{2,5}|\p{Lu}\p{Ll}{1,2}\.?)$/u.test(value) && !common.test(value)
         && !cell.querySelector<HTMLElement>("abbr[title]") && !cell.matches("[abbr],[aria-label],[title]");
     });
     const distinct = [...new Set(short.map((item) => shown(item)))];

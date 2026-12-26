@@ -199,6 +199,10 @@ try {
     await single.setContent(boxes(inner));
     assert.equal((await scanSpeech(single)).findings.filter(({ rule }) => rule === "sr-ungrouped-options").length, expected, inner.slice(0, 60));
   }
+  // Short forms along the edges of a grid of figures are its headers, so they need an expansion too (UW demo).
+  await single.setContent(`<!doctype html><html lang="en"><title>Grid</title><main><h1>Enrollment</h1><table id="enrollment">
+    <tr><td>Year</td><td>CS</td><td>Eng</td><td>Eco</td></tr><tr><td>2024</td><td>120</td><td>95</td><td>80</td></tr><tr><td>2025</td><td>130</td><td>99</td><td>85</td></tr><tr><td>2026</td><td>140</td><td>101</td><td>90</td></tr></table></main></html>`);
+  assert.ok((await scanSpeech(single)).findings.some(({ rule }) => rule === "sr-abbreviation"), "CS, Eng and Eco along the grid's edge need an expansion");
   // An advert written into a blank frame on the page's own origin is not scanned (NPR's Google ad frames).
   await single.setContent(`<!doctype html><html lang="en"><title>Ad frame</title><main><h1>News</h1>
     <iframe id="google_ads_iframe_/6735/npr_0" title="3rd party ad content" srcdoc="<div onclick='go()' style='cursor:pointer'>Buy now</div><a href='/x'><img src='a.gif'></a>"></iframe></main></html>`);
