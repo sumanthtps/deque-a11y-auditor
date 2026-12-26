@@ -136,7 +136,10 @@ function collect() {
       // The same words in the same order, written a little differently: "128 GB" and "128GB", "/mo." and "per month",
       // a footnote mark read as "Footnote 2" (Apple's buy buttons). Every visible word is in the name, in order.
       // A word that ends in a full stop is an abbreviation ("mo."), so it may start the spoken word ("month").
-      const words = (value: string) => (clean(value).normalize("NFKC").toLowerCase().replace(/(\d)\s+(?=(?:gb|mb|tb|kb|mp|mm|cm|km|kg|lb|oz|ml|mah|hz|ghz|mhz|px|in|ft)\b)/gu, "$1").match(/[\p{L}\p{N}]+\.?/gu) ?? []);
+      // Text from separate elements can run together in the name ("$6.58per month", "12monthsFootnote"), so words
+      // are split where figures meet letters and where a capital follows a small letter, in both texts alike.
+      const words = (value: string) => (clean(value).normalize("NFKC").replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").replace(/(\p{N})(\p{L})/gu, "$1 $2").replace(/(\p{L})(\p{N})/gu, "$1 $2")
+        .toLowerCase().match(/[\p{L}\p{N}]+\.?/gu) ?? []);
       const loose = (value: string) => {
         const said = words(name).map((item) => item.replace(/\.$/, ""));
         const shownWords = words(value);
