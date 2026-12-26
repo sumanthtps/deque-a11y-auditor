@@ -15,11 +15,11 @@ Verdicts always come from the scripted checks. An assistant using the MCP server
 The package is not on the npm registry yet, so `npx` installs it from GitHub:
 
 ```bash
-npx --yes github:sumanthtps/deque-a11y-auditor doctor
-npx --yes github:sumanthtps/deque-a11y-auditor discover --url https://example.com
+npx --yes --allow-git=all github:sumanthtps/deque-a11y-auditor doctor
+npx --yes --allow-git=all github:sumanthtps/deque-a11y-auditor discover --url https://example.com
 ```
 
-npm builds the tool from its TypeScript source while it installs, so the first run takes a little longer. With npm 12 or later, add `--allow-git=all` after `--yes`, because npm 12 installs a package from GitHub only when you allow it.
+npm builds the tool from its TypeScript source while it installs, so the first run takes a little longer. `--allow-git=all` is needed with npm 12 or later, which installs a package from GitHub only when you allow it. npm 10 and 11 accept it too, so every command here includes it.
 
 From a clone, after `npm ci` and `npx playwright install chromium`, use `node src/cli.ts` the same way, or `npm link` once to get the `deque-a11y-auditor` and `a11y-auditor` commands. `npm ci` also builds `dist/`, which those commands run; after you change the source, `npm run build` updates it. `npm run typecheck` checks the types of the source and the tests.
 
@@ -96,7 +96,7 @@ The variables must be in the environment the assistant starts the server with. K
   "mcpServers": {
     "a11y-auditor": {
       "command": "npx",
-      "args": ["--yes", "github:sumanthtps/deque-a11y-auditor", "mcp"],
+      "args": ["--yes", "--allow-git=all", "github:sumanthtps/deque-a11y-auditor", "mcp"],
       "env": {
         "BASE_URL": "${BASE_URL}",
         "HR_INTERVIEWER_EMAIL": "${HR_INTERVIEWER_EMAIL}",
@@ -116,7 +116,7 @@ Then `export` the five variables in your shell and start `claude` from it. `clau
 ```toml
 [mcp_servers.a11y-auditor]
 command = "npx"
-args = ["--yes", "github:sumanthtps/deque-a11y-auditor", "mcp"]
+args = ["--yes", "--allow-git=all", "github:sumanthtps/deque-a11y-auditor", "mcp"]
 env_vars = ["BASE_URL", "HR_INTERVIEWER_EMAIL", "HR_INTERVIEWER_PASSWORD", "HR_CANDIDATE_NAME", "HR_CANDIDATE_EMAIL"]
 tool_timeout_sec = 900
 ```
@@ -130,7 +130,7 @@ Then ask, for example: "Check sign_in_status, then audit /your/interviewer/page 
 Claude Code:
 
 ```bash
-claude mcp add a11y-auditor -- npx --yes github:sumanthtps/deque-a11y-auditor mcp
+claude mcp add a11y-auditor -- npx --yes --allow-git=all github:sumanthtps/deque-a11y-auditor mcp
 ```
 
 Claude Desktop, Cursor, and most other assistants take a JSON entry like this one:
@@ -140,7 +140,7 @@ Claude Desktop, Cursor, and most other assistants take a JSON entry like this on
   "mcpServers": {
     "a11y-auditor": {
       "command": "npx",
-      "args": ["--yes", "github:sumanthtps/deque-a11y-auditor", "mcp"]
+      "args": ["--yes", "--allow-git=all", "github:sumanthtps/deque-a11y-auditor", "mcp"]
     }
   }
 }
@@ -151,7 +151,7 @@ Codex, in `~/.codex/config.toml`:
 ```toml
 [mcp_servers.a11y-auditor]
 command = "npx"
-args = ["--yes", "github:sumanthtps/deque-a11y-auditor", "mcp"]
+args = ["--yes", "--allow-git=all", "github:sumanthtps/deque-a11y-auditor", "mcp"]
 ```
 
 Installing from GitHub on every start is slow. With a clone, after `npm ci`, point the assistant at `node` and the full path of `dist/cli.js` with the argument `mcp` instead. Desktop apps often start servers from the root folder, so add `"env": { "A11Y_MCP_WORKSPACE": "/path/to/your/project" }` to the entry when you want `run_test_case` to read your case files.

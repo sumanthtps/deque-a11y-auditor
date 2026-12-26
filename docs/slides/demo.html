@@ -471,10 +471,10 @@ npm run sign-in -- --role candidate \
   <div class="body">
     <h2 id="h12a">The same engine behind every door</h2>
     <div class="grid3">
-      <div class="card c3"><h3>Command line</h3><p>15 commands plus <code>doctor</code>. Exit 0 pass, 1 findings, 2 could not finish.</p><pre>npx --yes github:sumanthtps/deque-a11y-auditor \
+      <div class="card c3"><h3>Command line</h3><p>15 commands plus <code>doctor</code>. Exit 0 pass, 1 findings, 2 could not finish.</p><pre>npx --yes --allow-git=all github:sumanthtps/deque-a11y-auditor \
   discover --url https://example.com</pre></div>
       <div class="card c3"><h3>MCP server</h3><p>9 tools, among them <code>audit_page</code>, <code>run_test_case</code>, <code>compare_runs</code> and <code>sign_in_status</code>. Signs in from environment variables only. Private addresses refused.</p><pre>claude mcp add a11y-auditor -- \
-  npx --yes github:sumanthtps/deque-a11y-auditor mcp</pre></div>
+  npx --yes --allow-git=all github:sumanthtps/deque-a11y-auditor mcp</pre></div>
       <div class="card c3"><h3>GitHub Action</h3><p>Browser-only or virtual on any runner, VoiceOver on macOS, NVDA on Windows. Uploads the report.</p><pre>- uses: sumanthtps/deque-a11y-auditor@main
   with:
     command: discover
@@ -516,10 +516,10 @@ npm run sign-in -- --role candidate \
   <div class="band b0"><b>Try it</b> Four commands</div>
   <div class="body">
     <h2 id="h14a">Run it on your own page</h2>
-    <pre>npx --yes github:sumanthtps/deque-a11y-auditor doctor
-npx --yes github:sumanthtps/deque-a11y-auditor discover --url https://example.com
-npx --yes github:sumanthtps/deque-a11y-auditor auto --url https://example.com --max-pages 20
-npx --yes github:sumanthtps/deque-a11y-auditor selftest</pre>
+    <pre>npx --yes --allow-git=all github:sumanthtps/deque-a11y-auditor doctor
+npx --yes --allow-git=all github:sumanthtps/deque-a11y-auditor discover --url https://example.com
+npx --yes --allow-git=all github:sumanthtps/deque-a11y-auditor auto --url https://example.com --max-pages 20
+npx --yes --allow-git=all github:sumanthtps/deque-a11y-auditor selftest</pre>
     <p class="lead">Node 24.2 or later. Real VoiceOver needs VoiceOver Utility's “Allow VoiceOver to be controlled with AppleScript” setting; the setup guide in <code>docs/01-setup.md</code> has the steps. The first <code>npx</code> run builds the tool from its TypeScript source; npm 12 or later also needs <code>--allow-git=all</code>.</p>
   </div>
 </section>

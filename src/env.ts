@@ -45,7 +45,7 @@ export const envReport = () => report;
 
 // Lines that say which file was read and what to check, with names and never values.
 export function envLines(found: EnvReport | null = report, { want = [] as string[] } = {}) {
-  if (!found) return [`No .env file in ${process.cwd()}: settings come from the shell only. Copy .env.example to .env to keep them in one place.`];
+  if (!found) return [`No .env file in ${process.cwd()}: settings come from the shell only. The start command (npm start) makes one and asks for the site, or copy .env.example to .env.`];
   const lines = [`Settings from ${found.file}: ${found.keys.length ? found.keys.join(", ") : "none"}.`];
   if (found.shell.length) lines.push(`Your shell also sets ${found.shell.join(", ")}, and the shell wins over .env. Run "unset ${found.shell.join(" ")}" to use the file's values.`);
   if (found.cut.length) lines.push(`${found.cut.join(", ")} ${found.cut.length === 1 ? "has" : "have"} a # with no quotes around the value, so everything from the # on was dropped. Put the value in double quotes, like NAME="value#with#hash".`);

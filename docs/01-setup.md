@@ -10,6 +10,10 @@ npm test
 
 For a single headless smoke test, use `npm run verify:browser`. On Linux CI, install Chromium with `npx playwright install --with-deps chromium`.
 
+With an older Node, `npm ci` stops with "Unsupported engine" and names the version it needs. Recent npm versions may also warn that `ffmpeg-static` has an install script that was not run. That package is optional: only Guidepup's screen recording of its own setup uses it, so the warning can be left alone.
+
+`npm run doctor` checks Node, the browsers, the screen reader setup and `.env` at any time, without running an audit.
+
 ## macOS VoiceOver
 
 These steps are for macOS Ventura (13) and later, where the settings app is called System Settings.
