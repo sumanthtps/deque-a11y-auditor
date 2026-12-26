@@ -1,5 +1,6 @@
 // Checks that compare the pages of one automatic audit with each other: the same link or control named
-// differently on different pages (WCAG 3.2.4), and different pages sharing one title (WCAG 2.4.2).
+// differently on different pages (WCAG 3.2.4), repeated navigation in a different order (WCAG 3.2.3), and
+// different pages sharing one title (WCAG 2.4.2).
 // Each page gives what speech-scan.ts listed: { case, url, title, heading, links: [{ name, href }], controls: [{ key, name }] }.
 import { speechRule, speechRules } from "./speech-rules.ts";
 import type { Run } from "./types.ts";
@@ -79,6 +80,41 @@ export function siteFindings(pages: SitePage[]) {
   // page (a skip link) go nowhere else, so neither is compared.
   compare(names((page) => page.links, (link) => link.href && link.shared !== false && !link.inPage && !/^(?:javascript:|#)/i.test(link.href) && pathOf(link.href)), (key: string) => `A link to ${key.replace(/^https?:\/\/[^/]+/, "") || "/"}`);
   compare(names((page) => page.controls, (control) => control.key), (key: string) => `The control ${key}`);
+
+  // 3.2.3.a: links repeated in the header, navigation or footer come in the same relative order on every page.
+  // Each page's repeated links are taken in order, each destination once. Two pages are compared only on the
+  // destinations both have, leaving out each page's own address, since a menu often shows the current page as
+  // plain text and its footer then holds the first link to it. A clash needs three shared destinations, so a
+  // short pair of links that swaps places does not count.
+  const sequence = (page: SitePage) => {
+    const own = pathOf(page.url ?? "");
+    const seen: string[] = [];
+    for (const item of page.links ?? []) {
+      if (item.shared === false || item.inPage || !item.href || /^(?:javascript:|#|mailto:|tel:)/i.test(item.href)) continue;
+      const key = pathOf(item.href);
+      if (key !== own && !seen.includes(key)) seen.push(key);
+    }
+    return seen;
+  };
+  const orders = pages.map((page) => ({ page, order: sequence(page) }));
+  const nameOf = (page: SitePage, key: string) => page.links?.find((item) => item.href && pathOf(item.href) === key)?.name ?? key;
+  clashes: for (let first = 0; first < orders.length; first++) {
+    for (const second of orders.slice(first + 1)) {
+      const a = orders[first];
+      const ownA = pathOf(a.page.url ?? ""), ownB = pathOf(second.page.url ?? "");
+      const common = a.order.filter((key) => second.order.includes(key) && key !== ownA && key !== ownB);
+      if (common.length < 3) continue;
+      const inB = second.order.filter((key) => common.includes(key));
+      const at = common.findIndex((key, index) => key !== inB[index]);
+      if (at < 0) continue;
+      const moved = inB[at];
+      findings.push({
+        rule: "sr-inconsistent-navigation", page: second.page.case ?? "", pages: [a.page.case ?? "", second.page.case ?? ""],
+        summary: `The repeated links come in a different order: ${quote(nameOf(a.page, common[at]))} comes before ${quote(nameOf(a.page, moved))} on ${a.page.case}, but after it on ${second.page.case}.`,
+      });
+      break clashes;
+    }
+  }
 
   // One title on several addresses, while their main headings differ.
   const byTitle = Map.groupBy(pages.filter((page) => page.title), (page) => page.title!.toLowerCase());

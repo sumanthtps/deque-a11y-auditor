@@ -55,6 +55,7 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "3.1.2.a": { title: "Language of Parts", page: 120, slug: "language-of-parts", at: "optional" },
   "3.2.1.a": { title: "Context Changes (on Focus)", page: 121, slug: "on-focus", at: "optional" },
   "3.2.2.a": { title: "Context Changes (on Input)", page: 122, slug: "on-input", at: "not applicable (test with the screen reader off)" },
+  "3.2.3.a": { title: "Consistent Navigation Patterns", page: 124, slug: "consistent-navigation", at: "optional" },
   "pdf-ua": { title: "Linked PDF documents (PDF/UA)", slug: "info-and-relationships", extra: true, level: "PDF/UA-1, checked by veraPDF" },
   "3.3.8": { title: "Accessible Authentication (Minimum)", slug: "accessible-authentication-minimum", extra: true, level: "AA, added in WCAG 2.2" },
   "1.3.5": { title: "Identify Input Purpose", page: 53, slug: "identify-input-purpose", extra: true, listed: true, level: "AA" },
@@ -674,6 +675,11 @@ export const speechRules: Record<string, SpeechRule> = {
     checkpoint: "3.2.4", result: "needs-review", severity: "Minor", help: "The same link or control has different names on different pages.",
     fix: ["Use one name for a control that does the same thing on every page."],
     verify: ["Compare the control on each page with a screen reader. It is announced the same way."],
+  },
+  "sr-inconsistent-navigation": {
+    checkpoint: "3.2.3.a", result: "needs-review", severity: "Moderate", help: "Repeated navigation links come in a different order on different pages.",
+    fix: ["Keep the links in the header, menu and footer in the same order on every page. Links can be added or left out, but the ones that repeat keep their order."],
+    verify: ["Open two pages and move through the menu with Tab or the screen reader's links list. The repeated links come in the same order."],
   },
   "sr-captions-incomplete": {
     checkpoint: "1.2.2", result: "needs-review", severity: "Serious", help: "The captions file may be missing, empty, or cover only part of the video.",

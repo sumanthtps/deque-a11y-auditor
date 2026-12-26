@@ -86,7 +86,7 @@ export const checkpoints: Row[] = [
   ["3.1.2.a", "Language of Parts", 120, "partial", "Short phrases in another language.", []],
   ["3.2.1.a", "Context Changes (on Focus)", 121, "full", "Nothing in the common cases.", []],
   ["3.2.2.a", "Context Changes (on Input)", 122, "partial", "Text fields, check boxes and leaving a field.", []],
-  ["3.2.3.a", "Consistent Navigation Patterns", 124, "none", "Whether menus repeat in the same order on every page.", []],
+  ["3.2.3.a", "Consistent Navigation Patterns", 124, "partial", "Search fields and other repeated components, and pages the crawl did not reach.", []],
   ["3.2.4.a", "Consistent Identification", 125, "partial", "Other components with one job, such as icons.", []],
   ["3.3.1.b", "Errors Identification", 126, "partial", "Errors that appear only after real input.", []],
   ["3.3.2.a", "Visible Labels", 128, "partial", "Whether each field has a visible label that stays.", ["label"]],

@@ -71,7 +71,7 @@ const interactRules = ["sr-change-on-input", "sr-change-silent", "sr-message-sil
   // Seeded on the practice site (a message that vanishes, an app page that keeps its title, a tooltip shown only on hover).
   "sr-message-brief", "sr-route-title",
   // Pages compared with each other, and captions files: unit-tested in test/site-checks.test.ts and test/media-check.test.ts.
-  "sr-inconsistent-name", "sr-repeated-title", "sr-captions-incomplete",
+  "sr-inconsistent-name", "sr-inconsistent-navigation", "sr-repeated-title", "sr-captions-incomplete",
   // Needs veraPDF, so its report reading is unit-tested instead (test/pdf-check.test.ts).
   "pdf-not-accessible",
   // Decided from what VoiceOver or NVDA said: seeded in fixtures/heard.html (test/verify-heard.ts --native) and unit-tested in test/heard-checks.test.ts.
