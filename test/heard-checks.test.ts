@@ -38,6 +38,11 @@ test("the visible label and the name must be in the speech", () => {
   assert.deepEqual(rules({ speech: "Search the docs button", name: "Search the docs", visible: "Search", role: "button" }), []);
   // NVDA splits "W3C" into "W 3C"; it is still the name.
   assert.deepEqual(rules({ speech: "W 3C link", name: "W3C", visible: "W3C", role: "link" }), []);
+  // NVDA speaks symbols as words (NHS, Apple and W3C pages): still the label.
+  assert.deepEqual(rules({ speech: "111 dot nhs dot uk, link", name: "111.nhs.uk", visible: "111.nhs.uk", role: "link" }), []);
+  assert.deepEqual(rules({ speech: "Get 3 percent Daily Cash back with Apple Card., button", name: "Get 3% Daily Cash back with Apple Card.", visible: "Get 3% Daily Cash back with Apple Card.", role: "button" }), []);
+  assert.deepEqual(rules({ speech: "wai-eo-editors at w 3 dot org, link", name: "wai-eo-editors@w3.org", visible: "wai-eo-editors@w3.org", role: "link" }), []);
+  assert.deepEqual(rules({ speech: "111 nhs link", name: "111.nhs.uk", visible: "111.nhs.uk", role: "link" }), ["sr-label-not-heard"], "A dropped part is still missing");
   // A long name passes when its first words were said.
   assert.deepEqual(rules({ speech: "Read the full report on screen reader accuracy in December, link", name: "Read the full report on screen reader accuracy in December 2026 and what changed", role: "link" }), []);
 });

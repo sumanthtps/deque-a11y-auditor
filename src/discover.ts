@@ -61,6 +61,8 @@ export interface ScanOptions {
   denyPermissions?: boolean;
   interact?: boolean;
   submitForms?: boolean;
+  // No new control is pressed after this time (Date.now()); see probeInteractions.
+  interactUntil?: number | null;
   openStates?: boolean;
   waivers?: Waiver[];
   video?: VideoSettings;
@@ -353,7 +355,7 @@ export function requireTestSite(session: string | boolean | undefined, testSite:
 
 // Scans one page in one state. The caller saves the result.
 export async function scanState(browser: Browser, state: DiscoveryState, { url, target, source, browserName, restricted, role, session, live = true, ready, tabLimit = 120,
-  keepCookies = false, denyPermissions = false, interact = false, submitForms = false, openStates = false, waivers = [], video: videoConfig = videoSettings(), screenshots = screenshotSetting(), explore: presses = 0, exploreSeed = 1, ariaBaseline = null, updateAria = false, aiJudgment = null }: ScanOptions) {
+  keepCookies = false, denyPermissions = false, interact = false, submitForms = false, interactUntil = null, openStates = false, waivers = [], video: videoConfig = videoSettings(), screenshots = screenshotSetting(), explore: presses = 0, exploreSeed = 1, ariaBaseline = null, updateAria = false, aiJudgment = null }: ScanOptions) {
   const run = runRecord(state.name, target, browser, browserName, restricted, role);
   if (openStates) placed.add(run);
   const context = await browser.newContext({ locale: "en-US", storageState: session });
@@ -454,7 +456,7 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
     if (interact && !state.actions.length) {
       video?.phase("Pressing controls (in a separate window, with a video of its own)");
       const tried = await probeInteractions(browser, {
-        url: url.href, ready, submitForms, storageState: session,
+        url: url.href, ready, submitForms, storageState: session, until: interactUntil,
         keepCookies, denyPermissions, watch: watchWindow("presses", "Pressing buttons, tabs, menus and what they open"),
         scanOpened: openStates ? async (probe: Page, name: string) => {
           clips.find((clip) => clip.kind === "presses")?.recorder.phase(`Opened by pressing "${name}"`);
@@ -465,7 +467,7 @@ export async function scanState(browser: Browser, state: DiscoveryState, { url, 
       });
       for (const names of tried.openers) for (const check of run.checks) if (check.state === names[0]) check.states = names;
       run.interaction = { controls: tried.controls, opened: tried.opened, inside: tried.inner, alike: tried.alike, untried: tried.untried, blocked: tried.blocked };
-      addCoverage(run, ` The interaction check opened ${tried.menus} menus, activated ${tried.controls} controls${tried.inner ? ` (${tried.inner} of them inside menus, dialogs, and panels that others opened)` : ""}, and submitted ${tried.forms} empty forms.${tried.typed ? ` It typed an entry into ${tried.typed} field${tried.typed === 1 ? "" : "s"} and pressed Enter, as a person adds an item, so what the entry brings was tested too.` : ""}${openStates ? ` It scanned ${tried.opened} opened parts of the page.` : ""}${tried.alike ? ` It skipped ${tried.alike} controls that look like one it pressed, such as the same button on every row.` : ""} It blocked ${tried.blocked} outgoing requests.`);
+      addCoverage(run, ` The interaction check opened ${tried.menus} menus, activated ${tried.controls} controls${tried.inner ? ` (${tried.inner} of them inside menus, dialogs, and panels that others opened)` : ""}, and submitted ${tried.forms} empty forms.${tried.typed ? ` It typed an entry into ${tried.typed} field${tried.typed === 1 ? "" : "s"} and pressed Enter, as a person adds an item, so what the entry brings was tested too.` : ""}${openStates ? ` It scanned ${tried.opened} opened parts of the page.` : ""}${tried.alike ? ` It skipped ${tried.alike} controls that look like one it pressed, such as the same button on every row.` : ""} It blocked ${tried.blocked} outgoing requests.${tried.outOfTime ? " It stopped pressing new controls when the time set aside for presses ran out, so the page's other checks could finish; the rest are counted as untested." : ""}`);
       if (tried.untried || tried.failed) review(run).push({ id: "interaction-check", help: "Some controls could not be activated or exceeded the limit. They are untested.", count: tried.untried + tried.failed });
     }
     // AI checks for judgment checkpoints: advisory AI findings with evidence and confidence.

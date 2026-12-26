@@ -54,7 +54,7 @@ Every other choice is a line in `.env` too. An option on the command line, such 
 | Press more or fewer toggles with the screen reader listening (12 by default) | | `--press-toggles 20`, or `--press-toggles 0` to skip them |
 | Listen once to each repeated control, such as the same button on every row, instead of at every copy (off by default) | `A11Y_LISTEN_REPEATS=once` | `--listen-repeats once` |
 | Test fewer or more pages (20 by default) | `A11Y_MAX_PAGES=5` | `--max-pages 5` |
-| Stop one page's scan after this many minutes (10 by default), so a page that never settles still leaves a report | `A11Y_PAGE_MINUTES=5` | |
+| Stop one page's scan after this many minutes (10 by default), so a page that never settles still leaves a report. Pressing controls stops at 60% of this time, so on a page where every press reloads slowly the checks after the presses still finish; the controls left are listed as untested | `A11Y_PAGE_MINUTES=5` | |
 | Press nothing | `A11Y_PRESS_CONTROLS=off` | `--look-only` |
 | Write the report somewhere else | `A11Y_OUTPUT=results/interviewer` | `--output results/interviewer` |
 | Wait for an element that only signed-in users see | `A11Y_LANDING_READY="#dashboard"` | `--landing-ready '#dashboard'` |

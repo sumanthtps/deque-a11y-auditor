@@ -60,6 +60,13 @@ const patterns = {
     '<img alt="A red bicycle" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><figure><img alt="" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><figcaption>A red bicycle</figcaption></figure>'],
   "sr-alt-long": ['<a href="/"><img alt="Red and white CityLights logo showing the city skyline at night with lights in every window, the river below and the words Welcome to CityLights, the accessible city portal" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>',
     '<a href="/"><img alt="CityLights home" width="100" height="80" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>'],
+  "sr-captcha": ['<form><p>Type the words you see</p><input aria-label="Words"><img src="/captcha.png" width="200" height="60"></form>',
+    '<p>Contact us by email.</p>'],
+  "sr-no-transcript": ['<section><h2>Episode 12: Bees</h2><audio controls src="episode.mp3"></audio></section>', '<section><h2>Episode 12: Bees</h2><audio controls src="episode.mp3"></audio><p><a href="/episode-12-transcript">Read the transcript</a></p></section>'],
+  "sr-media-unnamed": ['<div><div><video controls width="320" height="180"></video></div></div>', '<figure><video controls width="320" height="180"></video><figcaption>Campus tour, 2 minutes</figcaption></figure>'],
+  "sr-control-boundary": ['<form><label>Comment <input style="border:1px solid #dddddd;background:#ffffff"></label></form>', '<form><label>Comment <input style="border:1px solid #767676;background:#ffffff"></label></form>'],
+  "sr-sensory-only": ['<form><p>To continue, press the round button.</p><button aria-label="Next">&#9679;</button></form>', '<form><p>To continue, press Next.</p><button>Next</button></form>'],
+  "sr-colour-only": ['<form><p>(required fields are in blue)</p><label>Name <input></label></form>', '<form><p>Required fields are marked with an asterisk (*).</p><label>Name * <input required></label></form>'],
   "sr-link-no-context": ['<div><a href="/news">Read more</a></div>', '<p><a href="/news">Read more about the office opening</a></p>'],
 };
 // Seeded in verify-interact.ts, in the practice site that npm run selftest checks, or in the patterns above.
@@ -68,7 +75,7 @@ const interactRules = ["sr-change-on-input", "sr-change-silent", "sr-message-sil
   // Seeded on the practice site (a message that vanishes, an app page that keeps its title, a tooltip shown only on hover).
   "sr-message-brief", "sr-route-title",
   // Pages compared with each other, and captions files: unit-tested in test/site-checks.test.ts and test/media-check.test.ts.
-  "sr-inconsistent-name", "sr-repeated-title", "sr-captions-incomplete",
+  "sr-inconsistent-name", "sr-inconsistent-navigation", "sr-one-way", "sr-repeated-title", "sr-captions-incomplete",
   // Needs veraPDF, so its report reading is unit-tested instead (test/pdf-check.test.ts).
   "pdf-not-accessible",
   // Decided from what VoiceOver or NVDA said: seeded in fixtures/heard.html (test/verify-heard.ts --native) and unit-tested in test/heard-checks.test.ts.

@@ -70,3 +70,30 @@ test("findings join the run of the page they name, with no screenshot", () => {
   assert.equal(runs[1].navigation![0].number, check.step);
   assert.equal(runs[1].result, "scan-complete", "A finding for review does not fail the page");
 });
+
+test("repeated navigation in a different order on two pages is reported; added, missing or current-page links are not", () => {
+  const nav = (...paths: string[]) => paths.map((path) => link(path.slice(1) || "Home", path));
+  const found = siteFindings([
+    page("home", { links: nav("/", "/tickets", "/survey", "/help") }),
+    page("news", { links: nav("/", "/survey", "/tickets", "/help") }),
+  ]);
+  assert.deepEqual(found.map(({ rule, pages }) => [rule, pages]), [["sr-inconsistent-navigation", ["/home", "/news"]]]);
+  assert.match(found[0].summary, /"tickets" comes before "survey" on \/home, but after it on \/news/);
+  assert.deepEqual(siteFindings([
+    page("home", { links: nav("/", "/news", "/tickets", "/survey", "/help") }),
+    page("news", { links: [...nav("/", "/tickets", "/survey", "/extra"), link("News", "/news")] }),
+  ]), [], "A link added, a link missing, and the current page moved to the footer keep the order");
+  assert.deepEqual(siteFindings([
+    page("home", { links: [...nav("/a", "/b", "/c"), { ...link("Story", "/c"), shared: false }] }),
+    page("news", { links: [{ ...link("Story", "/c"), shared: false }, ...nav("/a", "/b", "/c")] }),
+  ]), [], "Links in the content are not navigation");
+});
+
+test("pages whose only way in is the menu are flagged once; a search field, site map, or short visit is not", () => {
+  const menu = ["/", "/news", "/tickets", "/survey", "/help"].map((path) => link(path.slice(1) || "Home", path));
+  const found = siteFindings([page("home", { links: menu }), page("news", { links: menu }), page("tickets", { links: menu })]);
+  assert.deepEqual(found.map(({ rule, pages }) => [rule, pages]), [["sr-one-way", ["/home", "/news", "/tickets"]]]);
+  assert.deepEqual(siteFindings([page("home", { links: menu }), { ...page("news", { links: menu }), search: true }, page("tickets", { links: menu })]), [], "A search field on one page");
+  assert.deepEqual(siteFindings([page("home", { links: [...menu, link("Site map", "/sitemap")] }), page("news", { links: menu }), page("tickets", { links: menu })]), [], "A site map link");
+  assert.deepEqual(siteFindings([page("home", { links: menu }), page("news", { links: menu })]), [], "Two pages are too few to judge");
+});

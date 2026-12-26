@@ -521,6 +521,9 @@ export interface ProbeOptions {
   denyPermissions?: boolean;
   // Records the press window (a video of it): started when its page opens, stopped before it closes.
   watch?: PageWatch | null;
+  // A time (Date.now()) after which no new control is pressed, so a page where every press reloads slowly still
+  // finishes its other checks inside the page's time limit. Controls left are counted as untried.
+  until?: number | null;
 }
 
 export interface PageWatch {
@@ -528,9 +531,10 @@ export interface PageWatch {
   stop(): Promise<void>;
 }
 
-export async function probeInteractions(browser: Browser, { url, ready, submitForms, record, scanOpened = null, storageState, keepCookies = false, denyPermissions = false, watch = null }: ProbeOptions) {
+export async function probeInteractions(browser: Browser, { url, ready, submitForms, record, scanOpened = null, storageState, keepCookies = false, denyPermissions = false, watch = null, until = null }: ProbeOptions) {
   const context = await browser.newContext({ locale: "en-US", storageState, serviceWorkers: "block", acceptDownloads: false });
-  const stats = { menus: 0, controls: 0, forms: 0, blocked: 0, untried: 0, failed: 0, opened: 0, inner: 0, alike: 0, typed: 0 };
+  const stats = { menus: 0, controls: 0, forms: 0, blocked: 0, untried: 0, failed: 0, opened: 0, inner: 0, alike: 0, typed: 0, outOfTime: false };
+  const late = () => until !== null && Date.now() > until && (stats.outOfTime = true);
   let openers: string[][] = [];
   let armed = false;
   let firstVisit = true;
@@ -637,6 +641,7 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
     const menus = await count(page, "menus");
     const silent = [];
     for (let index = 0; index < menus; index++) {
+      if (late()) break;
       // An open menu changes which ones count as closed, so move away first.
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await page.mouse.move(0, 0);
@@ -891,6 +896,10 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
     };
     let tries = 0;
     for (let index = 0; index < Math.min(total, triggerLimit); index++) {
+      if (late()) {
+        stats.untried += Math.min(total, triggerLimit) - index;
+        break;
+      }
       const top = () => pick(page, "triggers", index, wide);
       const opened = await press(top);
       if (!opened) continue;
@@ -899,7 +908,7 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
         const words = (node.getAttribute("aria-label") || node.innerText || node.title || "").replace(/\s+/g, " ").trim().slice(0, 60);
         return words ? `"${words}"` : `an unnamed ${node.localName}`;
       }));
-      for (let inner = 0; inner < Math.min(opened, innerLimit) && tries < innerTotal; inner++) {
+      for (let inner = 0; inner < Math.min(opened, innerLimit) && tries < innerTotal && !late(); inner++) {
         tries++;
         await press(async () => {
           await open();
@@ -918,6 +927,10 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
     if (submitForms) {
       const forms = await count(page, "forms");
       for (let index = 0; index < forms; index++) {
+        if (late()) {
+          stats.untried += forms - index;
+          break;
+        }
         await open();
         const button = await pick(page, "forms", index);
         if (!button) continue;
@@ -955,6 +968,7 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
     const selects = await page.evaluate(() => [...document.querySelectorAll<HTMLSelectElement>("select")]
       .filter((select) => !select.disabled && !select.multiple && select.options.length > 1 && select.getClientRects().length && getComputedStyle(select).visibility !== "hidden").length).catch(() => 0);
     for (let index = 0; index < Math.min(selects, 10); index++) {
+      if (late()) break;
       await open();
       const select = (await page.$$("select")).length > index ? await page.evaluateHandle((at) => [...document.querySelectorAll<HTMLSelectElement>("select")]
         .filter((item) => !item.disabled && !item.multiple && item.options.length > 1 && item.getClientRects().length && getComputedStyle(item).visibility !== "hidden")[at] ?? null, index) : null;

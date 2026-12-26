@@ -209,6 +209,15 @@ function collect() {
     const skip = active.slice(0, 3).some((element) => /^#./.test(element.getAttribute("href") ?? ""));
     const reachable = all("main,[role=main]").some(exposed) || all(headings).some((element) => exposed(element) && nameOf(element));
     if (!skip && !reachable) emit("sr-no-bypass", document.body, "The page has no skip link, main landmark, or heading.", { computed: null });
+    // A skip link that lands before the page's own menu, with no heading or main region after it to jump to, skips
+    // only what comes before it (the W3C demo's wrapper skip link lands before the demo's menu).
+    const skipLink = active.slice(0, 3).find((element) => /^#./.test(element.getAttribute("href") ?? ""));
+    const landing = skipLink ? document.getElementById(decodeURIComponent((skipLink.getAttribute("href") ?? "").slice(1))) : null;
+    const after = (element: Element) => Boolean(landing && (landing === element || landing.contains(element) || landing.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING));
+    if (landing && !all(`main,[role=main],${headings}`).some((element) => exposed(element) && after(element))) {
+      const following = links.filter(after);
+      if (following.length >= 5) emit("sr-no-bypass", skipLink!, `The skip link ${quote(nameOf(skipLink!))} lands before ${following.length} links, and no heading or main region follows it, so the page's own menu cannot be skipped.`, { computed: null });
+    }
   }
   // SVG links expose an object as href, and a malformed address cannot be resolved.
   const destination = (element: HTMLElement) => {
@@ -768,6 +777,133 @@ function collect() {
     }
   }
 
+  // A CAPTCHA needs a short text that says what it is for, and a way to solve it without sight (1.1.1.g).
+  const captchas = all("img,canvas,[role=img],iframe").filter((element) => onScreen(element)
+    && /captcha|turnstile/i.test(`${element.getAttribute("src") ?? ""} ${element.id} ${element.getAttribute("class") ?? ""} ${element.getAttribute("alt") ?? ""} ${element.getAttribute("title") ?? ""}`));
+  for (const element of captchas.slice(0, 3)) {
+    const area = element.closest<HTMLElement>("form,fieldset,section,div") ?? document.body;
+    const audio = [...area.querySelectorAll<HTMLElement>("audio,a,button,[role=button]")].some((item) => /audio|listen|hear|sound|speak/i.test(`${nameOf(item)} ${item.localName}`));
+    const named = nameOf(element);
+    emit("sr-captcha", element, `${named ? `A CAPTCHA named ${quote(named)}` : "A CAPTCHA with no text alternative"}${audio ? "" : ", and no way to solve it without sight (such as an audio option) was found next to it"}.`);
+  }
+
+  // Audio and video need a short text that says what they are about before they are played (1.1.1.h): a name, a
+  // caption, or a heading or sentence next to them. Players often hide the element and draw their own controls,
+  // so hidden media count as long as their player is on screen. The search stops at the main region, whose
+  // heading names the page rather than the clip.
+  for (const media of all("video,audio").filter((element) => onScreen(element) || onScreen(element.parentElement ?? element)).slice(0, 5)) {
+    if (nameOf(media) || media.getAttribute("title")) continue;
+    let near = "";
+    for (let node: HTMLElement | null = media.parentElement, depth = 0; node && depth < 4 && !near && !node.matches("main,body,[role=main]"); node = node.parentElement, depth++) {
+      const caption = node.matches("figure") ? node.querySelector<HTMLElement>("figcaption") : null;
+      const heading = [...node.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,[role=heading],figcaption,p")].find((item) => !item.closest("video,audio,button,[role=toolbar],[role=slider]") && shown(item).length > 2);
+      near = shown(caption ?? heading ?? document.createElement("i"));
+    }
+    if (!near) emit("sr-media-unnamed", media, `This ${media.localName} has no name, caption, heading, or sentence next to it that says what it is about.`);
+  }
+
+  // Recorded audio needs a transcript (1.2.1.a): a link or text that offers one near the player or anywhere on
+  // the page. A player on screen with neither is flagged, at most once a page.
+  const transcript = all("a[href],button,[role=button],[role=link],h2,h3,h4,summary").some((item) => /\btranscripts?\b/i.test(nameOf(item) || shown(item)));
+  const silentAudio = all("audio").find((element) => (onScreen(element) || onScreen(element.parentElement ?? element)) && element.getAttribute("src") !== "" && !/\b(?:alert|notification|beep)\b/i.test(element.id + " " + (element.getAttribute("class") ?? "")));
+  if (silentAudio && !transcript) emit("sr-no-transcript", silentAudio, "This audio player has no transcript linked or shown on the page, so people who cannot hear it get none of its content.");
+
+  // Instructions that point to a control by its shape or place alone (1.3.3.a), such as "press the round button"
+  // or "click the link on the right", or that rely on a sound alone (1.3.3.b), such as "when you hear the beep".
+  // Words such as "below" alone are left out: they usually sit next to a label or heading that says more.
+  for (const element of all("p,span,div,li,label,legend,small,em,strong,td").filter((item) => onScreen(item) && [...item.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child as Text).data.trim()))) {
+    const text = shown(element);
+    if (text.length > 240) continue;
+    const visual = text.match(/\b(?:click|press|tap|select|choose|use|push)\b[^.!?]{0,30}?\b(?:the )?(?:round|square|circular|triangular|star-shaped|oval)\b|\b(?:click|press|tap|select|choose|use|push)\b[^.!?]{0,40}?\b(?:(?:on|at|in) the (?:left|right|top|bottom)(?: side| corner| column)?|(?:left|right)[- ]hand side)\b/i);
+    const sound = text.match(/\b(?:when|after|once|until) you hear (?:a|the) (?:beep|tone|chime|sound|bell|click)\b|\b(?:beep|tone|chime)s? (?:means|tells you|indicates)\b/i);
+    if (visual || sound) {
+      emit("sr-sensory-only", element, `${quote(text)} points to ${sound ? "a sound" : "a shape or position"} alone, which a ${sound ? "deaf person cannot hear" : "screen reader user cannot see"}.`, sound ? { checkpoint: "1.3.3.b" } : {});
+      break;
+    }
+  }
+
+  // A form field whose only visible edge is a border too faint to see (1.4.11.a): the border must reach 3:1 against
+  // the background around it. Following the checkpoint, a field is skipped when it holds text (a value, or a
+  // placeholder of 4.5:1), when its fill already stands out at 3:1, when it has a shadow that may draw the edge,
+  // and when its border is the browser's own default, found by drawing a bare field of the same type out of
+  // reach of the page's styles.
+  const rgba = (value: string) => {
+    const match = value.match(/rgba?\(([^)]+)\)/);
+    if (!match) return null;
+    const [r, g, b, a = 1] = match[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    return { r, g, b, a };
+  };
+  type Colour = NonNullable<ReturnType<typeof rgba>>;
+  const luminance = ({ r, g, b }: Colour) => [r, g, b].map((value) => { const v = value / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+    .reduce((sum, v, index) => sum + v * [0.2126, 0.7152, 0.0722][index], 0);
+  const ratio = (a: Colour, b: Colour) => { const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+  const backdrop = (element: HTMLElement): Colour | null => {
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.backgroundImage !== "none") return null;
+      const colour = rgba(style.backgroundColor);
+      if (colour?.a === 1) return colour;
+      if (colour && colour.a > 0) return null;
+    }
+    return { r: 255, g: 255, b: 255, a: 1 };
+  };
+  const defaults = new Map<string, string>();
+  const defaultBorder = (field: HTMLElement) => {
+    const kind = field.localName === "textarea" ? "textarea" : (field.getAttribute("type") ?? "text").toLowerCase();
+    if (!defaults.has(kind)) {
+      const host = document.createElement("div");
+      document.body.append(host);
+      const bare = document.createElement(kind === "textarea" ? "textarea" : "input");
+      if (kind !== "textarea") bare.setAttribute("type", kind);
+      host.attachShadow({ mode: "open" }).append(bare);
+      const style = getComputedStyle(bare);
+      defaults.set(kind, `${style.borderTopStyle} ${style.borderTopColor}`);
+      host.remove();
+    }
+    return defaults.get(kind)!;
+  };
+  const textual = "input:not([type]),input[type=text],input[type=email],input[type=search],input[type=tel],input[type=url],input[type=password],input[type=number],textarea";
+  const faint: { element: HTMLElement; best: number }[] = [];
+  for (const field of all(`${textual},input[type=checkbox],input[type=radio]`)) {
+    if ((field as HTMLInputElement).disabled || !onScreen(field) || !exposed(field)) continue;
+    const style = getComputedStyle(field);
+    const choice = /checkbox|radio/i.test(field.getAttribute("type") ?? "");
+    if (choice && style.appearance !== "none") continue;
+    if (style.boxShadow !== "none" || style.backgroundImage !== "none") continue;
+    const around = backdrop(field);
+    const fill = rgba(style.backgroundColor);
+    if (!around || !fill) continue;
+    if (fill.a === 1 && ratio(fill, around) >= 3) continue;
+    const inside = fill.a === 1 ? fill : around;
+    if (!choice) {
+      if ((field as HTMLInputElement).value) continue;
+      const hint = field.getAttribute("placeholder") && rgba(getComputedStyle(field, "::placeholder").color);
+      if (hint && hint.a === 1 && ratio(hint, inside) >= 4.5) continue;
+    }
+    const sides = (["Top", "Right", "Bottom", "Left"] as const).map((side) => ({
+      width: parseFloat(style.getPropertyValue(`border-${side.toLowerCase()}-width`)), kind: style.getPropertyValue(`border-${side.toLowerCase()}-style`), colour: style.getPropertyValue(`border-${side.toLowerCase()}-color`),
+    })).filter(({ width, kind }) => width >= 1 && kind !== "none" && kind !== "hidden");
+    if (!sides.length || (!choice && sides.some(({ kind, colour }) => `${kind} ${colour}` === defaultBorder(field)))) continue;
+    const contrasts = sides.map(({ colour }) => rgba(colour)).filter((colour): colour is Colour => Boolean(colour && colour.a === 1)).map((colour) => ratio(colour, around));
+    if (contrasts.length !== sides.length) continue;
+    const best = Math.max(...contrasts);
+    if (best < 3) faint.push({ element: field, best });
+  }
+  for (const { element, best } of faint.slice(0, 3)) {
+    emit("sr-control-boundary", element, `${nameOf(element) ? quote(nameOf(element)) : "This field"} is shown only by its border, which has ${best.toFixed(2)}:1 contrast with the background around it; 3:1 is needed.`);
+  }
+
+  // Text that points to things by colour alone, such as "required fields are in blue" (1.4.1.a).
+  for (const element of all("p,span,div,li,label,legend,small,em,strong").filter((item) => onScreen(item) && [...item.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child as Text).data.trim()))) {
+    const text = shown(element);
+    if (text.length > 200) continue;
+    const match = text.match(/\b(?:required|mandatory|errors?|fields?|items?|links?|options?|answers?)\b[^.!?]{0,40}?\b(?:in|shown in|marked in|highlighted in|coloured|colored)\s+(?:red|blue|green|orange|purple|yellow|pink|grey|gray)\b/i);
+    if (match) {
+      emit("sr-colour-only", element, `${quote(text)} tells people which items are meant by their colour alone, which a screen reader does not announce.`);
+      break;
+    }
+  }
+
   // Alternative text that repeats what a screen reader already says.
   for (const image of all("img[alt]:not([alt=''])").filter((element) => exposed(element) && onScreen(element))) {
     const alt = nameOf(image);
@@ -802,6 +938,8 @@ function collect() {
       } catch { /* not an address */ }
       return { name: nameOf(element).slice(0, 120), href, shared: Boolean(element.closest("header,nav,footer,[role=banner],[role=navigation],[role=contentinfo]")), inPage };
     }),
+    // A search field or search link, one of the ways besides the menu to find a page (2.4.5.a).
+    search: Boolean(document.querySelector("input[type=search],[role=search],search")) || active.some((element) => /\bsearch\b/i.test(nameOf(element)) || /\bsearch\b/i.test(element.getAttribute("placeholder") ?? "")),
     controls: active.filter((element) => !element.matches("a[href]") && (element.id || element.dataset.testid) && nameOf(element)).slice(0, 200)
       .map((element) => ({ key: element.dataset.testid ? `data-testid=${element.dataset.testid}` : `#${element.id}`, name: nameOf(element).slice(0, 120) })),
   } : null;

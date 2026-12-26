@@ -31,6 +31,9 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "1.1.1.d": { title: "Alternative Text (Decorative Images)", page: 15, slug: "non-text-content", at: "optional" },
   "1.1.1.e": { title: "Alternative Text (CSS Images)", page: 17, slug: "non-text-content", at: "optional" },
   "1.1.1.f": { title: "Alternative Text (Input Type Images)", page: 18, slug: "non-text-content", at: "optional" },
+  "1.1.1.g": { title: "Alternative Text (Captcha)", page: 19, slug: "non-text-content", at: "optional" },
+  "1.1.1.h": { title: "Alternative Text (Audio or Video)", page: 21, slug: "non-text-content", at: "optional" },
+  "1.2.1.a": { title: "Text Transcript (Prerecorded Audio Only)", page: 23, slug: "audio-only-and-video-only-prerecorded", at: "optional" },
   "1.3.1.a": { title: "Semantics", page: 33, slug: "info-and-relationships", at: "required" },
   "1.3.1.b": { title: "Data Tables", page: 35, slug: "info-and-relationships", at: "optional" },
   "1.3.1.d": { title: "Group Related Form Elements", page: 39, slug: "info-and-relationships", at: "optional" },
@@ -54,6 +57,8 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "3.1.2.a": { title: "Language of Parts", page: 120, slug: "language-of-parts", at: "optional" },
   "3.2.1.a": { title: "Context Changes (on Focus)", page: 121, slug: "on-focus", at: "optional" },
   "3.2.2.a": { title: "Context Changes (on Input)", page: 122, slug: "on-input", at: "not applicable (test with the screen reader off)" },
+  "2.4.5.a": { title: "Multiple Ways", page: 106, slug: "multiple-ways", at: "optional" },
+  "3.2.3.a": { title: "Consistent Navigation Patterns", page: 124, slug: "consistent-navigation", at: "optional" },
   "pdf-ua": { title: "Linked PDF documents (PDF/UA)", slug: "info-and-relationships", extra: true, level: "PDF/UA-1, checked by veraPDF" },
   "3.3.8": { title: "Accessible Authentication (Minimum)", slug: "accessible-authentication-minimum", extra: true, level: "AA, added in WCAG 2.2" },
   "1.3.5": { title: "Identify Input Purpose", page: 53, slug: "identify-input-purpose", extra: true, listed: true, level: "AA" },
@@ -67,6 +72,10 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "4.1.3.a": { title: "Status Messages", page: 148, slug: "status-messages", at: "required" },
   // Checkpoints added for the team's KT sessions, with their pages in the axe Auditor Checkpoint Guidelines.
   "1.2.2": { title: "Captions (Prerecorded)", page: 26, slug: "captions-prerecorded", extra: true, listed: true, level: "A" },
+  "1.3.3.a": { title: "Visual Cues", page: 49, slug: "sensory-characteristics", extra: true, listed: true, level: "A" },
+  "1.3.3.b": { title: "Sound Cues", page: 50, slug: "sensory-characteristics", extra: true, listed: true, level: "A" },
+  "1.4.1.a": { title: "Color as Information", page: 54, slug: "use-of-color", extra: true, listed: true, level: "A" },
+  "1.4.11.a": { title: "Non-Text Contrast - Active User Interface Components", page: 70, slug: "non-text-contrast", extra: true, listed: true, level: "AA" },
   "1.4.5": { title: "Images of Text", page: 66, slug: "images-of-text", extra: true, listed: true, level: "AA" },
   "1.4.13": { title: "Content on Hover or Focus", page: 80, slug: "content-on-hover-or-focus", extra: true, listed: true, level: "AA" },
   "2.2.1": { title: "Timing Adjustable", page: 89, slug: "timing-adjustable", extra: true, listed: true, level: "A" },
@@ -75,7 +84,7 @@ export const speechCheckpoints: Record<string, SpeechCheckpoint> = {
   "3.3.2.a": { title: "Visible Labels", page: 128, slug: "labels-or-instructions", extra: true, listed: true, level: "A" },
 };
 
-const axeCheckpoints: Record<string, string[]> = {
+export const axeCheckpoints: Record<string, string[]> = {
   "1.1.1.b": ["image-alt", "svg-img-alt", "role-img-alt", "object-alt"],
   "1.1.1.f": ["input-image-alt"],
   "1.3.1.b": ["td-headers-attr", "th-has-data-cells", "scope-attr-valid", "td-has-header", "table-fake-caption", "empty-table-header"],
@@ -633,6 +642,36 @@ export const speechRules: Record<string, SpeechRule> = {
     fix: ["Drop \"image of\" or \"picture of\": the screen reader already says it is an image.", "If a caption next to the image says the same, use alt=\"\" or describe something the caption does not."],
     verify: ["Read the image with a screen reader. Nothing is said twice."],
   },
+  "sr-captcha": {
+    checkpoint: "1.1.1.g", result: "needs-review", severity: "Serious", help: "A CAPTCHA needs a text that says what it is for, and a way to solve it without sight.",
+    fix: ["Give the CAPTCHA a short text alternative that says what it is for, such as \"Security check: type the words shown\", not the answer.", "Offer another way to pass it, such as an audio CAPTCHA, or a check that needs no picture."],
+    verify: ["Move to the CAPTCHA with a screen reader. Its purpose is announced, and an audio or other option can be reached and used."],
+  },
+  "sr-no-transcript": {
+    checkpoint: "1.2.1.a", result: "needs-review", severity: "Serious", help: "Recorded audio has no transcript.",
+    fix: ["Publish a transcript of the audio and link it next to the player, such as \"Read the transcript\"."],
+    verify: ["Find the transcript next to the player. It gives all the speech and the important sounds."],
+  },
+  "sr-media-unnamed": {
+    checkpoint: "1.1.1.h", result: "needs-review", severity: "Moderate", help: "A video or audio clip has nothing that says what it is about.",
+    fix: ["Put a heading, caption, or sentence next to the player that names the clip, or give the element an aria-label."],
+    verify: ["Before playing it, read the area around the player with a screen reader. The topic of the clip is clear."],
+  },
+  "sr-control-boundary": {
+    checkpoint: "1.4.11.a", result: "needs-review", severity: "Serious", help: "A form field is shown only by a border that is too faint to see.",
+    fix: ["Give the field's border at least 3:1 contrast with the background around it, for example #767676 on white.", "Or give the field a fill that stands out from the page at 3:1."],
+    verify: ["Measure the border colour against the background next to it. The ratio is at least 3:1, or the field has another edge that is."],
+  },
+  "sr-sensory-only": {
+    checkpoint: "1.3.3.a", result: "needs-review", severity: "Serious", help: "Instructions point to a control by its shape, place, or a sound alone.",
+    fix: ["Name the control in the instructions as well, such as \"press the round Start button\" or \"choose Next, on the right\".", "For a sound, also show a message or change on screen."],
+    verify: ["Follow the instructions with a screen reader and with the sound off. Each control or moment they refer to can be found."],
+  },
+  "sr-colour-only": {
+    checkpoint: "1.4.1.a", result: "needs-review", severity: "Serious", help: "Text points to items by their colour alone.",
+    fix: ["Mark the items another way too, such as an asterisk or the word \"required\" in each label, and say so in the instructions.", "For required fields, also set the required attribute so a screen reader announces it."],
+    verify: ["Read the form with a screen reader and in grayscale. Each item the text refers to can be found without seeing colour."],
+  },
   "sr-alt-long": {
     checkpoint: "1.1.1.b", result: "needs-review", severity: "Moderate", help: "The alternative text is very long, so a screen reader reads all of it each time.",
     fix: ["Keep the alternative text to what the image is for, in a short phrase. A logo needs only the name of the site or company.", "Put a long description in the page text, or in a description that aria-describedby points to."],
@@ -662,6 +701,16 @@ export const speechRules: Record<string, SpeechRule> = {
     checkpoint: "3.2.4", result: "needs-review", severity: "Minor", help: "The same link or control has different names on different pages.",
     fix: ["Use one name for a control that does the same thing on every page."],
     verify: ["Compare the control on each page with a screen reader. It is announced the same way."],
+  },
+  "sr-one-way": {
+    checkpoint: "2.4.5.a", result: "needs-review", severity: "Moderate", help: "The menu may be the only way to find a page.",
+    fix: ["Add a second way to reach pages, such as a search field, a site map, or an A to Z index, linked from every page."],
+    verify: ["From any page, find another page both through the menu and another way, such as search or the site map."],
+  },
+  "sr-inconsistent-navigation": {
+    checkpoint: "3.2.3.a", result: "needs-review", severity: "Moderate", help: "Repeated navigation links come in a different order on different pages.",
+    fix: ["Keep the links in the header, menu and footer in the same order on every page. Links can be added or left out, but the ones that repeat keep their order."],
+    verify: ["Open two pages and move through the menu with Tab or the screen reader's links list. The repeated links come in the same order."],
   },
   "sr-captions-incomplete": {
     checkpoint: "1.2.2", result: "needs-review", severity: "Serious", help: "The captions file may be missing, empty, or cover only part of the video.",

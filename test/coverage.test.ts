@@ -57,3 +57,18 @@ test("docs/coverage.md is up to date with the rule tables and the measured agree
   const committed = await readFile(new URL("../docs/coverage.md", import.meta.url), "utf8");
   assert.equal(committed, coverageMarkdown(coverageMap(await loadAgreement())), "Run node src/coverage-map.ts and commit docs/coverage.md");
 });
+
+test("the Deque checkpoint map lists all 80 checkpoints once, every rule exists, and docs/checkpoint-map.md is up to date", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { checkpointMap, checkpointMarkdown } = await import("../src/checkpoint-map.ts");
+  const { speechRules } = await import("../src/speech-rules.ts");
+  const map = checkpointMap();
+  assert.equal(map.length, 80);
+  assert.equal(new Set(map.map(({ id }) => id)).size, 80, "Each checkpoint is listed once");
+  for (const row of map) {
+    for (const rule of [...row.scripted, ...row.ai]) assert.ok(speechRules[rule] || /^[a-z][a-z0-9-]+$/.test(rule), `${row.id} names a rule: ${rule}`);
+    if (row.status === "none") assert.deepEqual([...row.scripted, ...row.ai], [], `${row.id} is not covered, so it lists no rule`);
+    else assert.ok(row.scripted.length + row.ai.length > 0, `${row.id} is covered, so it lists a rule`);
+  }
+  assert.equal(await readFile(new URL("../docs/checkpoint-map.md", import.meta.url), "utf8"), checkpointMarkdown(), "Run node src/checkpoint-map.ts and commit docs/checkpoint-map.md");
+});
