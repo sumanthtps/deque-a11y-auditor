@@ -12,6 +12,8 @@ Checkpoints 3.3.1.b, 3.3.2.a to 3.3.2.c, 3.3.3.a, 3.3.4.a, 1.3.1.d, 3.2.2.a, and
 
 A placeholder as the only label is a common failure, because it disappears when you type.
 
+The auditor treats radio buttons with one name as a set, and also check boxes whose names share a start, such as `major_cs` and `major_eng`, or `topics[]`. A set with no named group is flagged for review (`sr-ungrouped-options`).
+
 ## Required fields
 
 At least one must be true for each required field: the label shows it, instructions at the top say it, or an error names the field that was skipped. An asterisk alone passes at the minimum level. Explain it, and set `required`.

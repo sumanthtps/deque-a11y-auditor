@@ -71,7 +71,17 @@ npm run audit                                                      # the same jo
 npm run audit -- --url https://staging.yoursite.com/ --case cases/your-journey.json   # your own keyboard journey
 ```
 
-[Writing a journey](docs/02-authoring.md) explains the case file. Other commands sign in with `--sign-in`:
+[Writing a journey](docs/02-authoring.md) explains the case file.
+
+An Electron desktop app is tested from its first window, with the same checks and screen readers:
+
+```sh
+npm run auto -- --electron ../your-app   # the app's folder; a packaged app is A11Y_ELECTRON_EXECUTABLE in .env
+```
+
+[Audit an Electron desktop app](docs/14-electron-apps.md) has the settings and limits. Native Mac and Windows apps are not supported yet.
+
+Other commands sign in with `--sign-in`:
 
 ```sh
 npm run sign-in -- --role interviewer                          # saves .auth/interviewer.json, reused while it works
@@ -365,6 +375,7 @@ Open either file in a browser and move with the arrow keys or the Previous and N
 9. [Measure accuracy and use the AI checks](docs/11-accuracy-and-ai.md)
 10. [Use the command line tool, the MCP server, and the GitHub Action](docs/12-cli-mcp-action.md)
 11. [Let an agent run the audit, read results.json, and tell the auditor about your app](docs/13-agent-first.md)
+12. [Audit an Electron desktop app](docs/14-electron-apps.md)
 
 To test a whole site without writing test files, use the [automatic mode](docs/10-automatic-mode.md).
 

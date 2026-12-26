@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:">
+  <title>Practice settings</title>
+  <style>
+    body { font: 15px system-ui, sans-serif; margin: 0; }
+    header { display: flex; gap: 8px; padding: 10px 16px; border-bottom: 1px solid #ccc; }
+    main { padding: 16px; }
+    .toggle { display: inline-block; width: 40px; height: 22px; border-radius: 11px; background: #bbb; vertical-align: middle; }
+    .toggle.on { background: #2a6; }
+    .icon { width: 32px; height: 32px; }
+  </style>
+</head>
+<body>
+  <!-- Planted bugs: an icon button with no name, a switch that does not say whether it is on, a picture
+       with no text, a field with no label, and a heading level that skips. Each is listed in
+       fixtures/electron-practice/expected.json. -->
+  <header>
+    <button class="icon" id="sync"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="black"/></svg></button>
+    <button id="help">Help</button>
+  </header>
+  <main>
+    <h1>Settings</h1>
+    <h3>Notifications</h3>
+    <p><span>Desktop alerts</span> <span class="toggle" id="alerts" role="switch" tabindex="0" aria-label="Desktop alerts"></span></p>
+    <p><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='40'%3E%3Crect width='60' height='40' fill='%23468'/%3E%3C/svg%3E" width="60" height="40"></p>
+    <p><input id="display-name" placeholder="Display name"></p>
+    <p><button id="save">Save</button> <span id="status"></span></p>
+  </main>
+  <script>
+    const alerts = document.getElementById("alerts");
+    const flip = () => alerts.classList.toggle("on");
+    alerts.addEventListener("click", flip);
+    alerts.addEventListener("keydown", (event) => { if (event.key === " " || event.key === "Enter") { event.preventDefault(); flip(); } });
+    document.getElementById("save").addEventListener("click", () => { document.getElementById("status").textContent = "Saved"; });
+  </script>
+</body>
+</html>

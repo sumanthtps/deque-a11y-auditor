@@ -4,6 +4,7 @@ import { acceptCookies, grantPermissions } from "./consent.ts";
 import { advertSelector, waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
 import type { Browser, BrowserContextOptions, ElementHandle, Page } from "playwright";
 import type { PageFinding } from "./discover.ts";
+import { openPage } from "./navigate.ts";
 
 // Records one finding: its rule, the element it is about, and a summary.
 type Report = (rule: string, element: ElementHandle | null, summary: string, options?: Partial<PageFinding>) => Promise<unknown>;
@@ -142,7 +143,10 @@ async function findOverlay() {
     if (!panel) return null;
     const several = panel.querySelectorAll<HTMLElement>("a,button,[role=menuitem],[role=option],[role=menuitemradio]").length > 1;
     if (!dialog && !mask && !called && !several) return null;
-    return { panel, modal: Boolean(dialog || mask || called), certain: Boolean(dialog || mask), hasRole: Boolean(dialog ?? panel.querySelector<HTMLElement>("[role=dialog],[role=alertdialog],dialog")) };
+    // A dialog role alone does not make a dialog modal: one that is not :modal, has no aria-modal and no backdrop
+    // (Able Player's transcript window) leaves the page usable, so focus may leave it. An alert dialog is modal.
+    const modalDialog = dialog && (dialog.matches(":modal,[aria-modal=true],[role=alertdialog]") || mask);
+    return { panel, modal: Boolean(modalDialog || mask || (!dialog && called)), certain: Boolean(dialog || mask), hasRole: Boolean(dialog ?? panel.querySelector<HTMLElement>("[role=dialog],[role=alertdialog],dialog")) };
   };
   const end = performance.now() + 700;
   let found = look();
@@ -527,7 +531,7 @@ export interface PageWatch {
 
 export async function probeInteractions(browser: Browser, { url, ready, submitForms, record, scanOpened = null, storageState, keepCookies = false, denyPermissions = false, watch = null }: ProbeOptions) {
   const context = await browser.newContext({ locale: "en-US", storageState, serviceWorkers: "block", acceptDownloads: false });
-  const stats = { menus: 0, controls: 0, forms: 0, blocked: 0, untried: 0, failed: 0, opened: 0, inner: 0, alike: 0 };
+  const stats = { menus: 0, controls: 0, forms: 0, blocked: 0, untried: 0, failed: 0, opened: 0, inner: 0, alike: 0, typed: 0 };
   let openers: string[][] = [];
   let armed = false;
   let firstVisit = true;
@@ -560,7 +564,7 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
     await watchStatusMessages(page);
     const open = async () => {
       armed = false;
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
+      await openPage(page, url);
       // The choice is remembered, so later visits need only a quick look.
       if (!keepCookies) await acceptCookies(page, firstVisit ? {} : { limit: 0 });
       firstVisit = false;
@@ -601,6 +605,35 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
       await scanOpened(page, name);
       return true;
     };
+    await open();
+    // In an app where typing is the main action, such as a to-do list, the page has little to press until something
+    // is added. One entry is typed into a field that sends nothing to a server (no form with an address or a submit
+    // button, and never a search, sign-in, contact or payment field), and Enter is pressed. Writes stay blocked, as for
+    // every press. What the entry brings (done, edit, delete) is scanned, and later visits see it if the app keeps it.
+    const entry = await page.evaluateHandle(() => {
+      const visible = (element: HTMLElement) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+      const personal = /search|query|\bq\b|e-?mail|user|login|log in|sign in|password|card|phone|\btel\b|zip|post(?:al)? ?code|address|\bname\b|\bcode\b|otp|coupon|promo/i;
+      return [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input:not([type]),input[type=text],textarea")].find((field) => {
+        const form = field.form;
+        const sends = form && ((form.getAttribute("action") ?? "").replace(/^#.*/, "") !== "" || form.querySelector("button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]"));
+        return visible(field) && !field.disabled && !field.readOnly && !field.value && !sends && !field.closest("[role=search],form[role=search]")
+          && !personal.test(`${field.name} ${field.id} ${field.getAttribute("placeholder") ?? ""} ${field.getAttribute("aria-label") ?? ""} ${field.getAttribute("autocomplete") ?? ""}`);
+      }) ?? null;
+    }).then((handle) => handle.asElement() as ElementHandle<HTMLInputElement> | null);
+    if (entry) {
+      const text = "Item added by the accessibility check";
+      await page.evaluate(remember);
+      await entry.focus().catch(() => {});
+      await page.keyboard.type(text);
+      await page.keyboard.press("Enter");
+      await waitForQuietDom(page, { quiet: 300, limit: 2000 });
+      const added = await page.evaluate((words) => [...document.querySelectorAll<HTMLElement>("body *")].some((element) => !window.__visibleBefore.has(element)
+        && element.checkVisibility() && element.innerText?.includes(words)), text);
+      if (added) {
+        stats.typed++;
+        await examine("typing an entry and pressing Enter");
+      }
+    }
     await open();
     const menus = await count(page, "menus");
     const silent = [];
@@ -718,6 +751,11 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
       }
       const overlay = await page.evaluateHandle(findOverlay);
       const state = await overlay.evaluate((found) => found && { modal: found.modal, certain: found.certain, hasRole: found.hasRole, focused: found.focused });
+      // A control with aria-expanded, and no popup type of dialog, opens a disclosure or menu, even when the page
+      // dims behind it (Apple's shopping bag), so the dialog rules do not apply.
+      if (state?.modal && !state.hasRole && await trigger.evaluate((element: HTMLElement) => element.hasAttribute("aria-expanded") && !/^dialog$/i.test(element.getAttribute("aria-haspopup") ?? ""))) {
+        state.modal = false;
+      }
       // Scan before the dialog checks, because those close it again.
       const bare = (text: string) => text.replace(/^"(.*)"$/, "$1");
       const revealed = page.url() === before && await examine(parentName ? `${bare(own)}, inside ${bare(parentName)}` : bare(own));
@@ -730,6 +768,10 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
         const options: Partial<PageFinding> = state.certain ? {} : { result: "needs-review" };
         if (!reported.has(seen)) {
           reported.add(seen);
+          // A link with a real address that opens a dialog in place acts as a button (UW demo: "click here").
+          if (state.modal && page.url() === before && await trigger.evaluate((element: HTMLElement) => element.matches("a[href]") && !/^(?:#|javascript:)/i.test((element.getAttribute("href") ?? "").trim()))) {
+            await report("sr-link-as-button", trigger, `${opener} is a link to another address, but pressing it opens a dialog on this page, so a screen reader announces a link where it acts as a button.`, { result: "needs-review" });
+          }
           if (state.modal && !state.hasRole) await report("sr-dialog-role", panel, `${opener} opens a dialog that is exposed without a dialog role.`, options);
           if (state.modal && !state.focused) await report("sr-dialog-focus", panel, `${opener} opens a dialog, but focus stays outside it.`, options);
         }
@@ -737,7 +779,8 @@ export async function probeInteractions(browser: Browser, { url, ready, submitFo
           dialogs.add(seen);
           if (panel) await checkDialog(page, panel, trigger, opener, report);
         }
-        if (!state.modal && !await trigger.evaluate((element: HTMLElement) => element.hasAttribute("aria-expanded"))) {
+        // A dialog role says what opened, so only a plain panel needs aria-expanded.
+        if (!state.modal && !state.hasRole && !await trigger.evaluate((element: HTMLElement) => element.hasAttribute("aria-expanded"))) {
           await report("sr-opened-silently", trigger, `${opener} opens a panel, but has no aria-expanded.`, await pressedBy(trigger));
         }
       }

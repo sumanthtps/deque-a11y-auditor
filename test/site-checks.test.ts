@@ -53,6 +53,9 @@ test("one title on pages with different headings is reported; the same page twic
     { ...page("a", { title: "Shop" }), url: "https://shop.test/list?page=1" },
     { ...page("b", { title: "Shop" }), url: "https://shop.test/list?page=2", heading: "a" },
   ]), [], "Pages that differ only in the query string are one page");
+  const unheaded = siteFindings([page("home", { title: "Welcome to CityLights!", heading: "" }), page("news", { title: "Welcome to CityLights!", heading: "" })]);
+  assert.deepEqual(unheaded.map(({ rule, pages }) => [rule, pages]), [["sr-repeated-title", ["/home", "/news"]]], "With no headings, nothing tells the pages apart (W3C demo)");
+  assert.match(unheaded[0].summary, /none has a heading/);
 });
 
 test("findings join the run of the page they name, with no screenshot", () => {

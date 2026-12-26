@@ -6,6 +6,7 @@
 //   Escape closes an open dialog or menu; focus is not dropped on the page; focus is never invisible.
 import axe from "axe-core";
 import { acceptCookies } from "./consent.ts";
+import { openPage } from "./navigate.ts";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import type { PageFinding } from "./discover.ts";
 import type { PageWatch } from "./interact.ts";
@@ -146,7 +147,7 @@ export async function explore(browser: Browser, { url, ready, storageState, pres
       }
       return route.fallback();
     });
-    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
+    await openPage(page, url);
     await acceptCookies(page, {}).catch(() => null);
     if (ready) await page.locator(ready).first().waitFor({ state: "visible", timeout: 15000 });
     await page.waitForLoadState("load", { timeout: 10000 }).catch(() => {});
