@@ -1,6 +1,6 @@
 import "./env.ts";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import axe from "axe-core";
 import { chromium, firefox, webkit } from "playwright";
@@ -18,6 +18,7 @@ import { finishClip, finishVideo, startClip, startVideo, videoSettings } from ".
 import { screenshotSetting, takeRunShot } from "./run-media.ts";
 import { evidenceMode, redactEvidence } from "./evidence.ts";
 import { messageOf, readJson, targetUrl, writeJson } from "./files.ts";
+import { writeResults } from "./results.ts";
 import { openPage } from "./navigate.ts";
 import { sessionForRole } from "./sign-in.ts";
 import { keyboardMarkup, keyboardPass, reflowPass, skipLinkCheck, startAtTop } from "./keyboard.ts";
@@ -245,7 +246,7 @@ async function scanOpened(page: Page, run: Run, output: string, state: string) {
 const sites = new WeakMap();
 export const pageSite = (run: Run) => sites.get(run) ?? null;
 
-async function scanPage(page: Page, run: Run, output: string) {
+export async function scanPage(page: Page, run: Run, output: string) {
   // Inspect speech first: axe.run and screenshots can scroll or change the page.
   const speech = await scanSpeech(page);
   if (speech.site) sites.set(run, { ...speech.site, url: page.url() });
@@ -595,6 +596,7 @@ async function main() {
   await writeJson(output, entries.map(({ run }) => run));
   const workbook = await writeViolations(`${prefix}-violations.xlsx`, entries);
   await writeHtmlReport(html, entries, session ? `Accessibility discovery: ${role}` : "Signed-out accessibility discovery", { workbook });
+  await writeResults(`${prefix}.results.json`, entries, { kind: "discover", title: session ? `Accessibility discovery: ${role}` : "Signed-out accessibility discovery", role, files: { report: basename(html), workbook: basename(workbook) } });
   for (const { run } of entries) console.log(`${run.case}: ${run.result}${run.errors.length ? `. ${run.errors.join(" ")}` : ""}`);
   console.log(html);
   process.exitCode = entries.some(({ run }) => run.result === "blocked") ? 2

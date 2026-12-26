@@ -17,6 +17,10 @@ import { sentence, writeComparison } from "./compare.ts";
 import { guidedQuestion, guidedSummary } from "./guided.ts";
 import { checkpointForAxeRule, speechCheckpoints, speechRules } from "./speech-rules.ts";
 import { scriptPath, version } from "./cli.ts";
+import { SessionClient, auditRecipe, readerKinds, sessionTools } from "./agent-tools.ts";
+import { sections, sliceResults } from "./results.ts";
+import { contextFile, contextForAgent, contextLines, loadAppContext } from "./app-context.ts";
+import type { Results, Section } from "./results.ts";
 import type { ChildProcess } from "node:child_process";
 import type { RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { CallToolResult, ServerNotification, ServerRequest } from "@modelcontextprotocol/sdk/types.js";
@@ -284,9 +288,11 @@ async function finished(tool: string, folder: string, report: string, { code, ou
   } catch {
     return failure(`The ${tool} run ended with code ${code} and wrote no report.\n\n${hideSecrets(output).slice(-3000)}`);
   }
+  const results = [report.replace(/\.json$/i, ".results.json"), join(folder, "results.json")].find((file) => existsSync(file));
   return text({
     exitCode: code,
     meaning: code === 0 ? "no failures" : code === 1 ? "failures found" : "the run could not finish; see log",
+    ...(results ? { results, next: "Read the results with get_results, a section at a time." } : {}),
     report: report.replace(/\.json$/i, ".html"),
     evidence: report,
     folder,
@@ -299,7 +305,10 @@ async function finished(tool: string, folder: string, report: string, { code, ou
 export function createServer(options = settings()) {
   const server = new McpServer({ name: "deque-a11y-auditor", version: version() }, {
     instructions: "Accessibility audits for web pages with VoiceOver, NVDA, a virtual screen reader, or browser-only checks. "
-      + "Start with audit_page for a page, run_test_case for an authored journey, then list_findings and explain_rule. "
+      + "Read get_app_context first: the team's description of the app, its pages, flows and what to skip. "
+      + "Each audit writes results.json, the agent-first results; read it with get_results a section at a time. "
+      + "To audit a page yourself, step by step, use the live session tools: start_session, list_controls, press_key, focus_control, activate_control, listen, read_page, scan_page, screenshot, note_finding, end_session (the audit_with_screen_reader prompt has the loop). "
+      + "For a whole run in one call use audit_page for a page, run_test_case for an authored journey, then list_findings and explain_rule. "
       + "compare_runs shows what is new, fixed and still open between two runs. "
       + "For signed-in pages, give role (interviewer or candidate): the server signs in with credentials from its own environment variables; check sign_in_status first. Never ask the user for a password. "
       + "Verdicts come from scripted checks; AI findings are advisory and marked as such. Findings with a guided check need a person's yes or no answer in the HTML report.",
@@ -313,9 +322,15 @@ export function createServer(options = settings()) {
     let count = 0;
     return (seconds: number) => extra!.sendNotification({ method: "notifications/progress", params: { progressToken: token, progress: ++count, message: `${label}: ${seconds} seconds so far` } }).catch(() => {});
   };
-  const runFor = (extra: Extra | undefined, label: string, name: string, args: string[]) => exclusive(() => runScript(name, args, {
-    timeoutMs: options.timeoutMs, cwd: base, signal: extra?.signal, onTick: progress(extra, label),
-  }));
+  // One live agent session at a time. It holds the same lock as the other runs for as long as it is open,
+  // because two screen reader runs at once would mix their speech.
+  const agent = new SessionClient({ cwd: base, idleMs: Number(process.env.A11Y_AGENT_IDLE_MS) || 10 * 60_000 });
+  let release: (() => void) | null = null;
+  agent.onExit = () => { release?.(); release = null; };
+  const holdLock = () => new Promise<void>((acquired) => { exclusive(() => new Promise<void>((done) => { release = done; acquired(); })); });
+  const runFor = (extra: Extra | undefined, label: string, name: string, args: string[]): Promise<RunResult> => (agent.open
+    ? Promise.resolve({ code: 2, output: "A live agent session is open. End it with end_session before starting another run." })
+    : exclusive(() => runScript(name, args, { timeoutMs: options.timeoutMs, cwd: base, signal: extra?.signal, onTick: progress(extra, label) })));
 
   // Sign-in inputs shared by the tools that open a page. No input takes a credential.
   const roleInput = z.enum(["interviewer", "candidate"]).optional().describe("Sign in first as this role, with the credentials in the server's environment variables (see sign_in_status). For candidate, the page is the interview link.");
@@ -523,6 +538,109 @@ export function createServer(options = settings()) {
       return failure(`The self-test ended with code ${code}.\n\n${output.slice(-3000)}`);
     }
   });
+
+  const contextLinesFor = (url: string) => {
+    try { return contextLines(url, loadAppContext({ cwd: base, fresh: true })); } catch (error) { return [`The app context file could not be read: ${messageOf(error)}`]; }
+  };
+
+  // The live session tools, for an agent that runs the audit itself.
+  const maxSteps = Number(process.env.A11Y_AGENT_MAX_STEPS) || 300;
+  // One loop registers every session tool, so each handler takes the input as a plain record.
+  const register = server.registerTool.bind(server) as unknown as (name: string, config: { title: string; description: string; inputSchema: Record<string, z.ZodType>; annotations: Record<string, boolean> },
+    handler: (input: Record<string, unknown>) => Promise<CallToolResult>) => void;
+  for (const [name, tool] of Object.entries(sessionTools)) {
+    register(name, {
+      title: tool.title, description: tool.description, inputSchema: tool.input,
+      annotations: name === "listen" || name === "list_controls" || name === "list_links" || name === "screenshot" ? { readOnlyHint: true } : runTool,
+    }, async (input: Record<string, unknown>) => {
+      try {
+        if (name === "start_session") {
+          const { url, reader, role, ready, masked_evidence: masked } = input as { url: string; reader: typeof readerKinds[number]; role?: string; ready?: string; masked_evidence?: boolean };
+          const address = checkUrl(url, options);
+          if (["voiceover", "nvda"].includes(reader) && !(readersHere[process.platform] ?? []).includes(reader)) {
+            throw new Error(`${reader === "voiceover" ? "VoiceOver needs macOS" : "NVDA needs Windows"}. On this computer use virtual or browser-only${readersHere[process.platform] ? `, or ${readersHere[process.platform]![0]}` : ""}.`);
+          }
+          if (role) {
+            const missing = missingFor(role);
+            if (missing.length) throw new Error(`Signing in as the ${role} needs ${missing.join(" and ")} in the environment the MCP server starts with. Set them in the assistant's MCP settings for this server, not in a tool call.`);
+          }
+          if (agent.open) throw new Error("A session is already open. End it with end_session first.");
+          await holdLock();
+          const folder = runFolder(options.root, "agent-session");
+          try {
+            const started = await agent.send("start", { url: address.href, reader, folder, role: role ?? null, ready: ready ?? null, maskedEvidence: Boolean(masked), maxSteps });
+            return text({ folder, ...started as object, next: "Call list_controls, then press_key Tab to start listening." });
+          } catch (error) {
+            agent.kill();
+            throw error;
+          }
+        }
+        const args = "args" in tool && tool.args ? tool.args(input) : input;
+        const value = await agent.send(tool.command, args);
+        if (name === "screenshot") {
+          const { file, base64, note } = value as { file: string | null; base64?: string; note?: string };
+          return { content: [{ type: "text" as const, text: hideSecrets(JSON.stringify({ file, ...(note ? { note } : {}) })) }, ...(base64 ? [{ type: "image" as const, data: base64, mimeType: "image/png" }] : [])] };
+        }
+        if (name === "end_session") return text({ ...value as object, next: "Read the results with get_results: section summary, then issues, components and needsPerson." });
+        return text(value);
+      } catch (error) {
+        return failure(messageOf(error));
+      }
+    });
+  }
+
+  server.registerTool("get_results", {
+    title: "Read results.json",
+    description: `Read a run's results.json, the agent-first results every run writes, one section at a time: ${sections.join(", ")}. Lists are paged (offset, limit) and can be filtered by result, page or issue id. Give the results.json path or the run folder a tool returned.`,
+    inputSchema: {
+      results: z.string().describe("Path to results.json, or the run folder."),
+      section: z.enum(sections).optional().describe("Default summary."),
+      offset: z.number().int().min(0).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+      result: z.enum(["fail", "needs-review", "advisory", "waived"]).optional().describe("Only issues or places with this result."),
+      page: z.string().max(300).optional(),
+      issue: z.string().max(80).optional().describe("Only this issue id (for issues and needsPerson)."),
+    },
+    annotations: { readOnlyHint: true },
+  }, async ({ results, section, offset, limit, result, page, issue }) => {
+    try {
+      let file = insideFolder(results, folders, base);
+      if (!/\.json$/i.test(file)) {
+        const names = await readdir(file).catch(() => [] as string[]);
+        const name = names.includes("results.json") ? "results.json" : names.find((entry) => entry.endsWith(".results.json"));
+        if (!name) throw new Error(`No results.json in ${results}.`);
+        file = insideFolder(join(file, name), folders, base);
+      }
+      const json = await readReport(file) as unknown as Results;
+      if ((json as { format?: string }).format !== "deque-a11y-auditor/results") throw new Error("That file is not a results.json. Give the results path a run returned.");
+      return text(sliceResults(json, { section: section as Section | undefined, offset, limit, result, page, issue }));
+    } catch (error) {
+      return failure(messageOf(error));
+    }
+  });
+
+  server.registerTool("get_app_context", {
+    title: "Read the app context",
+    description: "What the team wrote about the app under test, in a11y-context.json (or the file A11Y_CONTEXT names): what the app and each page are for, the roles, the flows that matter, words the app uses, and the pages and controls never to open or press. Give url to get the part for one page. Read it before you plan an audit.",
+    inputSchema: { url: z.string().max(2000).optional().describe("A page address or path, to get that page's entry and the flows that start there.") },
+    annotations: { readOnlyHint: true },
+  }, async ({ url }) => {
+    try {
+      const context = loadAppContext({ cwd: base, fresh: true });
+      if (!context) return text({ file: contextFile(process.env, base), found: false, note: "There is no app context file. Copy a11y-context.example.json to a11y-context.json and fill it in." });
+      return text({ file: contextFile(process.env, base), found: true, ...(url ? contextForAgent(url, context) : context) });
+    } catch (error) {
+      return failure(messageOf(error));
+    }
+  });
+
+  server.registerPrompt("audit_with_screen_reader", {
+    title: "Audit a page with a screen reader, step by step",
+    description: "The loop for running an audit yourself with the live session tools: listen at every Tab stop, press each kind of control, check what opens, and save the results.",
+    argsSchema: { url: z.string().describe("The page to audit."), reader: z.string().optional().describe("voiceover, nvda, virtual or browser-only. Default: the reader of this computer, or virtual.") },
+  }, ({ url, reader }) => ({
+    messages: [{ role: "user", content: { type: "text", text: auditRecipe({ url, reader: reader || (readersHere[process.platform]?.[0] ?? "virtual"), context: contextLinesFor(url) }) } }],
+  }));
 
   return server;
 }

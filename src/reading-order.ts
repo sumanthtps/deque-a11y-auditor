@@ -20,6 +20,8 @@ import { screenshotSetting } from "./run-media.ts";
 import { finishClip, startClip, videoSettings } from "./video.ts";
 import type { VideoRecorder, VideoSettings } from "./video.ts";
 import { writeHtmlReport } from "./reporting.ts";
+import { writeResults } from "./results.ts";
+import { neverPress } from "./app-context.ts";
 import { createReader, maximalPhrases, readerSetup } from "./screen-readers.ts";
 import { listenToApp, repeatMode, tabFindings, tabWalk } from "./heard-tab.ts";
 import { confirmFinding, pressAndListen, stateControls, stateFindings, unsafeSource } from "./heard-press.ts";
@@ -76,7 +78,7 @@ const frontApps = new WeakMap<Page, RegExp>();
 
 // VoiceOver follows the app in front. Text from any other app is private and never belongs in a report.
 function inBrowser(item: CursorItem, page: Page) {
-  if (item.app && !(frontApps.get(page) ?? /chrom/i).test(item.app)) throw new Error("Another app came to the front, so the read-through stopped and nothing it read was saved. Keep the window being read in front while VoiceOver speaks.");
+  if (item.app && !(frontApps.get(page) ?? /chrom|webkit|playwright|safari/i).test(item.app)) throw new Error("Another app came to the front, so the read-through stopped and nothing it read was saved. Keep the window being read in front while VoiceOver speaks.");
   return item;
 }
 
@@ -523,7 +525,7 @@ export async function readThrough({ url, target, source, limit = 200, session, r
     if (presses.length || stateLimit > 0) {
       await open();
       await page.evaluate(axe.source);
-      const toggles: PressTarget[] = stateLimit > 0 ? await page.evaluate(stateControls, { limit: stateLimit, unsafeSource }).catch(() => []) : [];
+      const toggles: PressTarget[] = stateLimit > 0 ? await page.evaluate(stateControls, { limit: stateLimit, unsafeSource: neverPress(unsafeSource) }).catch(() => []) : [];
       const wanted = new Set(presses.map(({ pressedTarget }) => pressedTarget));
       const targets: PressTarget[] = [
         ...presses.map((item) => ({ selector: item.pressedTarget, label: item.label ?? `"${item.pressedTarget}"`, message: item.messageText ?? null, rule: item.rule, ref: item.ref })),
@@ -635,6 +637,7 @@ async function main() {
   const entries = [{ run: saved, source }];
   const workbook = await writeViolations(`${prefix}-violations.xlsx`, entries);
   await writeHtmlReport(`${prefix}.html`, entries, `${readerLabel()} reading order`, { workbook });
+  await writeResults(`${prefix}.results.json`, entries, { kind: "reading-order", title: `${readerLabel()} reading order`, role: values.role ?? null, files: { report: basename(`${prefix}.html`), workbook: basename(workbook) } });
   console.log(`${saved.result}. ${saved.errors.join(" ") || saved.coverage}`);
   console.log(`${dirname(source)}/${prefix.split("/").at(-1)}.html`);
   process.exitCode = saved.result === "blocked" ? 2 : 0;

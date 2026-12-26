@@ -8,7 +8,7 @@ The auditor has three front doors. All three run the same scripts, so a result i
 | MCP server | AI assistants such as Claude Code, Claude Desktop, Cursor, and Codex | `npx deque-a11y-auditor mcp` |
 | GitHub Action | CI in any repository, on Linux, macOS (VoiceOver), and Windows (NVDA) | `uses: sumanthtps/deque-a11y-auditor@main` |
 
-Verdicts always come from the scripted checks. An assistant using the MCP server only starts runs and reads the results; it does not decide pass or fail.
+Verdicts always come from the scripted checks. An assistant using the MCP server starts runs, or drives a live session step by step, and reads the results; it does not decide pass or fail. Its own notes are saved as advisory or needs review.
 
 ## Command line tool
 
@@ -30,6 +30,7 @@ From a clone, after `npm ci` and `npx playwright install chromium`, use `node sr
 | `suite` | Run every case in a suite file and merge the reports |
 | `auto` | Crawl a site, press each page's controls, let VoiceOver or NVDA read the pages, and list each issue once ([automatic mode](10-automatic-mode.md)) |
 | `reading-order` | Read a page start to end with VoiceOver or NVDA |
+| `agent` | The AI explorer: a model chooses what to open, type and press on each page and which pages to visit, with the screen reader on, and it saves the report, `results.json` and `explorer.json` ([agent-first guide](13-agent-first.md)) |
 | `selftest` | Scan the practice site, where every page has a planted bug |
 | `compare` | Compare two runs: findings that are new, fixed, and still open ([reports guide](05-reports-and-exports.md#compare-two-runs)) |
 | `report`, `plan`, `auth`, `sign-in`, `aria-at`, `ai-review`, `vision` | As in the other guides |
@@ -48,7 +49,7 @@ Publishing needs an npm account, so it is a step for the repository owner:
 
 ## MCP server
 
-The server talks over standard input and output. It offers nine tools:
+The server talks over standard input and output. It offers 25 tools and a prompt, and each audit it runs writes a `results.json`. The tools that run a whole audit in one call:
 
 | Tool | What it does |
 | --- | --- |
@@ -61,8 +62,12 @@ The server talks over standard input and output. It offers nine tools:
 | `explain_rule` | Explain a rule id: the Deque checkpoint, how to fix it, and how to check the fix by hand |
 | `list_runs` | List the runs the server saved |
 | `selftest` | Run the practice site and report how many planted bugs were caught |
+| `get_results` | Read a run's `results.json` a section at a time: summary, issues, components (what the reader said at each control), reading order, steps, what needs a person |
+| `get_app_context` | Read the app context file: what the app and each page are for, the flows, and what never to open or press |
 
-`audit_page`, `run_test_case`, and `reading_order` return the same summary: the exit code, the report and evidence paths, counts by result, the checkpoints that did not pass, up to 15 top findings, `guidedChecks` (how many findings have a guided check, how many are answered, and how many answers found a problem; see the [reports guide](05-reports-and-exports.md#guided-checks)), and the end of the run's output. These three tools are marked as not read-only, because with `role` they sign in and submit a form.
+The tools that let the assistant run the audit itself, one step at a time, with the browser and the screen reader kept open between steps: `start_session`, `list_controls`, `press_key`, `focus_control`, `activate_control`, `type_text`, `listen`, `read_page`, `scan_page`, `screenshot`, `note_finding`, `list_links`, `reset_page` and `end_session`. The prompt `audit_with_screen_reader` holds the loop. They are described, with their limits, in the [agent-first guide](13-agent-first.md).
+
+`audit_page`, `run_test_case`, and `reading_order` return the same summary: the exit code, the report and evidence paths, the `results` path for `get_results`, counts by result, the checkpoints that did not pass, up to 15 top findings, `guidedChecks` (how many findings have a guided check, how many are answered, and how many answers found a problem; see the [reports guide](05-reports-and-exports.md#guided-checks)), and the end of the run's output. These three tools are marked as not read-only, because with `role` they sign in and submit a form.
 
 ### Compare two runs from an assistant
 

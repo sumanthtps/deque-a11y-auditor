@@ -473,7 +473,7 @@ npm run sign-in -- --role candidate \
     <div class="grid3">
       <div class="card c3"><h3>Command line</h3><p>15 commands plus <code>doctor</code>. Exit 0 pass, 1 findings, 2 could not finish.</p><pre>npx --yes github:sumanthtps/deque-a11y-auditor \
   discover --url https://example.com</pre></div>
-      <div class="card c3"><h3>MCP server</h3><p>9 tools, among them <code>audit_page</code>, <code>run_test_case</code>, <code>compare_runs</code> and <code>sign_in_status</code>. Signs in from environment variables only. Private addresses refused.</p><pre>claude mcp add a11y-auditor -- \
+      <div class="card c3"><h3>MCP server</h3><p>25 tools, among them <code>audit_page</code>, <code>run_test_case</code>, <code>get_results</code> and a live session an agent drives step by step. Signs in from environment variables only. Private addresses refused.</p><pre>claude mcp add a11y-auditor -- \
   npx --yes github:sumanthtps/deque-a11y-auditor mcp</pre></div>
       <div class="card c3"><h3>GitHub Action</h3><p>Browser-only or virtual on any runner, VoiceOver on macOS, NVDA on Windows. Uploads the report.</p><pre>- uses: sumanthtps/deque-a11y-auditor@main
   with:
@@ -496,6 +496,33 @@ npm run sign-in -- --role candidate \
       <div class="card c3"><h3>Sign-in through MCP</h3><p><code>audit_page</code>, <code>run_test_case</code> and <code>reading_order</code> take a role, interviewer or candidate. Credentials come only from the server's environment; <code>sign_in_status</code> shows names, never values.</p></div>
     </div>
     <p class="small">Added in pull request #14 and tested in CI on Linux, macOS and Windows against the practice pages. Sign-in has not run on the real HackerRank pages yet, because that needs a test account.</p>
+  </div>
+</section>
+
+<section class="slide" aria-labelledby="h12c">
+  <div class="band b3"><b>Stage 3</b> Agent first, December 26</div>
+  <div class="body">
+    <h2 id="h12c">An agent runs the audit, and the results are built for agents</h2>
+    <div class="grid3">
+      <div class="card c3"><h3>An agent drives the screen reader</h3><p>A live session keeps the browser and VoiceOver, NVDA or the virtual reader open. The agent presses keys, focuses and presses controls, listens, reads the page, scans what opened and notes what it noticed, over MCP or with <code>npm run agent</code>.</p><pre>npm run agent -- /work/interviews</pre></div>
+      <div class="card c3"><h3>results.json for every audit</h3><p>Each issue once, what the reader said at every control, the reading order, each step with its screenshot, and what only a person can decide. A published schema, and <code>get_results</code> reads it a section at a time.</p></div>
+      <div class="card c3"><h3>Tell it about your app</h3><p><code>a11y-context.json</code>: what each page is for, the tasks and flows that matter, and the pages and controls never to open or press. The agent plans from it, auto skips what it names.</p></div>
+    </div>
+    <p class="small">Scripted checks still decide every verdict; the agent's own notes are needs review or advisory. Controls like Delete or Submit are refused, and requests that change data are blocked. In CI the agent heard NVDA at 18 controls on the practice page and caught a role said twice, a missing visible label, a missing pressed state and a file name read as a name. Pull request #26.</p>
+  </div>
+</section>
+
+<section class="slide" aria-labelledby="h12d">
+  <div class="band b3"><b>Stage 3</b> AI explorer, December 26</div>
+  <div class="body">
+    <h2 id="h12d">The AI explorer is the main way the auditor explores</h2>
+    <div class="grid3">
+      <div class="card c3"><h3>A model chooses</h3><p>On each page it picks the menus, dialogs, tabs, fields and widgets worth opening, the words to type into search, and the pages to visit next. The screen reader listens at every step, and the scripted checks decide every verdict.</p><pre>npm start
+npm run agent -- /page</pre></div>
+      <div class="card c3"><h3>It keeps going</h3><p>One session per page with its own time limit and saved evidence. A page that crashes is opened again; what a press opens is explored and closed; a control tried once is not pressed again on the next page.</p></div>
+      <div class="card c3"><h3>Scripted picks as the second way</h3><p>They press one of each kind of control the model left, and take over when the model does not answer. With no model, the scripted automatic mode runs as before, unchanged.</p></div>
+    </div>
+    <p class="small">Any model the AI checks use: Claude Code, Codex or Gemini CLI if installed, or Ollama for free. Delete, Submit and Pay are never pressed, passwords and personal fields are never typed into, and nothing is sent. Pull request #26.</p>
   </div>
 </section>
 

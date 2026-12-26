@@ -7,11 +7,14 @@
 //   3. A signed-in run on a site not named as a test site asks before it names it (pressing controls changes data).
 //   4. The screen reader: VoiceOver's AppleScript setting on a Mac, NVDA on Windows. Without it, the run can go on
 //      without a screen reader after a yes.
-//   5. What happens next, then `auto`, then the report opens.
+//   5. Who explores: the AI explorer (npm run agent) when an AI model is found, which is the main way; otherwise,
+//      or with A11Y_EXPLORER=scripted, the scripted automatic mode (npm run auto), unchanged. If the AI explorer
+//      cannot finish, the scripted automatic mode runs instead.
+//   6. What happens next, then the run, then the report opens.
 //
 // With no terminal to ask in (CI, a pipe), nothing is asked: it says what is missing and stops.
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
@@ -61,6 +64,22 @@ export function plan(env: NodeJS.ProcessEnv, { reader }: { reader: string | null
       : "No screen reader this time: the speech checks come from the page's code only.",
     `${(env.A11Y_VIDEO ?? "all").trim().toLowerCase() === "off" ? "No video (A11Y_VIDEO=off)" : "Record a video of the whole run"} and ${(env.A11Y_SCREENSHOTS ?? "on").trim().toLowerCase() === "off" ? "no screenshots of the run (A11Y_SCREENSHOTS=off)" : "take screenshots of each page and of what each press opens"}.`,
     `Write the report to ${output}/index.html and open it.`,
+  ];
+  return steps.map((step, index) => `  ${index + 1}. ${step}`);
+}
+
+// What the AI explorer will do, in order, for the same settings.
+export function aiPlan(env: NodeJS.ProcessEnv, { reader, model }: { reader: string | null; model: string }) {
+  const role = env.A11Y_ROLE?.trim() || (env.HR_INTERVIEWER_EMAIL && env.HR_INTERVIEWER_PASSWORD ? "interviewer" : "signed-out");
+  const start = env.A11Y_PAGE?.trim() || "/";
+  const pages = env.A11Y_AGENT_PAGES?.trim() || "5";
+  const output = env.A11Y_OUTPUT?.trim() || "results/auto";
+  const steps = [
+    role === "signed-out" ? "Open the site signed out (no test account in .env)." : `Sign in as the ${role} with the account in .env.`,
+    `Start at ${start} on ${env.BASE_URL ?? "the site"}. The AI explorer (${model}) chooses what to try on each page and which pages to visit, up to ${pages} ${pages === "1" ? "page" : "pages"} (A11Y_AGENT_PAGES), ${env.A11Y_PAGE_MINUTES?.trim() || "10"} minutes a page.`,
+    "It opens menus, dialogs, tabs and widgets, types sample words into search and other plain fields, and the scripted picks press one of each kind of control it leaves. Delete, Send, Sign out and Pay are never pressed, nothing is sent, and passwords and personal fields are never typed into.",
+    reader ? `${reader} listens at every step and reads each page in reading order. Leave the keyboard and mouse alone until it says it is done.` : "No screen reader this time: the speech checks come from the page's code only.",
+    `Write the report to ${output}/index.html and open it. If the AI explorer cannot finish, the scripted automatic mode runs instead (A11Y_EXPLORER=scripted uses it from the start).`,
   ];
   return steps.map((step, index) => `  ${index + 1}. ${step}`);
 }
@@ -171,19 +190,58 @@ async function main() {
     }
   } else console.log("No screen reader on this computer (VoiceOver needs a Mac, NVDA needs Windows), so the speech checks come from the page's code.");
 
-  // 5. What happens next, then the run.
+  // 5. Who explores: the AI explorer when a model is found, otherwise the scripted automatic mode.
+  let model: string | null = null;
+  if ((process.env.A11Y_EXPLORER ?? "ai").trim().toLowerCase() !== "scripted") {
+    const { resolveAi } = await import("./ai-models.ts");
+    const choice = await resolveAi(process.env, { autoByDefault: true });
+    if (choice.model) model = choice.label;
+    else console.log(`\nNo AI model was found for the AI explorer, so the scripted automatic mode runs. ${choice.reason}`);
+  }
+  // With VoiceOver, the AI explorer's live session uses Playwright's WebKit, which VoiceOver reads with Option-Tab.
+  if (model && reader === "VoiceOver") {
+    const { webkit } = await import("playwright");
+    if (!existsSync(webkit.executablePath())) {
+      console.log("\nThe AI explorer listens with VoiceOver in Playwright's WebKit, which is not installed.");
+      const install = interactive && yes(await ask("Install it now with: npx playwright install webkit? [Y/n] ", "y"))
+        && spawnSync(process.platform === "win32" ? "npx.cmd" : "npx", ["playwright", "install", "webkit"], { stdio: "inherit", cwd: repo, shell: process.platform === "win32" }).status === 0;
+      if (!install) {
+        console.log("Then the scripted automatic mode runs this time. Install WebKit with npx playwright install webkit to use the AI explorer.");
+        model = null;
+      }
+    }
+  }
+
+  // 6. What happens next, then the run.
   console.log("\nWhat happens next:");
-  for (const line of plan(process.env, { reader })) console.log(line);
+  for (const line of model ? aiPlan(process.env, { reader, model }) : plan(process.env, { reader })) console.log(line);
   console.log("");
   const output = process.env.A11Y_OUTPUT?.trim() || "results/auto";
   const childEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !fromFileOnly.has(key) || key in overrides));
-  const run = spawn(process.execPath, [scriptPath("auto"), ...process.argv.slice(2)], { stdio: "inherit", env: { ...childEnv, ...overrides } });
-  const forward = (signal: NodeJS.Signals) => run.kill(signal);
-  process.on("SIGINT", forward);
-  const [code] = await new Promise<[number | null]>((done) => run.on("exit", (exit) => done([exit])));
-  process.off("SIGINT", forward);
+  const runScript = async (args: string[]) => {
+    const run = spawn(process.execPath, args, { stdio: "inherit", env: { ...childEnv, ...overrides } });
+    const forward = (signal: NodeJS.Signals) => run.kill(signal);
+    process.on("SIGINT", forward);
+    const [exit] = await new Promise<[number | null]>((done) => run.on("exit", (value) => done([value])));
+    process.off("SIGINT", forward);
+    return exit;
+  };
   const report = resolve(output, "index.html");
-  if (existsSync(report) && code !== 2) {
+  // A report from an earlier run does not count as this run's.
+  const began = Date.now();
+  const fresh = () => existsSync(report) && statSync(report).mtimeMs >= began - 1000;
+  let code: number | null = null;
+  if (model) {
+    const role = process.env.A11Y_ROLE?.trim() || (process.env.HR_INTERVIEWER_EMAIL && process.env.HR_INTERVIEWER_PASSWORD ? "interviewer" : "");
+    const kind = !reader ? "browser-only" : reader === "VoiceOver" ? "voiceover" : "nvda";
+    code = await runScript([scriptPath("agent"), "--output", output, "--reader", kind, ...(role ? ["--role", role] : [])]);
+    if (code === 2 || !fresh()) {
+      console.log("\nThe AI explorer could not finish, so the scripted automatic mode runs now.");
+      code = null;
+    }
+  }
+  code ??= await runScript([scriptPath("auto"), ...process.argv.slice(2)]);
+  if (fresh() && code !== 2) {
     console.log(`\nDone. The report is ${report}${code === 1 ? ": it lists the issues found, worst first" : ""}.`);
     if (interactive && (process.env.A11Y_OPEN_REPORT ?? "on").trim().toLowerCase() !== "off") openReport(report);
   } else console.log("\nThe run could not finish. The message above says why; npm run cli -- doctor checks the setup.");

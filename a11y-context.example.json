@@ -1,0 +1,43 @@
+{
+  "$schema": "./docs/app-context.schema.json",
+  "app": "HackerRank for Work",
+  "about": "Interviewers create and run live coding interviews; candidates join from an interview link and solve problems in a shared code editor.",
+  "users": "Interviewers on the dashboard every day, and candidates who may use a screen reader during a timed interview.",
+  "roles": {
+    "interviewer": "Signs in, creates interviews, copies invite links and starts interviews.",
+    "candidate": "Opens the interview link, enters name and email, and joins the interview room."
+  },
+  "pages": [
+    {
+      "path": "/work/interviews",
+      "name": "Interviews list",
+      "purpose": "Lists every interview with its candidate, date and status, with a menu of actions on each row.",
+      "role": "interviewer",
+      "tasks": ["open the actions menu on a row", "copy an interview link", "create an interview"],
+      "expect": ["each row's menu button says which candidate it is for", "Copy link announces that the link was copied"]
+    },
+    {
+      "path": "/work/dashboard",
+      "name": "Dashboard",
+      "purpose": "The interviewer's start page, with the next interviews and a Start interview button.",
+      "role": "interviewer",
+      "tasks": ["find the next interview", "start an interview"]
+    },
+    {
+      "path": "/interview/*",
+      "name": "Candidate join page",
+      "purpose": "Where a candidate enters name and email to join, then waits in the interview room.",
+      "role": "candidate",
+      "expect": ["field errors are read when the form is sent empty", "Raise hand says pressed or not pressed"]
+    }
+  ],
+  "flows": [
+    { "name": "Copy an invite link", "role": "interviewer", "start": "/work/interviews", "steps": ["Tab to a row's actions menu", "open it", "choose Copy link", "hear the confirmation"] }
+  ],
+  "skip": {
+    "pages": ["/work/settings/billing*", "/work/logout"],
+    "controls": ["End interview", "Delete interview", "Archive"]
+  },
+  "terms": { "Pad": "the shared code editor in an interview" },
+  "notes": ["The interviews list loads its rows after the page, so wait for the table before judging it empty."]
+}

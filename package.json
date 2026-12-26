@@ -28,8 +28,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "prepare": "npm run build",
-    "verify:browser": "node test/verify-fixture.ts --browser-only && node test/verify-discovery.ts && node test/verify-report.ts && node test/verify-suite.ts && node test/verify-speech.ts && node test/verify-interact.ts && node test/verify-keyboard.ts && node test/verify-auto.ts && node test/verify-consent.ts && node test/verify-reading-order.ts && node test/verify-heard.ts && node test/verify-accuracy.ts && node test/verify-sequence.ts && node test/verify-video.ts && node test/verify-compare.ts && node test/verify-report-a11y.ts && node test/verify-roles.ts && node test/verify-roles.ts --virtual && node test/verify-electron.ts",
-    "verify:native": "node test/verify-fixture.ts && node test/verify-reading-order.ts --native && node test/verify-heard.ts --native && node test/verify-video.ts --native && node test/verify-roles.ts --native && node test/verify-electron.ts --native",
+    "verify:browser": "node test/verify-fixture.ts --browser-only && node test/verify-discovery.ts && node test/verify-report.ts && node test/verify-suite.ts && node test/verify-speech.ts && node test/verify-interact.ts && node test/verify-keyboard.ts && node test/verify-auto.ts && node test/verify-consent.ts && node test/verify-reading-order.ts && node test/verify-heard.ts && node test/verify-accuracy.ts && node test/verify-sequence.ts && node test/verify-video.ts && node test/verify-compare.ts && node test/verify-report-a11y.ts && node test/verify-roles.ts && node test/verify-roles.ts --virtual && node test/verify-electron.ts && node test/verify-agent.ts",
+    "verify:native": "node test/verify-fixture.ts && node test/verify-reading-order.ts --native && node test/verify-heard.ts --native && node test/verify-video.ts --native && node test/verify-roles.ts --native && node test/verify-electron.ts --native && node test/verify-agent.ts --native",
     "plan": "node src/plan.ts",
     "suite": "node src/suite.ts",
     "report": "node src/report.ts",
@@ -37,6 +37,7 @@
     "auth": "node src/auth.ts",
     "sign-in": "node src/sign-in.ts",
     "auto": "node src/auto.ts",
+    "agent": "node src/agent.ts",
     "discover": "node src/discover.ts",
     "reading-order": "node src/reading-order.ts",
     "aria-at": "node src/aria-at.ts",
@@ -44,6 +45,7 @@
     "vision": "node src/vision.ts",
     "selftest": "node src/selftest.ts",
     "mcp": "node src/mcp-server.ts",
+    "results-schema": "node src/results-schema.ts",
     "cli": "node src/cli.ts"
   },
   "dependencies": {

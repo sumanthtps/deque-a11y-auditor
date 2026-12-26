@@ -1,0 +1,194 @@
+{
+  "$id": "https://github.com/sumanthtps/deque-a11y-auditor/blob/main/docs/app-context.schema.json",
+  "title": "deque-a11y-auditor app context",
+  "description": "What the team tells the auditor about the app under test. Saved as a11y-context.json.",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "app": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "The app's name."
+    },
+    "about": {
+      "description": "What the app does, in a sentence or two.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "users": {
+      "description": "Who uses it, including how screen reader users rely on it.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "roles": {
+      "description": "Each role and what it does in the app, such as interviewer and candidate.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    },
+    "pages": {
+      "maxItems": 200,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "The page's path, with * for any part: /work/interviews/*. The first entry that matches is used."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "What the page is for."
+          },
+          "tasks": {
+            "description": "What a user must be able to do here, such as \"filter interviews by status\".",
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          },
+          "expect": {
+            "description": "What a screen reader user must hear or reach, such as \"the score is read after the candidate name\".",
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "path",
+          "purpose"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "flows": {
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "start": {
+            "description": "The path the flow starts on.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "steps": {
+            "minItems": 1,
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
+          }
+        },
+        "required": [
+          "name",
+          "steps"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "skip": {
+      "type": "object",
+      "properties": {
+        "pages": {
+          "description": "Paths never opened, with * for any part, such as /work/settings/billing*.",
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "controls": {
+          "description": "Words in a control's name that mean it is never pressed, such as \"End interview\".",
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "terms": {
+      "description": "The app's own words and what they mean, such as Pad: the shared code editor.",
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 60
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      }
+    },
+    "notes": {
+      "description": "Anything else the auditor and the agent should know.",
+      "maxItems": 30,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    }
+  },
+  "required": [
+    "app"
+  ],
+  "additionalProperties": false
+}

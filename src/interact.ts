@@ -1,4 +1,5 @@
 import axe from "axe-core";
+import { neverPress } from "./app-context.ts";
 import { acceptCookies, grantPermissions } from "./consent.ts";
 import { advertSelector, waitForQuietDom, watchStatusMessages } from "./speech-scan.ts";
 import type { Browser, BrowserContextOptions, ElementHandle, Page } from "playwright";
@@ -9,7 +10,7 @@ import { openPage } from "./navigate.ts";
 type Report = (rule: string, element: ElementHandle | null, summary: string, options?: Partial<PageFinding>) => Promise<unknown>;
 
 // Controls whose names suggest a lasting effect or consent are never activated.
-const unsafeName = "\\b(?:delete|remove|discard|clear|reset|end|leave|quit|exit|finish|submit|send|post|publish|share|save|sign|log ?(?:in|out)|pay|buy|purchase|order|book|checkout|confirm|accept|agree|allow|ok|okay|approve|reject|decline|invite|call|start|join|record|subscribe|unsubscribe|continue|next|download|upload|run)\\b";
+export const unsafeName = "\\b(?:delete|remove|discard|clear|reset|end|leave|quit|exit|finish|submit|send|post|publish|share|save|sign|log ?(?:in|out)|pay|buy|purchase|order|book|checkout|confirm|accept|agree|allow|ok|okay|approve|reject|decline|invite|call|start|join|record|subscribe|unsubscribe|continue|next|download|upload|run)\\b";
 const triggerLimit = 60;
 // Controls inside what a press opened (a row's menu, a dialog) are pressed too, up to these limits.
 const innerLimit = 8;
@@ -108,11 +109,11 @@ function candidates({ kind, unsafe, wide, within = false, raw = false }: Candida
 // Tabs and sections are pressed only when what they reveal is scanned.
 const pick = async (page: Page, kind: string, index: number, wide = false, within = false) => {
   const handle = await page.evaluateHandle(([source, options, at]: [string, CandidateOptions, number]) =>
-    (new Function(`return (${source})`)() as typeof candidates)(options)[at] ?? null, [candidates.toString(), { kind, unsafe: unsafeName, wide, within }, index] as [string, CandidateOptions, number]);
+    (new Function(`return (${source})`)() as typeof candidates)(options)[at] ?? null, [candidates.toString(), { kind, unsafe: neverPress(unsafeName), wide, within }, index] as [string, CandidateOptions, number]);
   return handle.asElement() as ElementHandle<HTMLElement> | null;
 };
 const count = (page: Page, kind: string, wide = false, within = false, raw = false) => page.evaluate(([source, options]: [string, CandidateOptions]) =>
-  (new Function(`return (${source})`)() as typeof candidates)(options).length, [candidates.toString(), { kind, unsafe: unsafeName, wide, within, raw }] as [string, CandidateOptions]);
+  (new Function(`return (${source})`)() as typeof candidates)(options).length, [candidates.toString(), { kind, unsafe: neverPress(unsafeName), wide, within, raw }] as [string, CandidateOptions]);
 
 function remember() {
   window.__visibleList = [...document.querySelectorAll<HTMLElement>("body *")].filter((element) =>

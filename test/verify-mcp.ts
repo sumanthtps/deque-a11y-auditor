@@ -63,7 +63,7 @@ const call = async (name: string, args: Record<string, unknown>) => {
 try {
   await client.connect(transport);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 9);
+  assert.equal(tools.length, 25);
 
   const page = await call("audit_page", { url: new URL("candidates.html?fault=axe", server.url).href, max_tabs: 40 });
   assert.equal(page.exitCode, 1, "the planted unnamed button makes the scan fail");

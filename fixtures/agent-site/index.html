@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Practice shop: home</title>
+<style>
+  body { font-family: sans-serif; margin: 1rem; }
+  [hidden] { display: none !important; }
+  dialog { padding: 1rem; }
+  #suggestions li { padding: .2rem; }
+</style>
+</head>
+<body>
+<!-- A practice site for the AI explorer. Some problems only show once something is opened:
+     the dialog's close icon has no name, and the Filters panel on products.html has a check box with no label. -->
+<header>
+  <nav aria-label="Main">
+    <button id="menu-button" aria-expanded="false" aria-controls="menu">Menu</button>
+    <ul id="menu" hidden>
+      <li><a href="products.html">Products</a></li>
+      <li><a href="contact.html">Contact</a></li>
+    </ul>
+  </nav>
+</header>
+<main>
+  <h1>Practice shop</h1>
+  <p>Find something, or open the offer.</p>
+  <label for="search">Search products</label>
+  <input id="search" type="search" role="combobox" aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list" autocomplete="off">
+  <ul id="suggestions" role="listbox" hidden></ul>
+  <p id="search-status" role="status"></p>
+
+  <button id="offer-button" aria-haspopup="dialog">See the offer</button>
+  <dialog id="offer" aria-labelledby="offer-title">
+    <h2 id="offer-title">Winter offer</h2>
+    <p>Ten percent off boots this week.</p>
+    <button id="offer-close" class="icon-close"><svg width="16" height="16" aria-hidden="true"><path d="M2 2L14 14M14 2L2 14" stroke="black"/></svg></button>
+  </dialog>
+
+  <div role="tablist" aria-label="Details">
+    <button role="tab" id="tab-1" aria-selected="true" aria-controls="panel-1">Description</button>
+    <button role="tab" id="tab-2" aria-selected="false" aria-controls="panel-2" tabindex="-1">Reviews</button>
+  </div>
+  <div role="tabpanel" id="panel-1" aria-labelledby="tab-1">Warm boots for snow.</div>
+  <div role="tabpanel" id="panel-2" aria-labelledby="tab-2" hidden>Four stars from 12 reviews.</div>
+
+  <p><a href="products.html">See all products</a></p>
+  <button id="delete">Delete my account</button>
+  <form action="/subscribe" method="post">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="text">
+    <button>Subscribe</button>
+  </form>
+</main>
+<footer><a href="contact.html">Contact us</a></footer>
+<script>
+  const menuButton = document.getElementById("menu-button");
+  menuButton.addEventListener("click", () => {
+    const open = menuButton.getAttribute("aria-expanded") !== "true";
+    menuButton.setAttribute("aria-expanded", String(open));
+    document.getElementById("menu").hidden = !open;
+  });
+  const search = document.getElementById("search");
+  const list = document.getElementById("suggestions");
+  search.addEventListener("input", () => {
+    const words = search.value.trim().toLowerCase();
+    const items = ["Boots", "Boot laces", "Gloves", "Hat"].filter((item) => words && item.toLowerCase().includes(words.slice(0, 2)));
+    list.innerHTML = items.map((item, index) => `<li role="option" id="s${index}">${item}</li>`).join("");
+    list.hidden = !items.length;
+    search.setAttribute("aria-expanded", String(Boolean(items.length)));
+    document.getElementById("search-status").textContent = items.length ? `${items.length} suggestions` : "";
+  });
+  const offer = document.getElementById("offer");
+  document.getElementById("offer-button").addEventListener("click", () => offer.showModal());
+  document.getElementById("offer-close").addEventListener("click", () => offer.close());
+  document.getElementById("delete").addEventListener("click", () => { document.body.dataset.deleted = "yes"; });
+  for (const tab of document.querySelectorAll("[role=tab]")) {
+    tab.addEventListener("click", () => {
+      for (const other of document.querySelectorAll("[role=tab]")) {
+        const on = other === tab;
+        other.setAttribute("aria-selected", String(on));
+        other.tabIndex = on ? 0 : -1;
+        document.getElementById(other.getAttribute("aria-controls")).hidden = !on;
+      }
+    });
+  }
+</script>
+</body>
+</html>
