@@ -1,0 +1,84 @@
+# Test-only branch: the other workflows are removed here, so a push runs only this. It runs the AI explorer and
+# the scripted automatic mode on the same public sites, with the same page count, on Linux (virtual reader for
+# the AI explorer), VoiceOver and NVDA, with a free model in Ollama.
+name: AI explorer on real sites
+on:
+  push:
+    branches: [claude/agent-real-sites]
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, windows-2025]
+        explorer: [ai, scripted]
+        shard: ["1/2", "2/2"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    env:
+      A11Y_AI_PROVIDER: ollama
+      A11Y_AI_MODEL: qwen2.5:7b
+      A11Y_AGENT_AI_SECONDS: "300"
+      A11Y_AGENT_PLANS: "3"
+      A11Y_PAGE_MINUTES: "10"
+      OLLAMA_CONTEXT_LENGTH: "8192"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - if: runner.os == 'Linux'
+        run: npx playwright install --with-deps chromium
+      - if: runner.os != 'Linux'
+        run: npx playwright install chromium ${{ runner.os == 'macOS' && 'webkit' || '' }}
+      - name: Start Ollama with a free model
+        if: matrix.explorer == 'ai'
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              curl -fsSL https://ollama.com/install.sh | sh
+              sudo systemctl stop ollama 2>/dev/null || true
+              (ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ;;
+            macOS)
+              brew install ollama
+              (ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ;;
+            Windows)
+              curl -fsSL -o "$RUNNER_TEMP/ollama.zip" https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip
+              mkdir -p "$RUNNER_TEMP/ollama" && unzip -q "$RUNNER_TEMP/ollama.zip" -d "$RUNNER_TEMP/ollama"
+              echo "$RUNNER_TEMP/ollama" >> "$GITHUB_PATH"
+              ("$RUNNER_TEMP/ollama/ollama.exe" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ;;
+          esac
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 2; done
+          OLLAMA=$(command -v ollama || echo "$RUNNER_TEMP/ollama/ollama.exe")
+          "$OLLAMA" pull "$A11Y_AI_MODEL"
+      - name: Set up the screen reader
+        if: runner.os != 'Linux'
+        shell: bash
+        run: for try in 1 2 3; do npx guidepup setup --ci && exit 0; echo "guidepup setup failed (try $try), retrying"; sleep 20; done; exit 1
+      - if: runner.os == 'Windows'
+        run: npx guidepup install nvda
+      - name: Run the sites
+        shell: bash
+        run: |
+          READER=$([ "$RUNNER_OS" = macOS ] && echo voiceover || ([ "$RUNNER_OS" = Windows ] && echo nvda || echo virtual))
+          node agent-real-sites/run.ts "$READER-${{ matrix.explorer }}" ${{ matrix.explorer }} "$READER" 45 ${{ matrix.shard }}
+      - if: always()
+        shell: bash
+        run: |
+          READER=$([ "$RUNNER_OS" = macOS ] && echo voiceover || ([ "$RUNNER_OS" = Windows ] && echo nvda || echo virtual))
+          node agent-real-sites/digest.ts "results/agent-real-sites/$READER-${{ matrix.explorer }}"
+          tail -40 "$RUNNER_TEMP/ollama.log" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-real-sites-${{ runner.os }}-${{ matrix.explorer }}-${{ strategy.job-index }}
+          path: results/agent-real-sites
+          if-no-files-found: ignore
